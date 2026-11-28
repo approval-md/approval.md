@@ -34,6 +34,14 @@ delete process.env["GIT_CONFIG_GLOBAL"];
 delete process.env["GIT_DIR"];
 delete process.env["GIT_WORK_TREE"];
 delete process.env["CDPATH"];
+delete process.env["CLAUDE_SCRATCHPAD_DIR"];
+delete process.env["CLAUDE_CODE_SCRATCHPAD_DIR"];
+
+// Where a copy out of the checkout lands in the hook rows: beside HOME, outside the checkout and every
+// scratch root, wherever the temp folder is. Not `/tmp/c`: `/tmp` is a scratch root only while the
+// checkout is not under it, so that copy was out of scope (and guarded) with the checkout under /tmp
+// (Linux CI) and a workspace write with macOS's default TMPDIR (/var/folders/…), as #726 found.
+const OUTSIDE = join(scratch, "out", "c");
 
 const GIT = spawnSync("git", ["--version"]).status === 0;
 const skip = GIT ? false : "no git binary";
@@ -117,7 +125,7 @@ test("A hook: the disk pass agrees, a read's own words are no write targets", { 
   assert.deepEqual(hook("cat .git/HEAD > list.txt", repo), ["files.write.workspace redirect-write"]);
   assert.deepEqual(hook("cat g/HEAD > list.txt", repo), ["files.write.workspace redirect-write"]);
   assert.deepEqual(hook("cat x > g/config", repo), [DIR_WRITE, LISTED]);
-  assert.deepEqual(hook("cp g/config /tmp/c", repo), [DIR_WRITE, LISTED]);
+  assert.deepEqual(hook(`cp g/config ${OUTSIDE}`, repo), [DIR_WRITE, LISTED]);
 });
 
 // ---------------------------------------------------------------------------
