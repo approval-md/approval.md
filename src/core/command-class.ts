@@ -17739,6 +17739,13 @@ export interface CommandSegmentShape {
   args: string[];
   /** What the shell may still do to each of `args` (APRV-511 fix round 3). */
   argFlags: ArgExpansion[];
+  /**
+   * Does each of `args` hold a `$` the shell reads as text (single-quoted,
+   * escaped: {@link LexWord.literalDollars})? `'$X'` and `"$X"` have the same
+   * text; only the second expands. Read by the hook's program line behind a
+   * wrapper (review-b's S1 on #714). Absent: every `$` may be text.
+   */
+  argLiteralDollars?: boolean[];
   writes: string[];
   /** Paths read through `<` (APRV-445 recheck 3, SF3c). */
   reads: string[];
@@ -17836,6 +17843,7 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       bin: words[cursor] ?? null,
       args: words.slice(cursor + 1),
       argFlags: segment.words.slice(cursor + 1).map((word) => ({ splits: word.splits, expands: word.expands })),
+      argLiteralDollars: segment.words.slice(cursor + 1).map((word) => (word.literalDollars?.length ?? 0) > 0),
       writes: segment.redirects
         .filter((redirect) => redirect.op !== "<")
         .map((redirect) => redirect.target.text)

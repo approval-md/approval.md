@@ -254,6 +254,10 @@ test("wrapped lines with no guarded write answer as ebdee637 gave them", () => {
     "D=out; nice cp .approval/env $D/": "read.shell,account.credential,policy.core",
     "X=backup/env.bak; nice cp .approval/env $X": "read.shell,account.credential,policy.core",
     "X=notes.md; nice tee $X < .approval/env": `read.shell,account.credential,policy.core,${GUARDED}`,
+    // A `$` in single quotes is text: the wrapped line stays the credential read #714 pins (the line with no
+    // wrapper reads that `$` as an expansion it cannot read, policy.core).
+    "command cp .approval/env '$X'": "account.credential",
+    "nice tee '$X' < .approval/env": "account.credential",
     "nice cp README.md notes.md": "REF:unclassified",
     "nice rm notes.txt": "REF:unclassified",
     "X=notes.md; nice cp README.md $X": "REF:unclassified",

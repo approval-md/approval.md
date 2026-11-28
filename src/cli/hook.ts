@@ -5465,8 +5465,14 @@ export function refineWriteLandings(
       // Classes are only added. A program line the classifier refuses adds
       // only the words its copy table reads as written (`install`, which has
       // no rule), and the wrapped line's own answer stands.
-      const peelAt = wrappedProgramIndex(shape.bin, words);
-      // The words the resolver left as the shell has them, which the shell still expands.
+      // A word after the program holding a `$` the shell reads as text (`command cp .approval/env '$X'`):
+      // the classifier reads that `$` as an expansion it cannot read (`cp .approval/env '$X'` is
+      // policy.core), where the wrapped line is the credential read #714 pins. So no program line then:
+      // the wrapped line's own answer stands, as on ebdee637.
+      const literalDollars = shape.argLiteralDollars;
+      const at0 = wrappedProgramIndex(shape.bin, words);
+      const peelAt = at0 >= 0 && literalDollars !== undefined && literalDollars.slice(at0 + 1).every((literal) => !literal) ? at0 : -1;
+      // The words the resolver left as the shell has them, which the shell still expands (no `$` in them is text).
       const expands = new Set(peelAt < 0 ? [] : words.flatMap((word, index) => (read[index] === null && word.includes("$") ? [index] : [])));
       const judgeArgv = (argv: readonly string[], path: string): void => {
         add(classesOfSynthetic(lineOf(argv), path));
