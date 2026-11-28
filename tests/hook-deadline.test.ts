@@ -47,7 +47,7 @@ import { commandGate } from "../src/cli/gate-window.js";
 import type { Prompter, SecretRead } from "../src/cli/prompt.js";
 import { readVerifiedRecords } from "../src/core/state.js";
 import { runUnderDeadline } from "../src/core/deadline.js";
-import { pairReadingOf, type RatioRule, ratioJudged, runner, spelling } from "./cost-runner.js";
+import { leastOfThree, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-deadline-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -274,25 +274,6 @@ test("canonicalPath and physicalLanding answer as the walks they replace, on lin
   }
 });
 
-/**
- * canonicalPath of a megabyte, its RATIO rule (#720's fold of review-a's read,
- * S2): the path against itself at a thirty-second of its length, CPU s. R is
- * three times the largest ratio CI read, rounded up: 83.19 (run 46166848833
- * attempt 1, node 22; attempt 2 read 65.35), so 250. The control's figure is
- * its larger least reading there, 0.0275 CPU s (attempt 1; attempt 2 read
- * 0.0218). The walk, measured on 324d87dc (the commit before 9ed5f392, which
- * made the walks linear) under node 20.20.2 on a laptop: its canonicalPath
- * read 0.49, 1.83 and 7.44 CPU s at 16, 32 and 64 KB, the square of the
- * length, so against its own 32 KB reading a megabyte reads about 32 x 32 =
- * 1,024 times (from the measured growth; the megabyte itself would take about
- * half an hour), and against this code's 32 KB control (0.010) far more. Half
- * of 1,024 is 512, over 250. This code is not linear here on older nodes: CI's
- * node 22 read 65 and 83 where a laptop's node 26 reads 32, and a laptop's
- * node 20 read 91. The fixed 10 CPU s it held is printed, not asserted (CI
- * read 2.29 at most).
- */
-const CANONICAL_MEGABYTE_RULE: RatioRule = { ratioBound: 250, controlCi: 0.0275, most: 3 };
-
 test("a megabyte of path costs what a megabyte costs: the walks are linear", { skip: sep !== "/" }, () => {
   const root = fixture();
   const deep = (size: number, unit: string): string => unit.repeat(Math.ceil(size / unit.length)).slice(0, size - (size % unit.length));
@@ -313,32 +294,32 @@ test("a megabyte of path costs what a megabyte costs: the walks are linear", { s
   // And one megabyte is answered at all, in seconds: no spread of half a
   // million arguments, no climb of half a million components.
   const megabyte = deep(1024 * 1024, "b/");
-  // canonicalPath of the megabyte is held by the RATIO rule
-  // ({@link CANONICAL_MEGABYTE_RULE}): read three times beside three readings
-  // of the same path at a thirty-second of its length, the control first
-  // each round, the least of each judged; its fixed 10 is printed, not
-  // asserted. Each call reads a spelling of its own (review-a's N2 on #720:
-  // the first component's letter changed, the same length), so a cost paid
-  // only on a path's first reading is paid by every call. physicalLanding
-  // keeps its fixed 10 (96 times CI's largest reading).
+  // Measuring only (#720's list): each reading is held in a name and printed
+  // before the same assertion judges it, in the same order as before.
+  // It keeps its fixed 10 (#720's list, section E): CI read the megabyte at
+  // 14.4 times the same path at an eighth (R would be 44), and the walk it
+  // guards, the square of the length, reads 64 times its eighth: half is
+  // 32, under 44. The bound is unchanged; since #720 the reading is the
+  // least of three calls, because one cold call read up to three times a
+  // warm one and reddened unchanged code on slow runners. Each call reads a
+  // spelling of its own (review-a's N2 on #720: the first component's letter
+  // changed, the same length), so a cost paid only on a path's first reading
+  // is paid by every call.
+  // It stays on its fixed 10 after #720's fold (the seat's ruling, run
+  // 46176883329): its ratio to itself at a thirty-second read 57 to 102 on CI
+  // under node 22, and 90.7 under node 20 against 32 under node 26 on one
+  // laptop. So no R is both three times CI's largest on both node versions
+  // and under half the square's 1,024. CI read the cell at 1.21 to 2.60 CPU s
+  // of 10 on the least of three (runs 46152103873, 46166848833, 46176883329).
   const megabyteSpelled = (size: number, k: number): string => join(root, k === 0 ? deep(size, "b/") : `${spelling("b", k)}/${deep(size - 2, "b/")}`);
   assert.equal(megabyteSpelled(1024 * 1024, 0), join(root, megabyte));
-  const canonicalAt = (size: number, k: number): (() => unknown) => {
-    const path = megabyteSpelled(size, k);
-    return () => canonicalPath(path);
-  };
-  const canonical = pairReadingOf(
-    cpu(() => canonicalPath(join(root, megabyte))),
-    (k) => canonicalAt(1024 * 1024, k),
-    (k) => canonicalAt((1024 * 1024) / 32, k),
-  );
-  const judgedCanonical = ratioJudged(canonical.ratio, canonical.leastControl, CANONICAL_MEGABYTE_RULE, runner().factor);
-  console.log(
-    `# cost-line: DEADLINE canonicalPath, a megabyte: ${canonical.least.toFixed(3)} CPU s (the least of 3, calls ${canonical.calls.map((x) => x.toFixed(3)).join(" ")}; control at 1/32 of its length ${canonical.leastControl.toFixed(4)}, ` +
-      `ratio ${canonical.ratio.toFixed(2)} of ${String(CANONICAL_MEGABYTE_RULE.ratioBound)}; the control's own bound ${judgedCanonical.controlBound.toFixed(4)}; the fixed 10 CPU s is printed, not asserted; ${runner().line})`,
-  );
-  assert.ok(!judgedCanonical.lineOver, `canonicalPath of a megabyte: ${canonical.least.toFixed(3)} CPU s, ${canonical.ratio.toFixed(2)} times its control (${canonical.leastControl.toFixed(4)}), bound ${String(CANONICAL_MEGABYTE_RULE.ratioBound)}`);
-  assert.ok(!judgedCanonical.controlOver, `its control: ${canonical.leastControl.toFixed(4)} CPU s, its own bound ${judgedCanonical.controlBound.toFixed(4)} (${String(CANONICAL_MEGABYTE_RULE.most)} times CI's ${String(CANONICAL_MEGABYTE_RULE.controlCi)}, by the runner's factor)`);
+  const canonical = leastOfThree(cpu(() => canonicalPath(join(root, megabyte))), (k) => {
+    const path = megabyteSpelled(1024 * 1024, k);
+    return cpu(() => canonicalPath(path));
+  });
+  const canonicalSeconds = canonical.least;
+  console.log(`# cost-line: DEADLINE canonicalPath, a megabyte: ${canonicalSeconds.toFixed(3)} CPU s (least of 3, calls ${canonical.calls.map((x) => x.toFixed(3)).join(" ")}; bound 10, not stretched; node ${process.version})`);
+  assert.ok(canonicalSeconds < 10, `the least of 3 calls ${canonicalSeconds.toFixed(3)} CPU s, bound 10`);
   const landingSeconds = cpu(() => physicalLanding(root, megabyte));
   console.log(`# cost-line: DEADLINE physicalLanding, a megabyte: ${landingSeconds.toFixed(3)} CPU s (bound 10, not stretched; node ${process.version})`);
   assert.ok(landingSeconds < 10);
