@@ -13093,8 +13093,14 @@ const BINDING_BUILTINS = new Set(["read", "mapfile", "readarray", "getopts", "de
 function lineAssignments(segments: readonly LexSegment[], outer: ReadonlyMap<string, readonly string[]> | undefined): ReadonlyMap<string, readonly string[]> {
   const assigned = new Map<string, string[]>();
   for (const [name, values] of outer ?? []) assigned.set(name, [...values]);
+  // Appended in place: each list is this map's own (`outer`'s are copied
+  // above). Copying a name's list on every binding made a line of N
+  // assignments to one name cost N squared (20,000 `A=1` words copied about
+  // 200 million entries).
   const bind = (name: string, value: string): void => {
-    assigned.set(name, [...(assigned.get(name) ?? []), value]);
+    const values = assigned.get(name);
+    if (values === undefined) assigned.set(name, [value]);
+    else values.push(value);
   };
   const named = /^([A-Za-z_][A-Za-z0-9_]*)(?:\+?=([\s\S]*))?$/u;
   // Lead ruling L62511 (S-B): `${X:=word}` and `${X=word}` in any word of the
