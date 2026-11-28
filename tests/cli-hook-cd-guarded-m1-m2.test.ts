@@ -250,6 +250,8 @@ test("over-asking: a reader in a guarded folder gains no write class, and a verb
     lacks(line, "policy.core");
     lacks(line, "files.write.guarded");
   }
+  // A remote `host:path` is no path in the folder: an rsync out of .approval reads env, it writes nothing there.
+  lacks("cd .approval && rsync -a env host:/tmp/", "policy.core");
   // A verb in a path's place (`git .claude/pull`) is refused for any path there: no class from it.
   lacks("cd .claude && git pull", "files.write.guarded");
   lacks("cd .claude && git pull", "policy.core");
