@@ -31,7 +31,7 @@ import {
   commandSegmentShapes,
   SUBSTITUTION_SENTINEL,
 } from "../src/core/command-class.js";
-import { cpuSeconds, heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 function classesOf(command: string): string[] {
   const result = classifyCommand(command, []);
@@ -481,6 +481,22 @@ const DQ_HELD: Readonly<Record<string, RatioRule>> = {
   "one quote of unread escapes": { ratioBound: 5, controlCi: 0.085, most: 3 },
 };
 
+/** The hex digit after `\\x4` that a line's `k`-th call spells: `1` (an `A`) as written, another for each further k. */
+function hexSpelling(k: number): string {
+  return k === 0 ? "1" : "23456789abcde"[(k - 1) % 13]!;
+}
+
+/**
+ * The 100 KB lines kept on their 1 s, at their size and spelled for their
+ * `k`-th call: k = 0 is the line as the test writes it, each further k the
+ * first quote's letter changed, the same shape and length.
+ */
+const DQ_SPELLED: Readonly<Record<string, { size: number; make: (size: number, k: number) => string }>> = {
+  "one word of quotes": { size: 14_000, make: (n, k) => `cp a $'\\x4${hexSpelling(k)}'${"$'\\x41'".repeat(n - 1)}` },
+  "one quote of escapes": { size: 24_000, make: (n, k) => `cp a $'\\x4${hexSpelling(k)}${"\\x41".repeat(n - 1)}'` },
+  "3,000 words": { size: 3000, make: (n, k) => `echo ${Array.from({ length: n }, (_, i) => `$'${spelling("w", k)}\\x41${String(i)}'`).join(" ")} > out.txt` },
+};
+
 test("review of b58db9ec (M3): repeated unread quotes in one word are linear, as main is", () => {
   const bound = scaledBound(1);
   const control = cpuSeconds(() => classifyCommand(`tee ${"a$'b'".repeat(17_000)}`, []));
@@ -521,15 +537,15 @@ test("cost: 100 KB of dollar quotes is read in time; past the bound the rest of 
     // the line itself (#720's list). The other three keep their 1 s: the bound
     // is unchanged; since #720 the reading is the least of three calls,
     // because one cold call read up to three times a warm one and reddened
-    // unchanged code on slow runners. The 3,000 words are short words with a
-    // `$`, which that memo keeps, so each further call spells them with
-    // another letter; the other two are one word each, read as they are.
-    const words = (letter: string): string => `echo ${Array.from({ length: 3000 }, (_, i) => `$'${letter}\\x41${String(i)}'`).join(" ")} > out.txt`;
+    // unchanged code on slow runners. Each call reads a spelling of its own
+    // (DQ_SPELLED; review-a's N2 on #720), so a cost paid only on the first
+    // classification of an input is paid by every call and is not hidden by
+    // the least.
     for (const [label, command, again] of [
-      ["one word of quotes", `cp a ${"$'\\x41'".repeat(14_000)}`, undefined],
-      ["one quote of escapes", `cp a $'${"\\x41".repeat(24_000)}'`, undefined],
+      ["one word of quotes", `cp a ${"$'\\x41'".repeat(14_000)}`, DQ_SPELLED["one word of quotes"]],
+      ["one quote of escapes", `cp a $'${"\\x41".repeat(24_000)}'`, DQ_SPELLED["one quote of escapes"]],
       ["one quote of unread escapes", `cp a $'${"a\\q".repeat(33_000)}'`, undefined],
-      ["3,000 words", words("w"), (k: number): string => words(k === 1 ? "v" : "u")],
+      ["3,000 words", DQ_SPELLED["3,000 words"]!.make(3000, 0), DQ_SPELLED["3,000 words"]],
     ] as const) {
       assert.ok(command.length <= 100_000, label);
       let classes: string[] = [];
@@ -548,7 +564,12 @@ test("cost: 100 KB of dollar quotes is read in time; past the bound the rest of 
         console.log(text);
         assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
       } else {
-        const { calls, least } = leastOfThree(seconds, (k) => cpuSeconds(() => void classifyForHook(again === undefined ? command : again(k), [], cwd)));
+        assert.ok(again !== undefined, `${label}: no spellings`);
+        assert.equal(again.make(again.size, 0), command, `${label}: its first spelling is the line as written`);
+        const { calls, least } = leastOfThree(seconds, (k) => {
+          const text = again.make(again.size, k);
+          return cpuSeconds(() => void classifyForHook(text, [], cwd));
+        });
         console.log(`# cost-line: DQ-100KB ${label}: ${least.toFixed(3)} CPU s (least of 3, calls ${calls.map((x) => x.toFixed(3)).join(" ")}; bound ${bound.toFixed(2)}; ${runner().line})`);
         assert.ok(least < bound, `${label}: the least of 3 calls ${least.toFixed(3)} CPU s, bound ${bound.toFixed(2)} (${runner().line})`);
       }

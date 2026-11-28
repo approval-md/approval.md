@@ -191,6 +191,21 @@ export function leastOfThree(first: number, again: (k: number) => number): { cal
   return { calls, least: Math.min(...calls) };
 }
 
+/** The letters {@link spelling} gives a line's further calls: none is a letter any line here has as written. */
+export const SPELLINGS = "pqrstuvjklmn";
+
+/**
+ * The letter a line's `k`-th call spells (#720's fold of review-a's N2): `first`,
+ * the letter the line has as written, for k = 0, and another letter for each
+ * further k. A cell judged on the least of several calls reads a distinct
+ * spelling on each, the same shape and length, so a cost paid only on the
+ * first classification of an input (a memo keyed on it) is paid by every
+ * call and shows in the least.
+ */
+export function spelling(first: string, k: number): string {
+  return k === 0 ? first : SPELLINGS[(k - 1) % SPELLINGS.length]!;
+}
+
 /** `bound` CPU seconds as written, stretched by this runner's factor. */
 export function scaledBound(bound: number): number {
   return bound * runner().factor;

@@ -27,7 +27,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, collapseBracedVariables } from "../src/core/command-class.js";
-import { heldLine, leastOfThree, pairReading, type RatioRule } from "./cost-runner.js";
+import { heldLine, leastOfThree, pairReading, type RatioRule, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-braced-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -90,10 +90,14 @@ const BRACED_HELD: Readonly<Record<string, RatioRule>> = {
  * The line kept on {@link BOUND} with under five times headroom on CI. The
  * bound is unchanged; since #720 the reading is the least of three calls,
  * because one cold call read up to three times a warm one and reddened
- * unchanged code on slow runners. It is one word, past every memo the
- * classifier keeps between calls, so each call reads the same line.
+ * unchanged code on slow runners. Each call reads a spelling of its own
+ * (review-a's N2 on #720): k = 0 the line as written, each further k the
+ * letter in the run changed, the same shape and length. So a cost paid only
+ * on the first classification of an input is paid by every call.
  */
-const BRACED_LEAST_OF_THREE: ReadonlySet<string> = new Set(["the run closed once at its end, n=100000"]);
+const BRACED_LEAST_OF_THREE: Readonly<Record<string, { size: number; make: (size: number, k: number) => string }>> = {
+  "the run closed once at its end, n=100000": { size: 100000, make: (n, k) => `${PUSH}echo x > ${"${a:-".repeat(n)}${spelling("x", k)}}` },
+};
 
 /** Classify `command` through `via`, and fail if it took {@link BOUND} CPU seconds or an earlier line already did. */
 function boundedLine(command: string, label: string, via: (text: string) => unknown): void {
@@ -111,8 +115,13 @@ function boundedLine(command: string, label: string, via: (text: string) => unkn
     assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
     return;
   }
-  if (BRACED_LEAST_OF_THREE.has(label)) {
-    const { calls, least } = leastOfThree(seconds, () => cpuSeconds(() => void via(command)));
+  const spelled = BRACED_LEAST_OF_THREE[label];
+  if (spelled !== undefined) {
+    assert.equal(spelled.make(spelled.size, 0), command, `${label}: its first spelling is the line as written`);
+    const { calls, least } = leastOfThree(seconds, (k) => {
+      const text = spelled.make(spelled.size, k);
+      return cpuSeconds(() => void via(text));
+    });
     console.log(`# cost-line: BRACED ${label}: ${least.toFixed(3)} CPU s (least of 3, calls ${calls.map((x) => x.toFixed(3)).join(" ")}; bound ${String(BOUND)}, not stretched; node ${process.version})`);
     if (least >= BOUND) overBound = label;
     assert.ok(least < BOUND, `${label}: the least of 3 calls ${least.toFixed(2)} CPU s, bound ${String(BOUND)}`);

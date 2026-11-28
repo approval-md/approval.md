@@ -47,7 +47,7 @@ import { commandGate } from "../src/cli/gate-window.js";
 import type { Prompter, SecretRead } from "../src/cli/prompt.js";
 import { readVerifiedRecords } from "../src/core/state.js";
 import { runUnderDeadline } from "../src/core/deadline.js";
-import { leastOfThree } from "./cost-runner.js";
+import { leastOfThree, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-deadline-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -301,10 +301,16 @@ test("a megabyte of path costs what a megabyte costs: the walks are linear", { s
   // guards, the square of the length, reads 64 times its eighth: half is
   // 32, under 44. The bound is unchanged; since #720 the reading is the
   // least of three calls, because one cold call read up to three times a
-  // warm one and reddened unchanged code on slow runners. canonicalPath keeps
-  // an answer only while a hook call's disk memo is live (`diskMemo`, inside
-  // classifyForHook), and none is live here, so each call reads the path.
-  const canonical = leastOfThree(cpu(() => canonicalPath(join(root, megabyte))), () => cpu(() => canonicalPath(join(root, megabyte))));
+  // warm one and reddened unchanged code on slow runners. Each call reads a
+  // spelling of its own (review-a's N2 on #720: the first component's letter
+  // changed, the same length), so a cost paid only on a path's first reading
+  // is paid by every call.
+  const megabyteSpelled = (size: number, k: number): string => join(root, k === 0 ? deep(size, "b/") : `${spelling("b", k)}/${deep(size - 2, "b/")}`);
+  assert.equal(megabyteSpelled(1024 * 1024, 0), join(root, megabyte));
+  const canonical = leastOfThree(cpu(() => canonicalPath(join(root, megabyte))), (k) => {
+    const path = megabyteSpelled(1024 * 1024, k);
+    return cpu(() => canonicalPath(path));
+  });
   const canonicalSeconds = canonical.least;
   console.log(`# cost-line: DEADLINE canonicalPath, a megabyte: ${canonicalSeconds.toFixed(3)} CPU s (least of 3, calls ${canonical.calls.map((x) => x.toFixed(3)).join(" ")}; bound 10, not stretched; node ${process.version})`);
   assert.ok(canonicalSeconds < 10, `the least of 3 calls ${canonicalSeconds.toFixed(3)} CPU s, bound 10`);

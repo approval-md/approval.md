@@ -31,7 +31,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, globSegmentMatches } from "../src/core/command-class.js";
-import { cpuSeconds, heldLine, leastOfThree, MOST, pairReading, type RatioRule, runner, scaledBound } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, MOST, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-subst-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -141,7 +141,7 @@ function withinBound(seconds: number, label: string, own?: number): void {
  * with its own bound logs what it took, so the figure the bound came from can
  * be read again in any run.
  */
-function bounded(command: string, label: string, own?: number, variant?: (k: number) => string): string[] {
+function bounded(command: string, label: string, own?: number): string[] {
   notAlreadyOver(label);
   let answer: string[] = [];
   const seconds = cpuSeconds(() => {
@@ -153,7 +153,11 @@ function bounded(command: string, label: string, own?: number, variant?: (k: num
     return answer;
   }
   if (own === undefined && SUB_LEAST_OF_THREE.has(label)) {
-    leastOfThreeSub(label, seconds, (k) => cpuSeconds(() => void pure(variant === undefined ? command : variant(k))));
+    const spell = spelledSub(label, command);
+    leastOfThreeSub(label, seconds, (k) => {
+      const text = spell(k);
+      return cpuSeconds(() => void pure(text));
+    });
     return answer;
   }
   withinBound(seconds, label, own);
@@ -193,9 +197,10 @@ const SUB_HELD: Readonly<Record<string, RatioRule>> = {
  * The lines kept on {@link BOUND} above with under five times headroom on CI.
  * The bound is unchanged; since #720 the reading is the least of three calls,
  * because one cold call read up to three times a warm one and reddened
- * unchanged code on slow runners. Each is one word past every memo the
- * classifier keeps between calls, but for the printf -v segments, which name
- * a short `$d`: there each further call names another variable.
+ * unchanged code on slow runners. Each call reads a spelling of its own
+ * ({@link SUB_SPELLED}; review-a's N2 on #720), so a cost paid only on the
+ * first classification of an input is paid by every call and is not hidden
+ * by the least.
  */
 const SUB_LEAST_OF_THREE: ReadonlySet<string> = new Set([
   "brace groups and outputs, one word, 100 KB",
@@ -206,6 +211,39 @@ const SUB_LEAST_OF_THREE: ReadonlySet<string> = new Set([
   "hook, one-alternative ranges beside outputs",
   "hook, brace groups and outputs, 100 KB",
 ]);
+
+/** The prefix of review-b's and codex's shapes: a push the hook must not let through. */
+const PUSH_AND = "git push --force && ";
+
+/**
+ * Each line of {@link SUB_LEAST_OF_THREE} (a hook line by its label without
+ * `hook, `) at its size, spelled for its `k`-th call: k = 0 is the line as the
+ * test writes it, each further k one letter of the costly word changed
+ * ({@link spelling}), the same shape and length.
+ */
+const SUB_SPELLED: Readonly<Record<string, { size: number; make: (size: number, k: number) => string }>> = {
+  "brace groups and outputs, one word, 100 KB": { size: 9000, make: (n, k) => `${PUSH_AND}echo x > {a,${spelling("b", k)}}$(pwd)${"{a,b}$(pwd)".repeat(n - 1)}` },
+  "one-alternative ranges beside outputs, n=2000": {
+    size: 2000,
+    make: (n, k) => `${PUSH_AND}echo x > {${spelling("a", k)}..${spelling("a", k)}}$(pwd)${"{a..a}$(pwd)".repeat(n - 1)}`,
+  },
+  "nested defaults with outputs, n=2000": { size: 2000, make: (n, k) => `${PUSH_AND}echo x > ${"${a:-y$(pwd)".repeat(n)}${spelling("x", k)}${"}".repeat(n)}` },
+  "nested expansions, n=60000": { size: 60000, make: (n, k) => `${PUSH_AND}echo x > ${"${a:-".repeat(n)}${spelling("x", k)}${"}".repeat(n)}` },
+  "many printf -v segments, n=20000": { size: 20000, make: (n, k) => `${PUSH_AND}${`printf -v ${spelling("d", k)} %s x; `.repeat(n)}echo x > "$${spelling("d", k)}"` },
+  "brace groups and outputs, 100 KB": { size: 9000, make: (n, k) => `${PUSH_AND}echo x > {a,${spelling("b", k)}}$(pwd)${"{a,b}$(pwd)".repeat(n - 1)}` },
+  "one-alternative ranges beside outputs": {
+    size: 2000,
+    make: (n, k) => `${PUSH_AND}echo x > {${spelling("a", k)}..${spelling("a", k)}}$(pwd)${"{a..a}$(pwd)".repeat(n - 1)}`,
+  },
+};
+
+/** The spellings of `label`'s line (a hook line by its label without `hook, `), the first of which must be `command` itself. */
+function spelledSub(label: string, command: string): (k: number) => string {
+  const spelled = SUB_SPELLED[label.replace(/^hook, /u, "")];
+  assert.ok(spelled !== undefined, `${label}: no spellings`);
+  assert.equal(spelled.make(spelled.size, 0), command, `${label}: its first spelling is the line as written`);
+  return (k) => spelled.make(spelled.size, k);
+}
 
 /** A line in {@link SUB_LEAST_OF_THREE}, first read at `first`: the least of three readings, judged by the stretched {@link BOUND}. */
 function leastOfThreeSub(label: string, first: number, again: (k: number) => number): void {
@@ -524,7 +562,13 @@ test("cost: through the hook, in a checkout, the same lines are bounded", { skip
       classifyForHook(command, [], repo);
     });
     if (SUB_HELD[`hook, ${label}`] !== undefined) heldSub(`hook, ${label}`, seconds, command, (text) => classifyForHook(text, [], repo));
-    else if (SUB_LEAST_OF_THREE.has(`hook, ${label}`)) leastOfThreeSub(`hook, ${label}`, seconds, () => cpuSeconds(() => void classifyForHook(command, [], repo)));
+    else if (SUB_LEAST_OF_THREE.has(`hook, ${label}`)) {
+      const spell = spelledSub(`hook, ${label}`, command);
+      leastOfThreeSub(`hook, ${label}`, seconds, (k) => {
+        const text = spell(k);
+        return cpuSeconds(() => void classifyForHook(text, [], repo));
+      });
+    }
     else withinBound(seconds, `hook, ${label}`);
   }
 });
@@ -546,8 +590,7 @@ test("cost: the gate follow-up's readers (zsh forms, printf modifiers and words)
     bounded(`${P}echo x > "$(printf '${"%%".repeat(n * 10)}%')"`, `many %% then a stray %, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf %b${" '\\cX'".repeat(n)})"`, `many words with \\c, n=${String(n)}`);
     // review-b's read of #683: many `printf -v` segments, and printers by other paths.
-    const segments = (name: string): string => `${P}${`printf -v ${name} %s x; `.repeat(n)}echo x > "$${name}"`;
-    bounded(segments("d"), `many printf -v segments, n=${String(n)}`, undefined, (k) => segments(k === 1 ? "e" : "f"));
+    bounded(`${P}${"printf -v d %s x; ".repeat(n)}echo x > "$d"`, `many printf -v segments, n=${String(n)}`);
     bounded(`${P}echo x > "$(${"/usr/bin//printf x; ".repeat(n)}printf it)"`, `many printers by other paths, n=${String(n)}`);
   }
   assert.deepEqual(pure(`echo x > "$(printf %.4${"l".repeat(1000)}s .gitfoo)/config"`), [DIR_WRITE]);

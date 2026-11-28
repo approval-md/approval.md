@@ -40,7 +40,7 @@ import {
   isGateOrganPath,
   protectedPathClass,
 } from "../src/core/command-class.js";
-import { heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound } from "./cost-runner.js";
+import { heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 function classesOf(command: string): string[] {
   const result = classifyCommand(command);
@@ -535,27 +535,64 @@ function cpuMs(run: () => void): number {
   return (used.user + used.system) / 1000;
 }
 
-test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
-  // The block, read as a whole: its bound is on the block.
-  const block = (): void => {
-    for (const word of [
-      `out${"{a,b}".repeat(20000)}.txt`,
-      `out${"{a,b}".repeat(2000)}.txt`,
-      `out${"{s..s}".repeat(5000)}.txt`,
-      `${"{a,".repeat(5000)}b${"}".repeat(5000)}`,
-    ]) {
-      const command = `echo x > ${word}`;
-      let classes: string[] = [];
-      assert.doesNotThrow(() => {
-        classes = classesOf(command);
-      }, command.slice(0, 40));
-      assert.deepEqual(classes, ["policy.core"], command.slice(0, 40));
-      assert.equal(protectedPathClass(word), "policy.core", word.slice(0, 40));
-      assert.equal(isCredentialPath(word), true, word.slice(0, 40));
+/**
+ * The brace expander block's six lines, each at its size and spelled for its
+ * `k`-th call ({@link spelling}; review-a's N2 on #720): k = 0 is the line as
+ * written, each further k one letter of the word changed, the same shape and
+ * length (the last line gains one letter before its run). `word` is the
+ * redirect target; a `strict` word is past the expander's bounds and judged
+ * the stricter class, the others are deep unmatched or literal braces.
+ */
+const HHO_BLOCK_LINES: ReadonlyArray<{ label: string; size: number; word: (size: number, k: number) => string; strict: boolean }> = [
+  { label: "out{a,b} x 20000", size: 20000, word: (n, k) => `ou${spelling("t", k)}${"{a,b}".repeat(n)}.txt`, strict: true },
+  { label: "out{a,b} x 2000", size: 2000, word: (n, k) => `ou${spelling("t", k)}${"{a,b}".repeat(n)}.txt`, strict: true },
+  { label: "out{s..s} x 5000", size: 5000, word: (n, k) => `ou${spelling("t", k)}${"{s..s}".repeat(n)}.txt`, strict: true },
+  { label: "{a, x 5000, nested", size: 5000, word: (n, k) => `${"{a,".repeat(n)}${spelling("b", k)}${"}".repeat(n)}`, strict: true },
+  { label: "{ x 20000, a, } x 20000", size: 20000, word: (n, k) => `${"{".repeat(n)}${spelling("a", k)}${"}".repeat(n)}`, strict: false },
+  { label: "{ x 60000", size: 60000, word: (n, k) => `${k === 0 ? "" : spelling("", k)}${"{".repeat(n)}`, strict: false },
+];
+
+/**
+ * One line of {@link HHO_BLOCK_LINES} at `size`, spelled for call `k`: the
+ * classification the block makes of it, the text built before it is timed.
+ * With `check`, its answers are asserted as the block asserts them.
+ */
+function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: number, check: boolean): () => void {
+  const word = line.word(size, k);
+  const command = `echo x > ${word}`;
+  return () => {
+    if (!line.strict) {
+      const classes = classifyCommand(command);
+      if (check) assert.deepEqual(classes.ok ? classes.classes : classes, ["files.write.workspace"], command.slice(0, 40));
+      return;
     }
-    // Deep unmatched or literal braces are linear, and literal.
-    assert.deepEqual(classesOf(`echo x > ${"{".repeat(20000)}a${"}".repeat(20000)}`), ["files.write.workspace"]);
-    assert.deepEqual(classesOf(`echo x > ${"{".repeat(60000)}`), ["files.write.workspace"]);
+    let classes: string[] = [];
+    assert.doesNotThrow(() => {
+      const result = classifyCommand(command);
+      classes = result.ok ? result.classes : [];
+    }, command.slice(0, 40));
+    const organ = protectedPathClass(word);
+    const credential = isCredentialPath(word);
+    if (!check) return;
+    assert.deepEqual(classes, ["policy.core"], command.slice(0, 40));
+    assert.equal(organ, "policy.core", word.slice(0, 40));
+    assert.equal(credential, true, word.slice(0, 40));
+  };
+}
+
+test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
+  // The block, read as a whole: its bound is on the block. Deep unmatched or
+  // literal braces (the last two lines) are linear, and literal.
+  for (const line of HHO_BLOCK_LINES) assert.ok(line.word(line.size, 0).length > 0);
+  assert.equal(HHO_BLOCK_LINES[0]!.word(20000, 0), `out${"{a,b}".repeat(20000)}.txt`);
+  assert.equal(HHO_BLOCK_LINES[3]!.word(5000, 0), `${"{a,".repeat(5000)}b${"}".repeat(5000)}`);
+  assert.equal(HHO_BLOCK_LINES[5]!.word(60000, 0), "{".repeat(60000));
+  /** The block as its `k`-th call spells it: each line's text built first, then the six read in turn. */
+  const block = (k: number): (() => void) => {
+    const lines = HHO_BLOCK_LINES.map((line) => hhoBlockLine(line, line.size, k, true));
+    return () => {
+      for (const line of lines) line();
+    };
   };
   // CPU time, not wall-clock (the wall clock failed twice on a busy runner at
   // 10.3 s and 10.4 s). About 2 CPU s on a laptop; the bound is the old one.
@@ -565,9 +602,10 @@ test("recheck S(new): the brace expander is bounded and fails to the stricter cl
   // #720's list, section E). The bound is unchanged; since #720 the reading
   // is the least of three readings of the whole block, because one cold call
   // read up to three times a warm one and reddened unchanged code on slow
-  // runners. No word has a glob character or a `$`, and the brace memo is
-  // cleared on each call, so each reading reads the same words afresh.
-  const { calls, least } = leastOfThree(cpuMs(block), () => cpuMs(block));
+  // runners. Each reading spells its words its own way (review-a's N2 on
+  // #720), so a cost paid only on an input's first classification is paid by
+  // every reading and is not hidden by the least.
+  const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
   const bound = scaledBound(10) * 1000;
   console.log(`# cost-line: HHO brace expander block: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}; ${runner().line})`);
   assert.ok(least < bound, `the least of 3 readings of the block took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
