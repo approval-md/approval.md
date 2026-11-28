@@ -5472,6 +5472,11 @@ export function refineWriteLandings(
       // `cat` of thousands of `~` paths.)
       const first = read.find((spellings) => spellings !== null && spellings.length === 1);
       if (first !== undefined && first !== null) judgeArgv(settled, first[0] as string);
+      // N2: behind a wrapper, the program's line is judged where no word
+      // resolves too: `nice tee .approval/env` and `nice rm .approval/env`
+      // named the credential read alone, where `tee .approval/env` and `rm
+      // .approval/env` are policy.core.
+      else if (peelAt >= 0) add(programLineClasses(settled, peelAt, words[peelAt] as string));
       // A word with several spellings (a brace group beside a variable): each
       // spelling in the word's own place, for the first few such words. Past
       // that, all of them at once, each alternative a word of its own, which
