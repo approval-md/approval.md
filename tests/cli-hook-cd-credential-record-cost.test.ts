@@ -50,8 +50,16 @@ delete process.env["HERMES_HOME"];
 delete process.env["APPROVAL_HERMES_HOME"];
 delete process.env["CLAUDE_CONFIG_DIR"];
 delete process.env["CLAUDE_PROJECT_DIR"];
+delete process.env["CLAUDE_SCRATCHPAD_DIR"];
+delete process.env["CLAUDE_CODE_SCRATCHPAD_DIR"];
 const ws = join(base, "home", "ws");
 mkdirSync(ws, { recursive: true });
+// Where the copies land: beside HOME, outside the checkout and every scratch root, wherever the
+// temp folder is. Not `/tmp/x/`: `/tmp` is a scratch root only while the checkout is not under it,
+// so that line answered `files.write.workspace` with macOS's default TMPDIR (/var/folders/…) and
+// `files.delete.out_of_scope` with the checkout under /tmp (Linux CI, TMPDIR=/tmp).
+const landing = `${join(base, "out", "x")}/`;
+mkdirSync(landing, { recursive: true });
 spawnSync("git", ["init", "-q"], { cwd: ws });
 for (const path of ["README.md", "src/a.ts", ".claude/settings.json"]) {
   mkdirSync(dirname(join(ws, path)), { recursive: true });
@@ -96,7 +104,7 @@ const CONTROL_MOST = 1.5;
 
 /** The four shapes measured: a copier, a tree copier, a recursive reader, a remote copier. */
 const SHAPES: readonly (readonly [name: string, cd: string, line: (words: string) => string])[] = [
-  ["cp", "cd src && ", (words) => `cp ${words} /tmp/x/`],
+  ["cp", "cd src && ", (words) => `cp ${words} ${landing}`],
   ["rsync", "cd .claude && ", (words) => `rsync -a ${words} host:/tmp/`],
   ["grep -r", "cd src && ", (words) => `grep -r x ${words}`],
   ["scp", "cd src && ", (words) => `scp ${words} host:/tmp/`],
@@ -136,7 +144,7 @@ for (const [name, cd, line] of SHAPES) {
 test("the lines answer as they did: each shape after its cd, at two words, as main 11d2c212 gave it", () => {
   // The change is to how the credential pass remembers what it recorded, not to what it records.
   const before: Readonly<Record<string, string>> = {
-    "cd src && cp f0 f1 /tmp/x/": "read.shell,files.delete.out_of_scope,account.credential",
+    [`cd src && cp f0 f1 ${landing}`]: "read.shell,files.delete.out_of_scope,account.credential",
     "cd .claude && rsync -a f0 f1 host:/tmp/": "read.shell,network.call,account.credential",
     "cd src && grep -r x f0 f1": "read.shell,account.credential",
     "cd src && scp f0 f1 host:/tmp/": "read.shell,network.call,account.credential",
