@@ -18,7 +18,7 @@ import { test } from "node:test";
 
 import { globSegmentMatches, mayNameGitDirectory } from "../src/core/command-class.js";
 import { foldNameLower } from "../src/core/name-fold.js";
-import { cpuSeconds, pairReadingOf, type RatioRule, ratioJudged, runner, spelling } from "./cost-runner.js";
+import { leastOfThree, spelling } from "./cost-runner.js";
 
 /** The matcher this replaced, from src/core/command-class.ts at a521a91d: the oracle. */
 function oracleSegmentMatches(pattern: string, name: string): boolean {
@@ -315,42 +315,25 @@ function classBlock(size: number, k: number, check: boolean): () => void {
   };
 }
 
-/**
- * The class-of-many-members block's RATIO rule (#720's fold of review-a's
- * read, S2): the block against itself at a thirty-second of its size (the
- * names' run and both classes cut to 1/32), in CPU s. R is three times the
- * largest ratio CI read, rounded up: 24.72 (run 46166848833 attempt 2, node
- * 22; attempt 1 read 24.26), so 75. The control's figure is its larger least
- * reading there, 0.568 CPU ms (attempt 1; attempt 2 read 0.322). The walk is
- * by arithmetic, not measured: the matcher was never P x N (the `.git`
- * reader tests each character with one cached one-character expression), so
- * no commit has the walk; a P x N walk cut to 1/32 on both sides reads 32 x
- * 32 = 1,024 there, and half of it, 512, is over 75. The fixed 150 CPU ms
- * the block held is printed, not asserted (CI read it at 13.8 CPU ms at most).
- */
-const CGS_CLASS_RULE: RatioRule = { ratioBound: 75, controlCi: 0.000568, most: 3 };
-
 test("cost: a class of many members is matched in bounded CPU time", () => {
+  const block = (k: number): (() => void) => classBlock(5_000, k, true);
   // A guard: the `.git` reader tests each character with one cached
   // one-character expression, so this was never P x N. About 7 CPU ms here
-  // (#680's walk). Held by the RATIO rule ({@link CGS_CLASS_RULE}): the block
-  // read three times beside three readings of the same block at a
-  // thirty-second of its size, the control first each round, the least of
-  // each judged. Every reading spells its patterns its own way (review-a's N2
-  // on #720), so a cost paid only on a pattern's first reading is paid by
-  // every reading.
-  const first = cpuSeconds(classBlock(5_000, 0, true));
-  const reading = pairReadingOf(
-    first,
-    (k) => classBlock(5_000, k, true),
-    (k) => classBlock(Math.floor(5_000 / 32), k, false),
-  );
-  const { controlBound, lineOver, controlOver } = ratioJudged(reading.ratio, reading.leastControl, CGS_CLASS_RULE, runner().factor);
-  const ms = (seconds: number): string => (seconds * 1000).toFixed(3);
-  console.log(
-    `# cost-line: CGS class of many members: ${ms(reading.least)} CPU ms (the least of 3, calls ${reading.calls.map(ms).join(" ")}; control at 1/32 of its size ${ms(reading.leastControl)}, ` +
-      `ratio ${reading.ratio.toFixed(2)} of ${String(CGS_CLASS_RULE.ratioBound)}; the control's own bound ${ms(controlBound)}; the fixed 150 CPU ms is printed, not asserted; ${runner().line})`,
-  );
-  assert.ok(!lineOver, `the block: ${ms(reading.least)} CPU ms, ${reading.ratio.toFixed(2)} times its control (${ms(reading.leastControl)}), bound ${String(CGS_CLASS_RULE.ratioBound)}`);
-  assert.ok(!controlOver, `the block's control: ${ms(reading.leastControl)} CPU ms, its own bound ${ms(controlBound)} (${String(CGS_CLASS_RULE.most)} times CI's ${String(CGS_CLASS_RULE.controlCi)} s, by the runner's factor)`);
+  // (#680's walk); the bound is 20x.
+  // It keeps its fixed bound (#720's list, section E): CI read it at 1.46
+  // times plain patterns of the same lengths, but no walk of it was ever
+  // measured (it was never P x N), so no ratio can be shown to sit under
+  // half of one. The bound is unchanged; since #720 the reading is the least
+  // of three readings of the block, because one cold call read up to three
+  // times a warm one and reddened unchanged code on slow runners. Each
+  // reading spells its patterns its own way (review-a's N2 on #720), so a
+  // cost paid only on a pattern's first reading is paid by every reading.
+  // It stays on its fixed 150 CPU ms after #720's fold (the seat's ruling): a
+  // control of the block at a thirty-second reads under a millisecond (0.568
+  // CPU ms on CI), too small to carry a bound of its own, and its walk could
+  // only be shown by arithmetic. CI read the cell at 27.6 and 7.8 CPU ms on
+  // the least of three (run 46152103873), 5.4 and 19 times under 150.
+  const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
+  console.log(`# cost-line: CGS class of many members: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound 150, not stretched; node ${process.version})`);
+  assert.ok(least < 150, `the least of 3 readings ${least.toFixed(1)} CPU ms, bound 150`);
 });
