@@ -5317,13 +5317,17 @@ export function refineWriteLandings(
    * program has a copy table that reads the argv (`install`, which has no
    * rule: `X=.approval/log; nice install -m 600 .approval/env -t $X`), each
    * word the table reads as written is judged as a write, `true >> W`, and
-   * no word it reads ({@link copyWrittenWords}). Judged once per line and
-   * directory state.
+   * no word it reads ({@link copyWrittenWords}). A word at an index in
+   * `expands` (a `$` word the resolver could not settle: `${X:-.approval/log/
+   * events.jsonl}`, `${P}.approval/env`) is double-quoted, not single-quoted,
+   * so the classifier reads its expansion as it reads the line with no
+   * wrapper. Judged once per line and directory state.
    */
-  const programLineClasses = (argv: readonly string[], at: number, path: string): ResolvedClass[] => {
+  const programLineClasses = (argv: readonly string[], at: number, path: string, expands: ReadonlySet<number> = new Set()): ResolvedClass[] => {
     const name = argv[at];
     if (name === undefined) return [];
-    const text = [/^[A-Za-z0-9_./+-]+$/u.test(name) ? name : quote(name), ...argv.slice(at + 1).map(quote)].join(" ");
+    const word = (each: string, index: number): string => (expands.has(index) ? `"${each.replace(/[\\"`]/gu, "\\$&")}"` : quote(each));
+    const text = [/^[A-Za-z0-9_./+-]+$/u.test(name) ? name : quote(name), ...argv.slice(at + 1).map((each, offset) => word(each, at + 1 + offset))].join(" ");
     const key = `\u0002${fromKey()}\0${text}`;
     const known = synthetic.get(key);
     if (known !== undefined) return known;
@@ -5462,9 +5466,11 @@ export function refineWriteLandings(
       // only the words its copy table reads as written (`install`, which has
       // no rule), and the wrapped line's own answer stands.
       const peelAt = wrappedProgramIndex(shape.bin, words);
+      // The words the resolver left as the shell has them, which the shell still expands.
+      const expands = new Set(peelAt < 0 ? [] : words.flatMap((word, index) => (read[index] === null && word.includes("$") ? [index] : [])));
       const judgeArgv = (argv: readonly string[], path: string): void => {
         add(classesOfSynthetic(lineOf(argv), path));
-        if (peelAt >= 0) add(programLineClasses(argv, peelAt, path));
+        if (peelAt >= 0) add(programLineClasses(argv, peelAt, path, expands));
       };
       // Every word read to ONE other spelling is in `settled` already, so one
       // line answers for all of them. (It was one line per such word, each
@@ -5476,7 +5482,7 @@ export function refineWriteLandings(
       // resolves too: `nice tee .approval/env` and `nice rm .approval/env`
       // named the credential read alone, where `tee .approval/env` and `rm
       // .approval/env` are policy.core.
-      else if (peelAt >= 0) add(programLineClasses(settled, peelAt, words[peelAt] as string));
+      else if (peelAt >= 0) add(programLineClasses(settled, peelAt, words[peelAt] as string, expands));
       // A word with several spellings (a brace group beside a variable): each
       // spelling in the word's own place, for the first few such words. Past
       // that, all of them at once, each alternative a word of its own, which

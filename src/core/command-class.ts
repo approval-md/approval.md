@@ -10383,18 +10383,21 @@ export function wrappedProgramIndex(bin: string, args: readonly string[]): numbe
 /**
  * The words a copy program's argv WRITES as its table reads them ({@link
  * copyPlan}): its destinations, the files an option names as written
- * (rsync's `--log-file=`) and the directories any name may land in; `null`
- * where `program` has no table or the table cannot read the argv (an option
- * it does not know, a word the shell may still turn into one). For the
- * hook's resolved pass, where the program's own line is refused (`install`
- * has a table and no rule): the words it writes are judged as writes, and
- * the words it reads are not (review-b's S1 on #714).
+ * (rsync's `--log-file=`) and the directories any name may land in. With
+ * an option the table does not know, only the `-t`/`--target-directory`
+ * values (review-b's M2 on #714: those are destinations whatever else the
+ * argv holds). `null` where `program` has no table or a word may still
+ * become an option. For the hook's resolved pass, where the program's own
+ * line is refused (`install` has a table and no rule): the words it writes
+ * are judged as writes, and the words it reads are not (review-b's S1 on
+ * #714).
  */
 export function copyWrittenWords(program: string, args: readonly string[]): string[] | null {
   const name = pathSegments(program).slice(-1)[0] ?? program;
   if (COPY_OPTION_TABLES[name] === undefined) return null;
   const plan = copyPlan(name, args);
-  if (plan === null || plan.unknown !== null || copyArgvUnknown(args) !== null) return null;
+  if (plan === null || copyArgvUnknown(args) !== null) return null;
+  if (plan.unknown !== null) return plan.targets === undefined || plan.targets.length === 0 ? null : [...new Set(plan.targets)];
   return [...new Set([...plan.dests, ...plan.files, ...plan.anyName])];
 }
 

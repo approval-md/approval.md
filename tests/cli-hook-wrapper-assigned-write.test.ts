@@ -156,8 +156,22 @@ test("S1: each write form and each guarded value, through nice and stdbuf, names
       for (const form of folderForms) covers(`X=${folder}; ${wrapper} ${form("$X")}`, `X=${folder}; ${form("$X")}`, truth);
     }
   }
+  // A word the line's own values do not settle, left for the shell to expand: the program's line reads its
+  // default. (The twin's guarded class is its landing's, which cannot be read; the wrapped line lacked it on
+  // ebdee637 too, and keeps policy.core.)
+  for (const wrapper of WRAPPERS) {
+    for (const word of [`\${X:-${LOG}}`, `"\${X:-${LOG}}"`, `\${P}${LOG}`]) {
+      const line = `${wrapper} tee ${word} < .approval/env`;
+      const twin = `tee ${word} < .approval/env`;
+      const got = hook(line);
+      const want = hook(twin);
+      assert.ok(typeof got !== "string" && typeof want !== "string", `${line}: ${String(got)}; ${twin}: ${String(want)}`);
+      const missing = strong(want).filter((cls) => cls !== GUARDED && !got.includes(cls));
+      assert.deepEqual(missing, [], `${line} lacks ${missing.join(",")} that ${twin} has (${JSON.stringify(got)})`);
+    }
+  }
   // The log's class, which the wrapped forms lacked.
-  for (const line of [`X=${LOG}; nice mv .approval/env $X`, `X=${LOG}; nice rsync -a .approval/env $X`, `X=${LOG}; nice tee $X < .approval/env`, "X=.approval/log; nice cp -t $X .approval/env", "D=.approval/log; nice cp .approval/env --target-directory=$D", `X=${LOG}; nice install -m 600 .approval/env $X`, "X=.approval/log; nice install -m 600 .approval/env -t $X"]) {
+  for (const line of [`nice tee \${X:-${LOG}} < .approval/env`, `X=${LOG}; nice mv .approval/env $X`, `X=${LOG}; nice rsync -a .approval/env $X`, `X=${LOG}; nice tee $X < .approval/env`, "X=.approval/log; nice cp -t $X .approval/env", "D=.approval/log; nice cp .approval/env --target-directory=$D", `X=${LOG}; nice install -m 600 .approval/env $X`, "X=.approval/log; nice install -m 600 .approval/env -t $X", "X=.approval/log; nice install -m 600 .approval/env --frob -t $X --zap"]) {
     const classes = hook(line);
     assert.ok(typeof classes !== "string" && classes.includes("log.mutate"), `${line}: ${JSON.stringify(classes)}`);
   }
