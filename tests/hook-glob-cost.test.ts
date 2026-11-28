@@ -177,11 +177,14 @@ const LONG_WORDS: ReadonlyArray<readonly [string, (tag: string) => string]> = [
 const BOUND_MS = 50;
 
 /**
- * The most the 2,000-character `[` lines may cost over their control, the
- * median of the pairs' ratios (test 3, {@link pairedCost}). Measured on a
- * laptop at 168a73c1, 5 runs on node 26 and 5 on node 20: 11.0 to 16.2 (both
- * lines); with the write pass run twice (the hand-back's mutant, 3 runs each)
- * 20.3 to 23.5.
+ * The ratio the 2,000-character `[` lines of test 3 were held to, the median
+ * of the pairs' ratios ({@link pairedCost}), set on a laptop at 168a73c1
+ * (11.0 to 16.2 there). Printed beside each line since the lead's ANSWER,
+ * CLAIMS L67079 (c), and not asserted: CI read the cell at up to 0.82 of it
+ * (14.69 of 18), and the walk it was written for (bfa73710's, every `[`
+ * scanned to the end) reads only 26.9 to 29.2 there. The same walk reads 567
+ * to 618 against 19 on this test's 20,000-character line
+ * ({@link LONG_RATIO_BOUND}), which holds it with room.
  */
 const RUN_RATIO_BOUND = 18;
 
@@ -306,15 +309,18 @@ test("cost: a run of unclosed `[` and a class of many members, through the whole
         21,
         5,
       );
-      // The median call's fixed 100 CPU ms is printed, not asserted (#720's
-      // list: CI read 50.4 of it with the code unchanged); the control holds
-      // a bound of its own instead ({@link RUN_CONTROL_CI_MS}).
+      // Print-only (the lead's ANSWER, CLAIMS L67079 (c)): the median call
+      // (its fixed 100 CPU ms), the ratio (its 18) and the control (its own
+      // bound) are printed and nothing is asserted on this cell. It read up to
+      // 0.82 of its 18 on CI, and the walk it was written for reads only 26.9
+      // to 29.2 here; the 20,000-character line below holds that walk at 567
+      // to 618 against its 19 ({@link RUN_RATIO_BOUND}).
       const ciMs = RUN_CONTROL_CI_MS[prefix]!;
-      const { controlBound, controlOver } = heldBy(ratio, controlMs, ciMs, runner().factor, most, CONTROL_MOST);
-      const label = `${command.slice(0, 30)} (2000 characters): median ${spent.toFixed(1)} CPU ms of ${(BOUND_MS * 2).toFixed(1)} (printed, not asserted), control ${controlMs.toFixed(1)}, ratio ${ratio.toFixed(2)} of ${most.toFixed(1)}; the control's own bound ${controlBound.toFixed(1)}`;
+      const { controlBound } = heldBy(ratio, controlMs, ciMs, runner().factor, most, CONTROL_MOST);
+      const label =
+        `${command.slice(0, 30)} (2000 characters): median ${spent.toFixed(1)} CPU ms of ${(BOUND_MS * 2).toFixed(1)}, control ${controlMs.toFixed(1)}, ratio ${ratio.toFixed(2)} of ${most.toFixed(1)}; ` +
+        `the control's own bound ${controlBound.toFixed(1)}; all printed, nothing asserted (L67079)`;
       t.diagnostic(`cost: ${label}`);
-      assert.ok(ratio <= most, label);
-      assert.ok(!controlOver, `the control of ${label} (${String(CONTROL_MOST)} x its CI ${ciMs.toFixed(1)}, ${runner().line})`);
     }
     // The 20,000-character run and the 5,004-character class, each held by
     // the RATIO rule ({@link LONG_RATIO_BOUND}) against the same line with a
@@ -425,7 +431,7 @@ const COPY_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "~/.hermes/ mv, source": 4.4,
 };
 
-/** The most test 3's 2,000-character control may read of its CI figure, before the runner's factor (#718's two). */
+/** Two times test 3's 2,000-character control figure, printed as that control's own bound, not asserted (#718's two; print-only since the lead's ANSWER L67079). */
 const CONTROL_MOST = 2;
 
 /*
@@ -450,7 +456,7 @@ const CONTROL_MOST = 2;
 /**
  * The most a control of the lines below, and of test 4's 2,000-character
  * lines ({@link COPY_CONTROL_CI_MS}), may read of its CI figure, before the
- * runner's factor. Three, where test 3's 2,000-character control has
+ * runner's factor. Three, where test 3's 2,000-character control printed
  * {@link CONTROL_MOST} two: these figures are from node 22 runs only (a pull
  * request's full gate has no node 20 floor), and the slower runner read test
  * 4's controls up to 1.54 times the faster one's.
@@ -482,8 +488,9 @@ const STAR_CONTROL_CI_MS: Readonly<Record<string, number>> = {
  * Test 3's 2,000-character control by prefix, CPU ms: its largest median (the
  * mean of 5 calls a pair) in five full-gate runs on both node versions
  * (46129727550, 46122809349, 46120820750, 46123343466, 46140003817 attempt
- * 1): 4.6 (46123343466, node 20) and 3.1 (46123343466, node 22). Held to
- * {@link CONTROL_MOST} times it: these figures include the slower runner.
+ * 1): 4.6 (46123343466, node 20) and 3.1 (46123343466, node 22).
+ * {@link CONTROL_MOST} times it is printed as the control's own bound, not
+ * asserted (the lead's ANSWER, CLAIMS L67079 (c): the cell is print-only).
  */
 const RUN_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "": 4.6,
@@ -585,7 +592,6 @@ test("cost: a 2,000-character copy or move is held by its ratio to its control, 
 test("cost: the lines that held a fixed bound are held by their ratio and their control by its own bound (#720's list)", () => {
   for (const [ratioBound, figures, most] of [
     [STAR_RATIO_BOUND, STAR_CONTROL_CI_MS, LEAST_CONTROL_MOST],
-    [RUN_RATIO_BOUND, RUN_CONTROL_CI_MS, CONTROL_MOST],
     [LONG_RATIO_BOUND, LONG_CONTROL_CI_MS, LEAST_CONTROL_MOST],
     [COPY_20K_RATIO_BOUND, COPY_20K_CONTROL_CI_MS, LEAST_CONTROL_MOST],
     [COPY_RATIO_BOUND, COPY_CONTROL_CI_MS, LEAST_CONTROL_MOST],
@@ -604,7 +610,8 @@ test("cost: the lines that held a fixed bound are held by their ratio and their 
       assert.equal(heldBy(1, most * ciMs, ciMs, 1.5, ratioBound, most).controlOver, false);
     }
   }
-  // Each table names every line it holds.
+  // Each table names every line it holds; test 3's 2,000-character figures
+  // name both prefixes, though that cell is printed only (L67079).
   assert.deepEqual(Object.keys(STAR_CONTROL_CI_MS).sort(), STAR_SHAPES.map(([name]) => name).sort());
   assert.deepEqual(Object.keys(RUN_CONTROL_CI_MS).sort(), ["", "~/.hermes/"]);
   assert.deepEqual(Object.keys(LONG_CONTROL_CI_MS).sort(), [
@@ -747,9 +754,12 @@ test("cost: test 4 prints no line only: the 20,000-character line the lead ruled
   // of 2,000 characters that CLAIMS L63667 had here hold COPY_RATIO_BOUND.
   assert.deepEqual([...PRINT_ONLY], []);
   assert.equal(COPY_RATIO_BOUND, 60);
-  // #718's two holds test 3's control only; test 4's 2,000-character controls
-  // read uncached since #720 and are held at three times their CI figure (S1).
+  // #718's two is now only printed, beside test 3's 2,000-character control:
+  // that cell is print-only, its 18 and its control's bound not asserted (the
+  // lead's ANSWER, CLAIMS L67079). Test 4's 2,000-character controls read
+  // uncached since #720 and are held at three times their CI figure (S1).
   assert.equal(CONTROL_MOST, 2);
+  assert.equal(RUN_RATIO_BOUND, 18);
   assert.equal(judged(1, 1, 1, 1).controlBound, LEAST_CONTROL_MOST);
 });
 
