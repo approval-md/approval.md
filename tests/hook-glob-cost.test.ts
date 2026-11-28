@@ -393,29 +393,39 @@ const PRINT_ONLY: readonly string[] = [];
 const COPY_RATIO_BOUND = 60;
 
 /**
- * Test 4's eight control lines on the faster kind of GitHub-hosted runner, in
- * CPU ms: for each, the largest median of six full-gate runs that drew one
- * (node 22: 45877300800, 46025999658, 46061144003, 46074304957 and the second
- * attempt of 46095148223; node 20: 45877300800's floor).
+ * Test 4's eight 2,000-character control lines on CI, in CPU ms: for each, the
+ * larger median of the two attempts of run 46152103873 (node 22, at
+ * e4f08e0c; attempt 1 was the larger for all eight, runner factor 1.00).
  *
  * A ratio alone would pass a change that slowed every `cp` line, the control
  * with the run. So each control holds a bound of its own:
- * {@link CONTROL_MOST} times its figure here, stretched by the runner's
- * factor as the other cost files stretch theirs ({@link scaledBound}). The
- * slower runners read 1.07 to 1.54 times these figures.
+ * {@link LEAST_CONTROL_MOST} times its figure here, stretched by the runner's
+ * factor as the other cost files stretch theirs ({@link scaledBound}).
+ *
+ * These figures follow a change of measure, not a raise (review-a's S1 on
+ * #720): #718 set the figures (3.0 to 7.2) and {@link CONTROL_MOST} two on
+ * cached reads, when a repeated call of the same control was served the glob
+ * components the first call compiled. Since #720 every call ends in its own
+ * three letters ({@link nextTag}), so every call compiles afresh, and the
+ * same controls read more: before the tags (1ec10e10, run 46145131980, the
+ * larger of attempts 1 and 2) 4.8, 2.9, 4.8, 2.5, 4.7, 2.7, 4.3 and 2.3; with
+ * them (e4f08e0c) 8.8, 4.8, 7.2, 4.1, 7.5, 4.8, 7.5 and 4.4, in the order
+ * below. They are held as the file's other uncached controls are, at
+ * {@link LEAST_CONTROL_MOST} three times their CI figure. The ratio bound
+ * {@link COPY_RATIO_BOUND} does not change.
  */
-const CONTROL_FAST_MS: Readonly<Record<string, number>> = {
-  "cp, destination": 7.2,
-  "cp, source": 3.6,
-  "mv, destination": 5.4,
-  "mv, source": 3.3,
-  "~/.hermes/ cp, destination": 5.7,
-  "~/.hermes/ cp, source": 3.3,
-  "~/.hermes/ mv, destination": 5.4,
-  "~/.hermes/ mv, source": 3.0,
+const COPY_CONTROL_CI_MS: Readonly<Record<string, number>> = {
+  "cp, destination": 8.8,
+  "cp, source": 4.8,
+  "mv, destination": 7.2,
+  "mv, source": 4.1,
+  "~/.hermes/ cp, destination": 7.5,
+  "~/.hermes/ cp, source": 4.8,
+  "~/.hermes/ mv, destination": 7.5,
+  "~/.hermes/ mv, source": 4.4,
 };
 
-/** The most a control may read of its CI figure, before the runner's factor. */
+/** The most test 3's 2,000-character control may read of its CI figure, before the runner's factor (#718's two). */
 const CONTROL_MOST = 2;
 
 /*
@@ -438,8 +448,9 @@ const CONTROL_MOST = 2;
  */
 
 /**
- * The most a control of the lines below may read of its CI figure, before the
- * runner's factor. Three, where test 4's 2,000-character controls have
+ * The most a control of the lines below, and of test 4's 2,000-character
+ * lines ({@link COPY_CONTROL_CI_MS}), may read of its CI figure, before the
+ * runner's factor. Three, where test 3's 2,000-character control has
  * {@link CONTROL_MOST} two: these figures are from node 22 runs only (a pull
  * request's full gate has no node 20 floor), and the slower runner read test
  * 4's controls up to 1.54 times the faster one's.
@@ -530,14 +541,14 @@ const COPY_20K_CONTROL_CI_MS: Readonly<Record<string, number>> = {
  * own bound (`runnerFactor` is {@link runner}'s, passed in so the rule can be
  * tested with figures).
  */
-function judged(ratio: number, controlMs: number, fastMs: number, runnerFactor: number): { controlBound: number; lineOver: boolean; controlOver: boolean } {
-  return heldBy(ratio, controlMs, fastMs, runnerFactor, COPY_RATIO_BOUND, CONTROL_MOST);
+function judged(ratio: number, controlMs: number, ciMs: number, runnerFactor: number): { controlBound: number; lineOver: boolean; controlOver: boolean } {
+  return heldBy(ratio, controlMs, ciMs, runnerFactor, COPY_RATIO_BOUND, LEAST_CONTROL_MOST);
 }
 
 /**
  * The RATIO rule of #718 and #719, for any line of this file: the line is over
  * when its ratio to its control reaches `ratioBound`, and the control is over
- * when it reaches {@link CONTROL_MOST} times its CI figure `ciMs`, stretched by
+ * when it reaches `most` times its CI figure `ciMs`, stretched by
  * the runner's factor (passed in so the rule can be tested with figures).
  */
 function heldBy(ratio: number, controlMs: number, ciMs: number, runnerFactor: number, ratioBound: number, most: number): { controlBound: number; lineOver: boolean; controlOver: boolean } {
@@ -546,25 +557,29 @@ function heldBy(ratio: number, controlMs: number, ciMs: number, runnerFactor: nu
 }
 
 test("cost: a 2,000-character copy or move is held by its ratio to its control, and the control by its own bound (CLAIMS L66128)", () => {
-  // `mv README.md <run>` as two attempts of one job read it (run 46095148223):
-  // 61.7 beside 4.3 on the faster runner, 118.1 beside 8.1 on the slower. Both pass.
-  assert.deepEqual(judged(14.36, 4.3, 5.4, 1), { controlBound: 10.8, lineOver: false, controlOver: false });
-  assert.deepEqual(judged(15.16, 8.1, 5.4, 1), { controlBound: 10.8, lineOver: false, controlOver: false });
+  // `mv README.md <run>` as the two attempts of run 46152103873 read it
+  // (e4f08e0c, every call its own three letters): ratio 13.38 beside a
+  // control of 7.2, and 14.27 beside 6.9. Both pass.
+  const mvFigure = COPY_CONTROL_CI_MS["mv, destination"]!;
+  assert.equal(mvFigure, 7.2);
+  const bound = LEAST_CONTROL_MOST * mvFigure;
+  assert.deepEqual(judged(13.38, 7.2, mvFigure, 1), { controlBound: bound, lineOver: false, controlOver: false });
+  assert.deepEqual(judged(14.27, 6.9, mvFigure, 1), { controlBound: bound, lineOver: false, controlOver: false });
   // A line at or past sixty times its control is red, on any runner.
-  assert.equal(judged(59.99, 4.3, 5.4, 1).lineOver, false);
-  assert.equal(judged(60, 4.3, 5.4, 1).lineOver, true);
-  assert.equal(judged(240, 8.1, 5.4, 1).lineOver, true);
-  // A control at twice its figure is red itself, whatever its line's ratio:
-  // a change that slowed every `cp` line keeps the ratio and fails here.
-  assert.deepEqual(judged(15, 10.8, 5.4, 1), { controlBound: 10.8, lineOver: false, controlOver: true });
-  assert.equal(judged(15, 10.7, 5.4, 1).controlOver, false);
+  assert.equal(judged(59.99, 7.2, mvFigure, 1).lineOver, false);
+  assert.equal(judged(60, 7.2, mvFigure, 1).lineOver, true);
+  assert.equal(judged(240, 7.2, mvFigure, 4).lineOver, true);
+  // A control at three times its figure is red itself, whatever its line's
+  // ratio: a change that slowed every `cp` line keeps the ratio and fails here.
+  assert.deepEqual(judged(15, bound, mvFigure, 1), { controlBound: bound, lineOver: false, controlOver: true });
+  assert.equal(judged(15, bound - 0.1, mvFigure, 1).controlOver, false);
   // The runner's factor stretches the control's bound and nothing else.
-  assert.deepEqual(judged(60, 10.8, 5.4, 1.5), { controlBound: CONTROL_MOST * 5.4 * 1.5, lineOver: true, controlOver: false });
+  assert.deepEqual(judged(60, bound, mvFigure, 1.5), { controlBound: LEAST_CONTROL_MOST * mvFigure * 1.5, lineOver: true, controlOver: false });
   // Each of the eight lines has its control's figure, and the factor used is the shared runner's.
   const shapes = ["cp, destination", "cp, source", "mv, destination", "mv, source"];
-  assert.deepEqual(Object.keys(CONTROL_FAST_MS).sort(), [...shapes, ...shapes.map((shape) => `~/.hermes/ ${shape}`)].sort());
-  for (const fast of Object.values(CONTROL_FAST_MS)) assert.ok(fast > 0);
-  assert.equal(scaledBound(CONTROL_MOST * 5.4), CONTROL_MOST * 5.4 * runner().factor);
+  assert.deepEqual(Object.keys(COPY_CONTROL_CI_MS).sort(), [...shapes, ...shapes.map((shape) => `~/.hermes/ ${shape}`)].sort());
+  for (const ciMs of Object.values(COPY_CONTROL_CI_MS)) assert.ok(ciMs > 0);
+  assert.equal(scaledBound(LEAST_CONTROL_MOST * mvFigure), LEAST_CONTROL_MOST * mvFigure * runner().factor);
 });
 
 test("cost: the lines that held a fixed bound are held by their ratio and their control by its own bound (#720's list)", () => {
@@ -573,6 +588,7 @@ test("cost: the lines that held a fixed bound are held by their ratio and their 
     [RUN_RATIO_BOUND, RUN_CONTROL_CI_MS, CONTROL_MOST],
     [LONG_RATIO_BOUND, LONG_CONTROL_CI_MS, LEAST_CONTROL_MOST],
     [COPY_20K_RATIO_BOUND, COPY_20K_CONTROL_CI_MS, LEAST_CONTROL_MOST],
+    [COPY_RATIO_BOUND, COPY_CONTROL_CI_MS, LEAST_CONTROL_MOST],
   ] as const) {
     for (const ciMs of Object.values(figures)) {
       assert.ok(ciMs > 0);
@@ -599,7 +615,7 @@ test("cost: the lines that held a fixed bound are held by their ratio and their 
     "echo x > ~/.hermes/ *[5,000 z]X",
     "echo x > ~/.hermes/ 20,000 [",
   ]);
-  assert.deepEqual(Object.keys(COPY_20K_CONTROL_CI_MS).sort(), Object.keys(CONTROL_FAST_MS).sort());
+  assert.deepEqual(Object.keys(COPY_20K_CONTROL_CI_MS).sort(), Object.keys(COPY_CONTROL_CI_MS).sort());
   assert.equal(LEAST_ROUNDS, 5);
   assert.equal(LEAST_CONTROL_MOST, 3);
   assert.equal(STAR_RATIO_BOUND, 17);
@@ -670,15 +686,15 @@ test("cost: cp and mv with a run of unclosed `[` as an operand, through the whol
           21,
           5,
         );
-        const fastMs = CONTROL_FAST_MS[named(shape, prefix)]!;
-        const { controlBound, lineOver, controlOver } = judged(ratio, controlMs, fastMs, runner().factor);
+        const ciMs = COPY_CONTROL_CI_MS[named(shape, prefix)]!;
+        const { controlBound, lineOver, controlOver } = judged(ratio, controlMs, ciMs, runner().factor);
         const label = `${command.slice(0, 30)} (2000 characters): median ${spent.toFixed(1)} CPU ms of ${(BOUND_MS * 2).toFixed(1)}, control ${controlMs.toFixed(1)}, ratio ${ratio.toFixed(2)} of ${String(COPY_RATIO_BOUND)}; the control's own bound ${controlBound.toFixed(1)}; the ${String(BOUND_MS * 2)} ms is printed, not asserted until the argv-line split: PRIORITIES`;
         t.diagnostic(`cost: ${label}`);
         ratioHeld += 1;
         if (lineOver) over.push(label);
         // The control's own bound: it is the classifier too, and a change
         // that slowed the plain line and the run together keeps the ratio.
-        if (controlOver) over.push(`the control of ${command.slice(0, 30)} (2000 characters): median ${controlMs.toFixed(1)} CPU ms, its own bound ${controlBound.toFixed(1)} (${String(CONTROL_MOST)} x its ${fastMs.toFixed(1)} on the faster runner, ${runner().line})`);
+        if (controlOver) over.push(`the control of ${command.slice(0, 30)} (2000 characters): median ${controlMs.toFixed(1)} CPU ms, its own bound ${controlBound.toFixed(1)} (${String(LEAST_CONTROL_MOST)} x its CI ${ciMs.toFixed(1)}, ${runner().line})`);
       }
     }
     // Test 3's 20,000-character run: past the longest path the kernel opens,
@@ -731,7 +747,10 @@ test("cost: test 4 prints no line only: the 20,000-character line the lead ruled
   // of 2,000 characters that CLAIMS L63667 had here hold COPY_RATIO_BOUND.
   assert.deepEqual([...PRINT_ONLY], []);
   assert.equal(COPY_RATIO_BOUND, 60);
+  // #718's two holds test 3's control only; test 4's 2,000-character controls
+  // read uncached since #720 and are held at three times their CI figure (S1).
   assert.equal(CONTROL_MOST, 2);
+  assert.equal(judged(1, 1, 1, 1).controlBound, LEAST_CONTROL_MOST);
 });
 
 test("a guarded name after or among unclosed `[` still takes its class: the entries a long run is judged to match keep theirs (build-5, the unclosed-`[` cost line)", () => {
