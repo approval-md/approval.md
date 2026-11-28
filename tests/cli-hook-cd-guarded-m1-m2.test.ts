@@ -209,6 +209,12 @@ test("M2: a pattern after a cd outside the start is read where the shell stands"
   covers("cd ~/.hermes/profiles && echo x > p/.en?", "echo x > ~/.hermes/profiles/p/.env");
   covers("cd ~/.hermes/profiles && echo x > */.env", "echo x > ~/.hermes/profiles/p/.env");
   covers("cd ~ && echo x > .herme?/auth.json", "echo x > ~/.hermes/auth.json");
+  // A pattern the disk listing does not match as the shell reads it by default (`*` skips a dot name) is
+  // still read as the direct pattern is: `p/*.env` is `p/.env` where dotglob is set.
+  for (const form of ["echo x > p/*.env", "echo x >> p/*.env", "rm -f p/*.env", "cp /dev/null p/*.env"]) {
+    covers(`cd ~/.hermes/profiles && ${form}`, form.replace("p/*.env", "~/.hermes/profiles/p/*.env"));
+    holds(`cd ~/.hermes/profiles && ${form}`, "policy.core");
+  }
   covers(`cd ${home}/.hermes && echo x > auth.jso?`, "echo x > ~/.hermes/auth.json");
 });
 
