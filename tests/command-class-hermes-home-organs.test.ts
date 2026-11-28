@@ -581,49 +581,51 @@ function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: n
 }
 
 /**
- * The block's lines held by the RATIO rule (the lead's ANSWER, CLAIMS L67079
- * (b); review-a's option (b) on #720): each line against itself at a
+ * The block's line held by the RATIO rule (the lead's ANSWER, CLAIMS L67079
+ * (b); review-a's option (b) on #720): out{a,b} x 20000 against itself at a
  * thirty-second of its size, read three times beside three readings of that
  * control (control first each round, every call its own spelling), the least
- * of each judged. R is three times the larger CI ratio, rounded up (run
- * 46166848833, attempts 1 and 2, node 22); each control's figure is its
- * larger least reading there, CPU s.
- *
- * - out{a,b} x 20000: CI 47.26 / 27.77, R 142; control 0.0666 (attempt 2).
- * - out{a,b} x 2000: CI 61.81 / 62.46, R 188; control 0.00339 (attempt 1).
- * - { x 20000, a, } x 20000: CI 35.92 / 30.93, R 108; control 0.00150.
- * - { x 60000: CI 35.32 / 34.00, R 106; control 0.00168.
- *
- * The walks. Literal braces (the third): measured, 733.8 times this control
- * on a66549f8 (88c31db8's parent, before brace groups were found in one
- * pass; node 20, a laptop), half 366.9. The other three by the arithmetic of
- * a square (1,024 at 1/32, half 512), not measured: the brace expander and
- * its bounds came in one squashed commit (a0cd5e4f), so no build has their
- * walk (a66549f8 read 30.2, 67.5 and 23.2 for them: no walk there).
+ * of each judged. R is three times the larger CI ratio, rounded up: 47.26
+ * (run 46166848833 attempt 1, node 22; attempt 2 read 27.77), so 142. The
+ * control's figure is its larger least reading there, 0.0666 CPU s (attempt
+ * 2). The walk is by the arithmetic of a square (1,024 at 1/32, half 512),
+ * not measured: the brace expander and its bounds came in one squashed
+ * commit (a0cd5e4f), so no build has its walk.
  */
 const HHO_BLOCK_HELD: Readonly<Record<string, RatioRule>> = {
   "out{a,b} x 20000": { ratioBound: 142, controlCi: 0.0666, most: 3 },
-  "out{a,b} x 2000": { ratioBound: 188, controlCi: 0.00339, most: 3 },
-  "{ x 20000, a, } x 20000": { ratioBound: 108, controlCi: 0.0015, most: 3 },
-  "{ x 60000": { ratioBound: 106, controlCi: 0.00168, most: 3 },
 };
 
 /**
- * The block's two lines that no control at a fraction of their size can hold
- * (out{s..s} x 5000: R 21 at its on-path quarter against a walk of 16;
- * {a, x 5000 nested: R 13 against 16). They keep the block's old bound,
- * 10 CPU s stretched by the runner's factor, now over the SUM of these two
- * lines (the lead's ANSWER, CLAIMS L67079 (b)): the least of three readings
- * of the pair, each reading its own spelling. CI read the pair at about 3.2
- * and 1.9 CPU s (2.48 + 0.68 and 1.53 + 0.41, run 46166848833).
+ * The block's other five lines keep its old bound, 10 CPU s stretched by the
+ * runner's factor, now over the SUM of these five (the lead's ANSWER, CLAIMS
+ * L67079 (b), and the seat's ruling after it): out{s..s} x 5000, {a, x 5000
+ * nested, out{a,b} x 2000, { x 20000, a, } x 20000 and { x 60000. The least
+ * of three readings of the five together is judged, each reading its own
+ * spelling. CI read the five at 3.486 and 2.186 CPU s (run 46166848833,
+ * attempts 1 and 2, node 22: 0.2097 + 2.4809 + 0.6820 + 0.0540 + 0.0592, and
+ * 0.1566 + 1.5310 + 0.4092 + 0.0407 + 0.0482), 2.9 and 4.6 times under 10 s.
  *
- * With the expander's step bound removed (BRACE_EXPANSION_STEPS, the guard
- * out{s..s} reaches), out{s..s} alone read 2.84 CPU s on a laptop's node 20,
- * under 10 s, so that removal is not surely red by the clock. The class
- * assertion of this same test catches it: out{s..s} then reads
- * files.write.workspace, not policy.core (#720's list, the step-bound check).
+ * Why these five. out{s..s} and {a, nested have no control at a fraction of
+ * their size that can tell their walk (R 21 and 13 at their on-path quarter,
+ * against a square's 16). The other three would: but their thirty-second
+ * controls read 3.39, 1.50 and 1.68 CPU ms on CI, and a control under 5 ms
+ * cannot carry a bound of its own: the least of three of a 1.5 ms reading on
+ * a shared runner is one pause away from three times itself.
+ *
+ * What still reddens them. With the expander's step bound removed
+ * (BRACE_EXPANSION_STEPS, the guard out{s..s} reaches), out{s..s} alone read
+ * 2.84 CPU s on a laptop's node 20, under 10 s, so that removal is not surely
+ * red by the clock; the class assertion of this same test catches it:
+ * out{s..s} then reads files.write.workspace, not policy.core. The one
+ * measured walk among the five, on { x 20000, a, } x 20000 (a66549f8, before
+ * brace groups were found in one pass: 0.66 CPU s there on node 20, 733.8 times its
+ * thirty-second), does not redden this group: run with this test on
+ * a66549f8, the five read 1,808 CPU ms of 10,000 (node 26, a laptop). That
+ * walk is held by this file's nested-literal-braces test, which went red
+ * there (n=40,000: 3,387 CPU ms of its 2,000).
  */
-const HHO_BLOCK_KEPT: readonly string[] = ["out{s..s} x 5000", "{a, x 5000, nested"];
+const HHO_BLOCK_KEPT: readonly string[] = ["out{a,b} x 2000", "out{s..s} x 5000", "{a, x 5000, nested", "{ x 20000, a, } x 20000", "{ x 60000"];
 
 test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
   // Every line's answers are asserted on each of its readings at its size
@@ -639,7 +641,7 @@ test("recheck S(new): the brace expander is bounded and fails to the stricter cl
   );
   // CPU time, not wall-clock (the wall clock failed twice on a busy runner at
   // 10.3 s and 10.4 s). The block's total and its old 10 s over six lines
-  // are printed, not asserted: four lines hold their ratio, two the 10 s.
+  // are printed, not asserted: one line holds its ratio, five the 10 s.
   const over: string[] = [];
   let total = 0;
   for (const line of HHO_BLOCK_LINES) {
@@ -656,7 +658,7 @@ test("recheck S(new): the brace expander is bounded and fails to the stricter cl
     console.log(held.text);
     over.push(...held.over);
   }
-  /** The two kept lines as their `k`-th reading spells them, each line's text built first. */
+  /** The five kept lines as their `k`-th reading spells them, each line's text built first. */
   const kept = (k: number): (() => void) => {
     const lines = HHO_BLOCK_LINES.filter((line) => HHO_BLOCK_KEPT.includes(line.label)).map((line) => hhoBlockLine(line, line.size, k, true));
     return () => {
@@ -666,10 +668,10 @@ test("recheck S(new): the brace expander is bounded and fails to the stricter cl
   const { calls, least } = leastOfThree(cpuMs(kept(0)), (k) => cpuMs(kept(k)));
   total += least / 1000;
   const bound = scaledBound(10) * 1000;
-  console.log(`# cost-line: HHO brace expander block, out{s..s} x 5000 and {a, x 5000 nested together: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}, the block's old one; ${runner().line})`);
+  console.log(`# cost-line: HHO brace expander block, its five lines but out{a,b} x 20000, together: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}, the block's old one; ${runner().line})`);
   console.log(`# cost-line: HHO brace expander block, all six lines: ${(total * 1000).toFixed(1)} CPU ms (the sum of each line's least; the block's old 10 s, ${bound.toFixed(0)} here, is printed, not asserted; ${runner().line})`);
   assert.deepEqual(over, [], over.join("; "));
-  assert.ok(least < bound, `the least of 3 readings of out{s..s} x 5000 and {a, x 5000 nested took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
+  assert.ok(least < bound, `the least of 3 readings of the block's five lines but out{a,b} x 20000 took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
 });
 
 test("cost: nested literal braces are read in one pass, not one scan per brace", () => {
