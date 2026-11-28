@@ -27,7 +27,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, collapseBracedVariables } from "../src/core/command-class.js";
-import { fractionMeasure, heldLine, leastOfThree, pairReading, type RatioRule, spelling } from "./cost-runner.js";
+import { heldLine, leastOfThree, pairReading, type RatioRule, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-braced-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -123,12 +123,6 @@ function boundedLine(command: string, label: string, via: (text: string) => unkn
       return cpuSeconds(() => void via(text));
     });
     console.log(`# cost-line: BRACED ${label}: ${least.toFixed(3)} CPU s (least of 3, calls ${calls.map((x) => x.toFixed(3)).join(" ")}; bound ${String(BOUND)}, not stretched; node ${process.version})`);
-    // Measuring only (#720's fold, S2 step 1): beside itself at a thirty-second of its size.
-    const sized = (size: number, k: number): (() => unknown) => {
-      const text = spelled.make(size, k);
-      return () => via(text);
-    };
-    fractionMeasure("BRACED", label, (k) => sized(spelled.size, k), [{ divisor: 32, at: (k) => sized(Math.floor(spelled.size / 32), k) }]);
     if (least >= BOUND) overBound = label;
     assert.ok(least < BOUND, `${label}: the least of 3 calls ${least.toFixed(2)} CPU s, bound ${String(BOUND)}`);
     return;

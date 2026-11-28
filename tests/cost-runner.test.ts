@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { calibrationWork, factorOf, leastOfThree, MOST, plainLike, ratioJudged, REFERENCE_SECONDS, runner, scaledBound } from "./cost-runner.js";
+import { calibrationWork, factorOf, leastOfThree, MOST, pairReadingOf, plainLike, ratioJudged, REFERENCE_SECONDS, runner, scaledBound } from "./cost-runner.js";
 
 test("the factor is the calibration time over the reference, held between 1 and the most a runner may stretch a bound", () => {
   assert.equal(factorOf(REFERENCE_SECONDS), 1);
@@ -59,4 +59,20 @@ test("a cell kept on its fixed bound is judged on the least of three readings, t
   assert.deepEqual(asked, [1, 2]);
   assert.deepEqual(reading, { calls: [2.5, 0.9, 1.4], least: 0.9 });
   assert.equal(leastOfThree(0.3, () => 0.7).least, 0.3);
+});
+
+test("a reading of any work beside its control reads the control first each round, and each call its own k (#720's fold)", () => {
+  const order: string[] = [];
+  const reading = pairReadingOf(
+    5,
+    (k) => () => order.push(`line ${String(k)}`),
+    (k) => () => order.push(`control ${String(k)}`),
+  );
+  assert.deepEqual(order, ["control 0", "line 1", "control 1", "line 2", "control 2"]);
+  assert.equal(reading.calls.length, 3);
+  assert.equal(reading.calls[0], 5);
+  assert.equal(reading.controls.length, 3);
+  assert.equal(reading.least, Math.min(...reading.calls));
+  assert.equal(reading.leastControl, Math.min(...reading.controls));
+  assert.equal(reading.ratio, reading.least / Math.max(reading.leastControl, 1e-6));
 });

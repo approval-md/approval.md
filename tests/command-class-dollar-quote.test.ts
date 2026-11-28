@@ -31,7 +31,7 @@ import {
   commandSegmentShapes,
   SUBSTITUTION_SENTINEL,
 } from "../src/core/command-class.js";
-import { cpuSeconds, fractionMeasure, heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 function classesOf(command: string): string[] {
   const result = classifyCommand(command, []);
@@ -497,29 +497,6 @@ const DQ_SPELLED: Readonly<Record<string, { size: number; make: (size: number, k
   "3,000 words": { size: 3000, make: (n, k) => `echo ${Array.from({ length: n }, (_, i) => `$'${spelling("w", k)}\\x41${String(i)}'`).join(" ")} > out.txt` },
 };
 
-/**
- * Measuring only (#720's fold of review-a's read, S2 step 1): the fractions of
- * its size each line of {@link DQ_SPELLED} is read beside: a thirty-second,
- * and where that leaves the line's path, the nearest fraction that stays on it.
- */
-const DQ_FRACTIONS: Readonly<Record<string, readonly { divisor: number; note?: string }[]>> = {
-  "one word of quotes": [
-    {
-      divisor: 32,
-      note: "leaves the line's path: the word (3,059 characters) is under 4,096, so the spliced memo keeps it, and the name it decodes to (437) is under the hook's 4,096-byte landing (MAX_LANDING_BYTES): the classes come in another order",
-    },
-    { divisor: 3, note: "the nearest fraction past both (4,666 quotes)" },
-  ],
-  "one quote of escapes": [
-    {
-      divisor: 32,
-      note: "leaves the line's path: the word (3,003 characters) is under 4,096, so the spliced memo keeps it, and the name it decodes to (750) is under the hook's 4,096-byte landing (MAX_LANDING_BYTES): the classes come in another order",
-    },
-    { divisor: 5, note: "the nearest fraction past both (4,800 escapes)" },
-  ],
-  "3,000 words": [{ divisor: 32, note: "each word is short and in the spliced memo at every size, as the line's are: its own path" }],
-};
-
 test("review of b58db9ec (M3): repeated unread quotes in one word are linear, as main is", () => {
   const bound = scaledBound(1);
   const control = cpuSeconds(() => classifyCommand(`tee ${"a$'b'".repeat(17_000)}`, []));
@@ -594,23 +571,6 @@ test("cost: 100 KB of dollar quotes is read in time; past the bound the rest of 
           return cpuSeconds(() => void classifyForHook(text, [], cwd));
         });
         console.log(`# cost-line: DQ-100KB ${label}: ${least.toFixed(3)} CPU s (least of 3, calls ${calls.map((x) => x.toFixed(3)).join(" ")}; bound ${bound.toFixed(2)}; ${runner().line})`);
-        // Measuring only (#720's fold, S2 step 1): beside itself at a fraction of its size.
-        fractionMeasure(
-          "DQ-100KB",
-          label,
-          (k) => {
-            const text = again.make(again.size, k);
-            return () => classifyForHook(text, [], cwd);
-          },
-          DQ_FRACTIONS[label]!.map(({ divisor, note }) => ({
-            divisor,
-            ...(note === undefined ? {} : { note }),
-            at: (k: number) => {
-              const text = again.make(Math.floor(again.size / divisor), k);
-              return () => classifyForHook(text, [], cwd);
-            },
-          })),
-        );
         assert.ok(least < bound, `${label}: the least of 3 calls ${least.toFixed(3)} CPU s, bound ${bound.toFixed(2)} (${runner().line})`);
       }
       assert.ok(classes.length > 0, label);

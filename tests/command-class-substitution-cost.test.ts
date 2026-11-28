@@ -246,34 +246,27 @@ function spelledSub(label: string, command: string): (k: number) => string {
   return (k) => spelled.make(spelled.size, k);
 }
 
-/** Where a thirty-second of the ranges leaves their path (#720's fold, S2 step 1). */
-const SUB_RANGES_OFF_PATH =
-  "leaves the line's path: 62 groups are under the 64 steps of the joined-output reading (JOIN_BRACE_STEPS) and the 1,024 of the brace expander (BRACE_EXPANSION_STEPS), so the expansion finishes and the answer differs; no fraction stays on the path (it needs 1,025 of the 2,000 groups)";
-
 /**
- * Measuring only (#720's fold of review-a's read, S2 step 1): for each line of
- * {@link SUB_SPELLED}, the fractions of its size it is read beside
- * ({@link fractionMeasure}): a thirty-second, and where that leaves the
- * line's path, the nearest fraction that stays on it.
+ * Measuring only (#720's fold of review-a's read): the hook's brace groups
+ * beside themselves at a thirty-second of their size, and at 1/21 (past the
+ * hook's 4,096-byte landing), until the seat rules on them. The other lines
+ * of {@link SUB_SPELLED} were measured at db415dc8 and keep their bound (no
+ * control at a fraction of their size can tell their walk; #720's list).
  */
 const SUB_FRACTIONS: Readonly<Record<string, readonly { divisor: number; note?: string }[]>> = {
-  "brace groups and outputs, one word, 100 KB": [{ divisor: 32 }],
-  "one-alternative ranges beside outputs, n=2000": [{ divisor: 32, note: SUB_RANGES_OFF_PATH }],
-  "nested defaults with outputs, n=2000": [{ divisor: 32, note: "62 levels, past the 32 the default reader follows, as the line's 2,000 are" }],
-  "nested expansions, n=60000": [{ divisor: 32 }],
-  "many printf -v segments, n=20000": [{ divisor: 32 }],
   "brace groups and outputs, 100 KB": [
     { divisor: 32, note: "the word (3,091 characters) is under the hook's 4,096-byte landing (MAX_LANDING_BYTES); the answer is the same" },
     { divisor: 21, note: "the nearest fraction past 4,096 bytes with a margin (4,708 characters)" },
   ],
-  "one-alternative ranges beside outputs": [{ divisor: 32, note: SUB_RANGES_OFF_PATH }],
 };
 
 /** Measuring only: `label`'s line beside itself at the fractions {@link SUB_FRACTIONS} names, through `run`. */
 function measureSub(label: string, run: (text: string) => unknown): void {
   const key = label.replace(/^hook, /u, "");
   const spelled = SUB_SPELLED[key]!;
-  const controls: FractionControl[] = SUB_FRACTIONS[key]!.map(({ divisor, note }) => ({
+  const fractions = label.startsWith("hook, ") ? SUB_FRACTIONS[key] : undefined;
+  if (fractions === undefined) return;
+  const controls: FractionControl[] = fractions.map(({ divisor, note }) => ({
     divisor,
     ...(note === undefined ? {} : { note }),
     at: (k: number) => {

@@ -147,6 +147,30 @@ export function pairReading(first: number, command: string, run: (text: string) 
 }
 
 /**
+ * A {@link PairReading} of any work (#720's fold of review-a's read): the
+ * line's first call, already timed (`first`, its call k = 0), then two more
+ * (`line(1)`, `line(2)`) beside three readings of its control (`control(0)`
+ * to `control(2)`), the control first each round, as {@link pairReading}
+ * reads. Each argument returns its call with its text already built, so only
+ * the call is timed; a call of each k is its own spelling.
+ */
+export function pairReadingOf(first: number, line: (k: number) => () => unknown, control: (k: number) => () => unknown): PairReading {
+  const calls = [first];
+  const controls: number[] = [];
+  for (let k = 1; k <= 2; k += 1) {
+    const plain = control(k - 1);
+    controls.push(cpuSeconds(() => void plain()));
+    const run = line(k);
+    calls.push(cpuSeconds(() => void run()));
+  }
+  const plain = control(2);
+  controls.push(cpuSeconds(() => void plain()));
+  const least = Math.min(...calls);
+  const leastControl = Math.min(...controls);
+  return { calls, controls, least, leastControl, ratio: least / Math.max(leastControl, 1e-6) };
+}
+
+/**
  * A line's RATIO rule (#718, #719, #720): the most it may cost of its
  * control (`ratioBound`), the control's figure on CI (`controlCi`, the unit
  * of its readings) and the most the control may read of it before the
