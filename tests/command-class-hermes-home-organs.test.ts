@@ -523,8 +523,11 @@ test("recheck M(new): a brace sequence that collapses to one word is judged as t
  * reading there, CPU s. The walk, a scan from every `{` to its close, took
  * 3.7 CPU s at 40,000: about a thousand times this control.
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): control 0.056 -> 0.0737 (46152103873 a2); R unchanged.
+ */
 const HHO_HELD: Readonly<Record<string, RatioRule>> = {
-  "nested literal braces n=160000": { ratioBound: 43, controlCi: 0.056, most: 3 },
+  "nested literal braces n=160000": { ratioBound: 43, controlCi: 0.0737, most: 3 },
 };
 
 /** CPU milliseconds (user and system) spent in `run`: a shared runner's wall clock is no bound. */
@@ -592,8 +595,11 @@ function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: n
  * not measured: the brace expander and its bounds came in one squashed
  * commit (a0cd5e4f), so no build has its walk.
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): control 0.0666 -> 0.0972 (46176883329 a2); R unchanged.
+ */
 const HHO_BLOCK_HELD: Readonly<Record<string, RatioRule>> = {
-  "out{a,b} x 20000": { ratioBound: 142, controlCi: 0.0666, most: 3 },
+  "out{a,b} x 20000": { ratioBound: 142, controlCi: 0.0972, most: 3 },
 };
 
 /**

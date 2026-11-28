@@ -476,9 +476,16 @@ test("reviews of the M1 fix: where a dollar quote holds a NUL the line is read a
  * 5e24ab67 they cost what they cost now), so no ratio can be shown to be
  * under half of one (#720's list, section E).
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold; only raised, each R still under half
+ * its walk):
+ * - `a$'\q'` repeated: R 47 -> 58 (3 x 19.07, 46176883329 a1); walk about
+ *   380, half 190. Control 0.008 -> 0.0119 (46152103873 a2).
+ * - one quote of unread escapes: control 0.085 -> 0.1555 (46152103873 a1).
+ */
 const DQ_HELD: Readonly<Record<string, RatioRule>> = {
-  "a$'\\q' repeated": { ratioBound: 47, controlCi: 0.008, most: 3 },
-  "one quote of unread escapes": { ratioBound: 5, controlCi: 0.085, most: 3 },
+  "a$'\\q' repeated": { ratioBound: 58, controlCi: 0.0119, most: 3 },
+  "one quote of unread escapes": { ratioBound: 5, controlCi: 0.1555, most: 3 },
 };
 
 /** The hex digit after `\\x4` that a line's `k`-th call spells: `1` (an `A`) as written, another for each further k. */

@@ -420,13 +420,21 @@ const COPY_RATIO_BOUND = 60;
  * {@link LEAST_CONTROL_MOST} three times their CI figure. The ratio bound
  * {@link COPY_RATIO_BOUND} does not change.
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): cp, source 4.8 -> 5.3 (46166848833
+ * a2); mv, destination 7.2 -> 7.3 (46166848833 a1); mv, source 4.1 -> 4.3
+ * (46166848833 a2); ~/.hermes/ cp, destination 7.5 -> 7.7 (46166848833 a1);
+ * ~/.hermes/ cp, source 4.8 -> 4.9 (46166848833 a2). COPY_RATIO_BOUND 60 is
+ * unchanged: 3 x CI's largest, 31.47, would ask 95, and #718 left no
+ * measured walk to set it under half of.
+ */
 const COPY_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "cp, destination": 8.8,
-  "cp, source": 4.8,
-  "mv, destination": 7.2,
-  "mv, source": 4.1,
-  "~/.hermes/ cp, destination": 7.5,
-  "~/.hermes/ cp, source": 4.8,
+  "cp, source": 5.3,
+  "mv, destination": 7.3,
+  "mv, source": 4.3,
+  "~/.hermes/ cp, destination": 7.7,
+  "~/.hermes/ cp, source": 4.9,
   "~/.hermes/ mv, destination": 7.5,
   "~/.hermes/ mv, source": 4.4,
 };
@@ -475,11 +483,13 @@ const LEAST_CONTROL_MOST = 3;
 const STAR_RATIO_BOUND = 17;
 
 /** Test 2's controls by shape, CPU ms: the largest least reading over the five star counts (46140003817, attempts 1 and 2). */
+// Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+// `echo x >` 2.8 -> 3.2 (46152103873 a1). STAR_RATIO_BOUND 17 unchanged (3 x 5.51 is 16.53).
 const STAR_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   cat: 4.2,
   "cat ~/.hermes/": 3.2,
   "echo x > ~/.hermes/": 6.2,
-  "echo x >": 2.8,
+  "echo x >": 3.2,
   "cat */…/x": 2.5,
   "echo x > ~/.hermes/*/": 21.1,
 };
@@ -507,16 +517,27 @@ const RUN_CONTROL_CI_MS: Readonly<Record<string, number>> = {
  * against every member) against about 1.1, some 145 times. Nineteen is
  * under half of the smaller.
  */
-const LONG_RATIO_BOUND = 19;
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+ * 19 -> 20 (3 x 6.63, `echo x > *[5,000 z]X`, 46176883329 a1); the walks
+ * 900 and 145, half of the smaller 72.5.
+ */
+const LONG_RATIO_BOUND = 20;
 
 /** Test 3's long words' controls, CPU ms: the largest least reading (46140003817 attempts 1 and 2, 46145131980 attempts 1 and 2). */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): ~/.hermes/ 20,000 `[` 26.0 -> 34.2
+ * (46152103873 a1); `echo x > *[5,000 z]X` 3.6 -> 4.3 (46152103873 a1);
+ * its ~/.hermes/ form 8.5 -> 10.7 (46152103873 a1); `cat ~/.hermes/ *[…]X`
+ * 3.8 -> 5.4 (46152103873 a2).
+ */
 const LONG_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "echo x > 20,000 [": 13.9,
-  "echo x > ~/.hermes/ 20,000 [": 26.0,
-  "echo x > *[5,000 z]X": 3.6,
-  "echo x > ~/.hermes/ *[5,000 z]X": 8.5,
+  "echo x > ~/.hermes/ 20,000 [": 34.2,
+  "echo x > *[5,000 z]X": 4.3,
+  "echo x > ~/.hermes/ *[5,000 z]X": 10.7,
   "cat *[5,000 z]X": 4.8,
-  "cat ~/.hermes/ *[5,000 z]X": 3.8,
+  "cat ~/.hermes/ *[5,000 z]X": 5.4,
 };
 
 /**
@@ -531,15 +552,21 @@ const LONG_CONTROL_CI_MS: Readonly<Record<string, number>> = {
 const COPY_20K_RATIO_BOUND = 13;
 
 /** Test 4's 20,000-character controls, CPU ms: the largest least reading (46137342920, and 46140003817 attempts 1 and 2). */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): mv, source 14.7 -> 21.0
+ * (46152103873 a1); ~/.hermes/ mv, destination 52.2 -> 58.7 (46152103873
+ * a1); ~/.hermes/ mv, source 51.2 -> 56.9 (46152103873 a1).
+ * COPY_20K_RATIO_BOUND 13 unchanged (3 x 3.71 is 11.13).
+ */
 const COPY_20K_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "cp, destination": 38.7,
   "cp, source": 27.9,
   "mv, destination": 36.1,
-  "mv, source": 14.7,
+  "mv, source": 21.0,
   "~/.hermes/ cp, destination": 52.0,
   "~/.hermes/ cp, source": 60.4,
-  "~/.hermes/ mv, destination": 52.2,
-  "~/.hermes/ mv, source": 51.2,
+  "~/.hermes/ mv, destination": 58.7,
+  "~/.hermes/ mv, source": 56.9,
 };
 
 /**
@@ -566,9 +593,10 @@ function heldBy(ratio: number, controlMs: number, ciMs: number, runnerFactor: nu
 test("cost: a 2,000-character copy or move is held by its ratio to its control, and the control by its own bound (CLAIMS L66128)", () => {
   // `mv README.md <run>` as the two attempts of run 46152103873 read it
   // (e4f08e0c, every call its own three letters): ratio 13.38 beside a
-  // control of 7.2, and 14.27 beside 6.9. Both pass.
+  // control of 7.2, and 14.27 beside 6.9. Both pass. (Its figure is 7.3
+  // since the retake from six attempts: 46166848833 attempt 1.)
   const mvFigure = COPY_CONTROL_CI_MS["mv, destination"]!;
-  assert.equal(mvFigure, 7.2);
+  assert.equal(mvFigure, 7.3);
   const bound = LEAST_CONTROL_MOST * mvFigure;
   assert.deepEqual(judged(13.38, 7.2, mvFigure, 1), { controlBound: bound, lineOver: false, controlOver: false });
   assert.deepEqual(judged(14.27, 6.9, mvFigure, 1), { controlBound: bound, lineOver: false, controlOver: false });
@@ -626,7 +654,7 @@ test("cost: the lines that held a fixed bound are held by their ratio and their 
   assert.equal(LEAST_ROUNDS, 5);
   assert.equal(LEAST_CONTROL_MOST, 3);
   assert.equal(STAR_RATIO_BOUND, 17);
-  assert.equal(LONG_RATIO_BOUND, 19);
+  assert.equal(LONG_RATIO_BOUND, 20);
   assert.equal(COPY_20K_RATIO_BOUND, 13);
 });
 

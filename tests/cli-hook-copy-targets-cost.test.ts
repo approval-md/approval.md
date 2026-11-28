@@ -93,9 +93,14 @@ const ROUNDS = 3;
  * attempt 2 read 29.28 and 19.19); each control figure is its largest least
  * reading in attempts 1 and 2 (0.049 and 0.018, both attempt 2).
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): controls only (R unchanged): plain
+ * 0.049 -> 0.0841 (46152103873 a1), credential 0.018 -> 0.0252
+ * (46176883329 a1).
+ */
 const RULES: Readonly<Record<string, RatioRule>> = {
-  many_targets_plain: { ratioBound: 124, controlCi: 0.049, most: 3 },
-  many_targets_credential: { ratioBound: 62, controlCi: 0.018, most: 3 },
+  many_targets_plain: { ratioBound: 124, controlCi: 0.0841, most: 3 },
+  many_targets_credential: { ratioBound: 62, controlCi: 0.0252, most: 3 },
 };
 
 /**

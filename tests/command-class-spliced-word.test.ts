@@ -428,7 +428,10 @@ function pairedCost(controlRun: () => void, spentRun: () => void, rounds: number
  * 46140003817, attempts 1 and 2, node 22: the parameter line's control 0.014
  * beside a median of 0.043, attempt 1; the escapes line's 0.094, attempt 2).
  */
-const PAIRED_CONTROL_CI_S: Readonly<Record<"parameter" | "escapes", number>> = { parameter: 0.014, escapes: 0.094 };
+// Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+// the parameter line's control 0.014 -> 0.019 (46152103873 a1). The two
+// ratios, 8 and 3, are #709's and have no walk on record: unchanged.
+const PAIRED_CONTROL_CI_S: Readonly<Record<"parameter" | "escapes", number>> = { parameter: 0.019, escapes: 0.094 };
 
 /**
  * The most a paired control may read of its CI figure, before the runner's
@@ -443,7 +446,12 @@ const PAIRED_CONTROL_MOST = 3;
  * control's figure its largest least reading there, CPU s. The walk (before the segments bound) took 0.8
  * CPU s, about a hundred times this control.
  */
-const BACKSLASH_RULE: RatioRule = { ratioBound: 16, controlCi: 0.013, most: 3 };
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+ * R 16 -> 36 (3 x 11.74, 46166848833 a2); the walk about 100, half 50.
+ * Control 0.013 -> 0.0181 (46166848833 a1).
+ */
+const BACKSLASH_RULE: RatioRule = { ratioBound: 36, controlCi: 0.0181, most: 3 };
 
 /** A paired control against its own bound (`runnerFactor` passed in so the rule can be tested with figures). */
 function pairedControlJudged(controlSeconds: number, ciSeconds: number, runnerFactor: number): { controlBound: number; controlOver: boolean } {

@@ -105,7 +105,9 @@ const MANY_COMMAND_WORDS_BOUND = 1.5 * 7.35;
  * times this code's plain word (90 times b085cd91's own): half is 24.4, over
  * 12. Against the eighth it read 36.7, under the 26 that eighth would need.
  */
-const MANY_COMMAND_WORDS_RULE: RatioRule | null = { ratioBound: 12, controlCi: 1.09, most: 3 };
+// Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+// R 12 -> 15 (3 x 4.76, 46176883329 a1); the walk 48.7, half 24.4. Control unchanged.
+const MANY_COMMAND_WORDS_RULE: RatioRule | null = { ratioBound: 15, controlCi: 1.09, most: 3 };
 
 /**
  * `line` held by its ratio to a plain word of its length: read three times
@@ -186,13 +188,27 @@ function bounded(command: string, label: string, own?: number): string[] {
  * L67079 the hook's brace groups are held against themselves at a
  * thirty-second ({@link SUB_SELF_HELD}).
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold; only raised, each R still under half
+ * its walk):
+ * - nested defaults n=20000: R 313 -> 416 (3 x 138.63, 46166848833 a2);
+ *   walk 3,700, half 1,850. Control 0.032 -> 0.0446 (46176883329 a2).
+ * - hook, nested defaults: control 0.16 -> 0.2511 (46166848833 a1).
+ * - hook, echo of unclosed `${`: R 55 -> 58 (3 x 19.06, 46152103873 a1);
+ *   walk 1,060, half 530. Control 0.274 -> 0.3287 (46166848833 a1).
+ * - printf %.0s: R 33 -> 42 (3 x 13.78, 46166848833 a1); walk 1,750, half
+ *   875. Control 0.225 -> 0.2437 (46176883329 a2).
+ * - printf %s: control 0.129 -> 0.2766 (46166848833 a1).
+ * - echo of many flags: R 26 -> 29 (3 x 9.34, 46166848833 a2); walk 305,
+ *   half 152. Control 0.204 -> 0.2429 (46152103873 a2).
+ */
 const SUB_HELD: Readonly<Record<string, RatioRule>> = {
-  "nested defaults with outputs, n=20000": { ratioBound: 313, controlCi: 0.032, most: 3 },
-  "hook, nested defaults with outputs": { ratioBound: 108, controlCi: 0.16, most: 3 },
-  "hook, echo of unclosed ${": { ratioBound: 55, controlCi: 0.274, most: 3 },
-  "printf %.0s of many words, n=400000": { ratioBound: 33, controlCi: 0.225, most: 3 },
-  "printf %s of many words, n=400000": { ratioBound: 40, controlCi: 0.129, most: 3 },
-  "echo of many flags, n=400000": { ratioBound: 26, controlCi: 0.204, most: 3 },
+  "nested defaults with outputs, n=20000": { ratioBound: 416, controlCi: 0.0446, most: 3 },
+  "hook, nested defaults with outputs": { ratioBound: 108, controlCi: 0.2511, most: 3 },
+  "hook, echo of unclosed ${": { ratioBound: 58, controlCi: 0.3287, most: 3 },
+  "printf %.0s of many words, n=400000": { ratioBound: 42, controlCi: 0.2437, most: 3 },
+  "printf %s of many words, n=400000": { ratioBound: 40, controlCi: 0.2766, most: 3 },
+  "echo of many flags, n=400000": { ratioBound: 29, controlCi: 0.2429, most: 3 },
 };
 
 /**
@@ -276,7 +292,9 @@ function spelledSub(label: string, command: string): (k: number) => string {
  * words keep it.
  */
 const SUB_SELF_HELD: Readonly<Record<string, { rule: RatioRule; divisor: number }>> = {
-  "hook, brace groups and outputs, 100 KB": { rule: { ratioBound: 112, controlCi: 0.169, most: 3 }, divisor: 32 },
+  // Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+  // control 0.169 -> 0.1811 (46176883329 a1); R unchanged.
+  "hook, brace groups and outputs, 100 KB": { rule: { ratioBound: 112, controlCi: 0.1811, most: 3 }, divisor: 32 },
 };
 
 /** `label`'s line (spelled by {@link SUB_SPELLED}), first read at `seconds`, held by its rule in {@link SUB_SELF_HELD} through `run`. */

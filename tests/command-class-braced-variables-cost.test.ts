@@ -79,10 +79,19 @@ let overBound: string | null = null;
  * closed once at its end keeps its bound: at b085cd91 it read 0.026 CPU s,
  * no walk at all, so no ratio can be shown to sit under half of one.
  */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold; only raised, each R still under half
+ * its walk):
+ * - hook, `%output{` closed once: R 10 -> 12 (3 x 3.96, 46176883329 a1);
+ *   walk 167, half 83.6.
+ * - double quotes, n=100000: R 102 -> 114 (3 x 37.98, 46152103873 a2); walk
+ *   1,130, half 567. Control 0.076 -> 0.0974 (46176883329 a1).
+ * - hook, unclosed `${a:-` target: control 0.336 -> 0.3514 (46176883329 a2).
+ */
 const BRACED_HELD: Readonly<Record<string, RatioRule>> = {
-  "hook, unclosed ${a:- run as a target": { ratioBound: 53, controlCi: 0.336, most: 3 },
-  "hook, %output{ run closed once": { ratioBound: 10, controlCi: 0.509, most: 3 },
-  "the same in double quotes, n=100000": { ratioBound: 102, controlCi: 0.076, most: 3 },
+  "hook, unclosed ${a:- run as a target": { ratioBound: 53, controlCi: 0.3514, most: 3 },
+  "hook, %output{ run closed once": { ratioBound: 12, controlCi: 0.509, most: 3 },
+  "the same in double quotes, n=100000": { ratioBound: 114, controlCi: 0.0974, most: 3 },
   "unclosed ${a:- run as a target, n=100000": { ratioBound: 141, controlCi: 0.099, most: 3 },
 };
 

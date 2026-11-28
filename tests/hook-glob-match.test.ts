@@ -305,7 +305,12 @@ test("cost: a class of many members is one binary search a character (codex cave
  * every `[`, took 35 CPU ms on bfa73710 where this block takes 9 and its
  * control 4: about 9 times the control, half of it 4.4.
  */
-const UNCLOSED_RULE: RatioRule = { ratioBound: 2, controlCi: 17.3, most: 3 };
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+ * R 2 -> 3 (3 x 0.70, 46152103873 a1); the walk about 9, half 4.4.
+ * Control 17.3 -> 21.6 CPU ms (21.57, 46176883329 a2).
+ */
+const UNCLOSED_RULE: RatioRule = { ratioBound: 3, controlCi: 21.6, most: 3 };
 
 test("cost: a run of unclosed `[` compiles in one pass", () => {
   const ms = cpuMs(() => {
