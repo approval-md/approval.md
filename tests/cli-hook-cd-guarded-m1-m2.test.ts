@@ -69,6 +69,7 @@ for (const path of [
 ]) {
   touch(join(ws, path));
 }
+for (let at = 0; at < 20; at += 1) touch(join(ws, ".approval", "many", `f${String(at)}`));
 for (const path of [".hermes/auth.json", ".hermes/config.yaml", ".hermes/profiles/p/.env", "work/notes.txt", "locked/a.txt"]) touch(join(home, path));
 // A folder outside the start this process may not list: a pattern there cannot be read.
 chmodSync(locked, 0o000);
@@ -114,7 +115,9 @@ test("M1: rsync in a guarded folder, both directions and a trailing slash, reach
     [".github/workflows", "rsync -a /dev/null ci.yml", "rsync -a /dev/null .github/workflows/ci.yml", "policy.edit"],
     [".claude", "rsync -a ../docs/ .", "rsync -a docs/ .claude", "policy.core"],
     [".claude", "rsync -a ../docs/ ./", "rsync -a docs/ .claude/", "policy.core"],
-    [".approval", "rsync -a env host:/tmp/", "rsync -a .approval/env host:/tmp/", "policy.core"],
+    // Out of the folder: a read of the credential file, as its twin is (the remote word is no path here).
+    [".approval", "rsync -a env host:/tmp/", "rsync -a .approval/env host:/tmp/", "account.credential"],
+    [".claude", "rsync -a settings.json host:/tmp/", "rsync -a .claude/settings.json host:/tmp/", "policy.core"],
   ];
   for (const [dir, rest, twin, cls] of rows) {
     for (const sep of SEPARATORS) {
@@ -218,9 +221,8 @@ test("fail closed: a pattern this pass cannot read after a cd outside the start 
   // More words in a guarded folder than are re-read one at a time.
   const many = Array.from({ length: 40 }, (_, at) => `f${String(at)}`).join(" ");
   holds(`cd .claude && rsync -a ${many} host:/tmp/`, "files.write.guarded");
-  // One word with more guarded spellings than are re-read one at a time (a brace of 20 names in .approval).
-  const names = Array.from({ length: 20 }, (_, at) => `n${String(at)}`).join(",");
-  holds(`cd .approval && cp /dev/null {${names}}`, "files.write.guarded");
+  // One pattern with more guarded matches than are re-read one at a time (20 files in .approval/many).
+  holds("cd .approval/many && rm -f *", "files.write.guarded");
 });
 
 test("over-asking: a cd into an ordinary folder then a fetch, an extract, a sync or a checkout keeps its answer", () => {
