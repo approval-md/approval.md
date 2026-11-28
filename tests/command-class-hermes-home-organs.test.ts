@@ -40,7 +40,7 @@ import {
   isGateOrganPath,
   protectedPathClass,
 } from "../src/core/command-class.js";
-import { fractionMeasure, heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, pairReading, pairReadingOf, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 function classesOf(command: string): string[] {
   const result = classifyCommand(command);
@@ -581,64 +581,95 @@ function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: n
 }
 
 /**
- * Measuring only (#720's fold of review-a's read, S2 step 1, and its option
- * (b)): the fractions of its size each line of the block is read beside, on
- * its own: a thirty-second, and where that leaves the line's path, the
- * nearest fraction that stays on it.
+ * The block's lines held by the RATIO rule (the lead's ANSWER, CLAIMS L67079
+ * (b); review-a's option (b) on #720): each line against itself at a
+ * thirty-second of its size, read three times beside three readings of that
+ * control (control first each round, every call its own spelling), the least
+ * of each judged. R is three times the larger CI ratio, rounded up (run
+ * 46166848833, attempts 1 and 2, node 22); each control's figure is its
+ * larger least reading there, CPU s.
+ *
+ * - out{a,b} x 20000: CI 47.26 / 27.77, R 142; control 0.0666 (attempt 2).
+ * - out{a,b} x 2000: CI 61.81 / 62.46, R 188; control 0.00339 (attempt 1).
+ * - { x 20000, a, } x 20000: CI 35.92 / 30.93, R 108; control 0.00150.
+ * - { x 60000: CI 35.32 / 34.00, R 106; control 0.00168.
+ *
+ * The walks. Literal braces (the third): measured, 733.8 times this control
+ * on a66549f8 (88c31db8's parent, before brace groups were found in one
+ * pass; node 20, a laptop), half 366.9. The other three by the arithmetic of
+ * a square (1,024 at 1/32, half 512), not measured: the brace expander and
+ * its bounds came in one squashed commit (a0cd5e4f), so no build has their
+ * walk (a66549f8 read 30.2, 67.5 and 23.2 for them: no walk there).
  */
-const HHO_FRACTIONS: Readonly<Record<string, readonly { divisor: number; note?: string }[]>> = {
-  "out{a,b} x 20000": [{ divisor: 32 }],
-  "out{a,b} x 2000": [{ divisor: 32 }],
-  "out{s..s} x 5000": [
-    { divisor: 32, note: "leaves the line's path: 156 groups finish under the 1,024 steps of the brace expander (BRACE_EXPANSION_STEPS), and the answer differs" },
-    { divisor: 4, note: "the nearest fraction past 1,024 steps (1,250 groups)" },
-  ],
-  "{a, x 5000, nested": [
-    { divisor: 32, note: "leaves the line's path: 157 alternatives are under the expander's 256 words (BRACE_EXPANSION_CAP) and the 1,024 of expandBraces (BRACE_LIMIT), and the answer differs" },
-    { divisor: 4, note: "the nearest fraction past both (1,251 alternatives)" },
-  ],
-  "{ x 20000, a, } x 20000": [{ divisor: 32 }],
-  "{ x 60000": [{ divisor: 32 }],
+const HHO_BLOCK_HELD: Readonly<Record<string, RatioRule>> = {
+  "out{a,b} x 20000": { ratioBound: 142, controlCi: 0.0666, most: 3 },
+  "out{a,b} x 2000": { ratioBound: 188, controlCi: 0.00339, most: 3 },
+  "{ x 20000, a, } x 20000": { ratioBound: 108, controlCi: 0.0015, most: 3 },
+  "{ x 60000": { ratioBound: 106, controlCi: 0.00168, most: 3 },
 };
 
+/**
+ * The block's two lines that no control at a fraction of their size can hold
+ * (out{s..s} x 5000: R 21 at its on-path quarter against a walk of 16;
+ * {a, x 5000 nested: R 13 against 16). They keep the block's old bound,
+ * 10 CPU s stretched by the runner's factor, now over the SUM of these two
+ * lines (the lead's ANSWER, CLAIMS L67079 (b)): the least of three readings
+ * of the pair, each reading its own spelling. CI read the pair at about 3.2
+ * and 1.9 CPU s (2.48 + 0.68 and 1.53 + 0.41, run 46166848833).
+ *
+ * With the expander's step bound removed (BRACE_EXPANSION_STEPS, the guard
+ * out{s..s} reaches), out{s..s} alone read 2.84 CPU s on a laptop's node 20,
+ * under 10 s, so that removal is not surely red by the clock. The class
+ * assertion of this same test catches it: out{s..s} then reads
+ * files.write.workspace, not policy.core (#720's list, the step-bound check).
+ */
+const HHO_BLOCK_KEPT: readonly string[] = ["out{s..s} x 5000", "{a, x 5000, nested"];
+
 test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
-  // The block, read as a whole: its bound is on the block. Deep unmatched or
-  // literal braces (the last two lines) are linear, and literal.
+  // Every line's answers are asserted on each of its readings at its size
+  // (hhoBlockLine with `check`). Deep unmatched or literal braces (the last
+  // two lines) are linear, and literal.
   for (const line of HHO_BLOCK_LINES) assert.ok(line.word(line.size, 0).length > 0);
   assert.equal(HHO_BLOCK_LINES[0]!.word(20000, 0), `out${"{a,b}".repeat(20000)}.txt`);
   assert.equal(HHO_BLOCK_LINES[3]!.word(5000, 0), `${"{a,".repeat(5000)}b${"}".repeat(5000)}`);
   assert.equal(HHO_BLOCK_LINES[5]!.word(60000, 0), "{".repeat(60000));
-  /** The block as its `k`-th call spells it: each line's text built first, then the six read in turn. */
-  const block = (k: number): (() => void) => {
-    const lines = HHO_BLOCK_LINES.map((line) => hhoBlockLine(line, line.size, k, true));
+  assert.deepEqual(
+    HHO_BLOCK_LINES.map((line) => line.label).filter((label) => HHO_BLOCK_HELD[label] === undefined),
+    [...HHO_BLOCK_KEPT],
+  );
+  // CPU time, not wall-clock (the wall clock failed twice on a busy runner at
+  // 10.3 s and 10.4 s). The block's total and its old 10 s over six lines
+  // are printed, not asserted: four lines hold their ratio, two the 10 s.
+  const over: string[] = [];
+  let total = 0;
+  for (const line of HHO_BLOCK_LINES) {
+    const rule = HHO_BLOCK_HELD[line.label];
+    if (rule === undefined) continue;
+    const first = cpuSeconds(hhoBlockLine(line, line.size, 0, true));
+    const reading = pairReadingOf(
+      first,
+      (k) => hhoBlockLine(line, line.size, k, true),
+      (k) => hhoBlockLine(line, Math.floor(line.size / 32), k, false),
+    );
+    total += reading.least;
+    const held = heldLine("HHO", `brace expander block, ${line.label}`, reading, rule, "10 CPU s over the block's six lines (its total below)");
+    console.log(held.text);
+    over.push(...held.over);
+  }
+  /** The two kept lines as their `k`-th reading spells them, each line's text built first. */
+  const kept = (k: number): (() => void) => {
+    const lines = HHO_BLOCK_LINES.filter((line) => HHO_BLOCK_KEPT.includes(line.label)).map((line) => hhoBlockLine(line, line.size, k, true));
     return () => {
       for (const line of lines) line();
     };
   };
-  // CPU time, not wall-clock (the wall clock failed twice on a busy runner at
-  // 10.3 s and 10.4 s). About 2 CPU s on a laptop; the bound is the old one.
-  // The block keeps its fixed bound: CI read it at 8.0 of 10.6 CPU s, but one
-  // of its lines (`{s..s}` x 5,000) has no control the RATIO rule can use: at
-  // this size the walk it guards against costs what the line costs now (see
-  // #720's list, section E). The bound is unchanged; since #720 the reading
-  // is the least of three readings of the whole block, because one cold call
-  // read up to three times a warm one and reddened unchanged code on slow
-  // runners. Each reading spells its words its own way (review-a's N2 on
-  // #720), so a cost paid only on an input's first classification is paid by
-  // every reading and is not hidden by the least.
-  const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
+  const { calls, least } = leastOfThree(cpuMs(kept(0)), (k) => cpuMs(kept(k)));
+  total += least / 1000;
   const bound = scaledBound(10) * 1000;
-  console.log(`# cost-line: HHO brace expander block: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}; ${runner().line})`);
-  // Measuring only (#720's fold, S2 step 1): each line on its own, beside itself at a fraction of its size.
-  for (const line of HHO_BLOCK_LINES) {
-    fractionMeasure(
-      "HHO",
-      `brace expander block, ${line.label}`,
-      (k) => hhoBlockLine(line, line.size, k, false),
-      HHO_FRACTIONS[line.label]!.map(({ divisor, note }) => ({ divisor, ...(note === undefined ? {} : { note }), at: (k: number) => hhoBlockLine(line, Math.floor(line.size / divisor), k, false) })),
-    );
-  }
-  assert.ok(least < bound, `the least of 3 readings of the block took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
+  console.log(`# cost-line: HHO brace expander block, out{s..s} x 5000 and {a, x 5000 nested together: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}, the block's old one; ${runner().line})`);
+  console.log(`# cost-line: HHO brace expander block, all six lines: ${(total * 1000).toFixed(1)} CPU ms (the sum of each line's least; the block's old 10 s, ${bound.toFixed(0)} here, is printed, not asserted; ${runner().line})`);
+  assert.deepEqual(over, [], over.join("; "));
+  assert.ok(least < bound, `the least of 3 readings of out{s..s} x 5000 and {a, x 5000 nested took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
 });
 
 test("cost: nested literal braces are read in one pass, not one scan per brace", () => {
