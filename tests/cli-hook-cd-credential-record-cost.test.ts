@@ -64,8 +64,12 @@ function answer(command: string): string {
   return result.ok ? result.classes.join(",") : `REF:${result.code}`;
 }
 
-/** How many times each line and its controls are read; the least reading of each is judged. */
-const ROUNDS = 3;
+/**
+ * How many times each line and its controls are read; the least reading of
+ * each is judged. Five, as the assignment lines read theirs: `grep -r`'s
+ * eighth-size control is two CPU ms, where one round's noise moves a ratio.
+ */
+const ROUNDS = 5;
 
 /** The words of each line, and the eighth of them its size control is built with. */
 const WORDS = 4_000;
@@ -73,16 +77,17 @@ const CONTROL_DIVISOR = 8;
 
 /**
  * The most a `cd` line may cost of the same line with no `cd`. A laptop (node
- * 26, this change): 1.0 to 2.9 at 4,000 words; before it 13 to 56. About twice
- * the largest reading after the fix, and under the least before it.
+ * 26, two runs of this file): 0.19 to 1.27 at 4,000 words after the fix; on
+ * main 11d2c212 before it, 11.4 to 41.8. About five times the largest reading
+ * after, and half the least before.
  */
 const CD_RATIO_BOUND = 6;
 
 /**
  * The most a line may cost of itself at an eighth of the words. Eight times
  * the words at a linear cost is 8; the square this file exists to catch gives
- * 64 in the limit. A laptop (node 26, this change): 6.5 to 10.4; before it 40
- * and more. As #719's lines and the assignment lines hold.
+ * 64 in the limit. A laptop (node 26, two runs): 4.3 to 9.1 after the fix; on
+ * main before it, 73 to 1,877. As #719's lines and the assignment lines hold.
  */
 const RATIO_BOUND = 20;
 
