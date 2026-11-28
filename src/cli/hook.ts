@@ -5760,6 +5760,12 @@ export function refineWriteLandings(
     trees: string[];
     unreadable: string | null;
     changes: { word: string; kind: keyof typeof SNAPSHOT_CHANGERS }[];
+    /**
+     * review-b's M1 on #715: does the program write into the folder it runs
+     * in with no word for it (a build or a script main classes as a
+     * workspace write, `npm pack`)? Read by the cd pass alone.
+     */
+    cwdTree: boolean;
   } => {
     // A zsh clobber redirect (`>!`) writes zsh's target, in `shape.writes`,
     // and in bash a file named `!` in the segment's directory: both are judged.
@@ -5771,7 +5777,8 @@ export function refineWriteLandings(
     let unreadable: string | null = null;
     const changes: { word: string; kind: keyof typeof SNAPSHOT_CHANGERS }[] = writes.map((word) => ({ word, kind: "write" as const }));
     const bin = shape.bin === null ? null : basename(shape.bin);
-    if (bin === null) return { writes, metadata, intoDirs, trees, unreadable, changes };
+    let cwdTree = false;
+    if (bin === null) return { writes, metadata, intoDirs, trees, unreadable, changes, cwdTree };
     // Every word not spelled as a flag, and every word after `--` (`touch --
     // -x` writes `-x`).
     const ended = shape.args.indexOf("--");
@@ -5855,6 +5862,8 @@ export function refineWriteLandings(
       const candidates = writeCandidates(shape.args);
       writes.push(...candidates);
       for (const word of candidates) changes.push({ word, kind: "link" });
+      // `npm pack` writes its archive where it runs.
+      if (segment?.rule === "npm-pack") cwdTree = true;
     } else if (bin === "find") {
       // EVERY find segment, whatever rule main gave it (`find . -delete
       // -fprint F` is main's delete row and still writes F): main's own table
@@ -5877,7 +5886,10 @@ export function refineWriteLandings(
       for (const word of operands) changes.push({ word, kind: segment.class.startsWith("files.delete") ? "remove" : "write" });
       // Not a redirect's row: its class is the redirect's (judged above), and
       // the binary's own words (`echo`'s, `cat`'s) are data, not targets.
-      if (segment.class.startsWith("files.write.") && segment.rule !== "redirect-write") trees.push(...writeCandidatesWithValues(shape.args));
+      if (segment.class.startsWith("files.write.") && segment.rule !== "redirect-write") {
+        trees.push(...writeCandidatesWithValues(shape.args));
+        cwdTree = true;
+      }
     }
     // A reader that writes through one of its own words (`sort -o`, `uniq in
     // out`, sed's `w`) and git's own write words (`git clone URL DIR`).
@@ -5888,7 +5900,7 @@ export function refineWriteLandings(
     }
     // What git writes is a checkout: a tree.
     if (bin === "git") trees.push(...gitWriteTargets(shape.args).filter((word) => word.length > 0));
-    return { writes, metadata, intoDirs, trees, unreadable, changes };
+    return { writes, metadata, intoDirs, trees, unreadable, changes, cwdTree };
   };
 
   /**
@@ -6161,6 +6173,59 @@ export function refineWriteLandings(
     outcome = { ok, failed: standing, sure };
     return ok;
   };
+  /** A path spelled from the line's start: relative where it lies under a start, absolute where it lies outside every one. */
+  const spelledFromStart = (landed: string): string => {
+    const start = startForms.find((each) => landed === each || landed.startsWith(each.endsWith("/") ? each : `${each}/`));
+    return start === undefined ? landed : landed === start ? "." : landed.slice(start.length + (start.endsWith("/") ? 0 : 1));
+  };
+  /**
+   * Why a pattern word of the segment being judged could not be read where a
+   * followed cd lands it (M2), or `null`; and how many such patterns it has
+   * listed. Reset for each segment by {@link movedWordClasses}.
+   */
+  let movedUnreadable: { path: string; why: string } | null = null;
+  let movedListings = 0;
+  let movedMatches = 0;
+  /**
+   * review-b's M2 on #715: the names a pattern matches where a followed cd
+   * lands it, each spelled from the start. Where the landing lies outside
+   * every start (`cd ~/.hermes && echo x > auth.jso?`) the pattern is spelled
+   * as an absolute one, which no protected entry matches as text, so the
+   * shell's own expansion is read from the disk: each name it matches is
+   * judged as its direct spelling is. A word that matches nothing stays as
+   * written, as the shell leaves it. `**` is read as one level and as none,
+   * as {@link patternWordClasses} reads it. Bounded as that pass is
+   * ({@link PATTERN_LISTINGS}, {@link PATTERN_MATCH_NAMES}, the listing's
+   * own bounds and {@link GLOB_TIME_LIMIT_MS}). Fails closed: past a bound, or
+   * where the listing gives up or an earlier segment changed what it lists,
+   * the segment is guarded as unreadable ({@link movedUnreadable}); inside
+   * the start, only where the pattern may name a guarded path or lies in a
+   * guarded folder (elsewhere in the start the pattern's text answers, as
+   * before).
+   */
+  const movedPatternMatches = (landed: string, text: string): string[] => {
+    const out = new Set<string>();
+    const fail = (why: string, always = false): string[] => {
+      if (always || isAbsolute(text) || guardedSpelling(text) || underGuardedFolder(staticPrefix(text))) movedUnreadable ??= { path: text, why: `${text} ${why}` };
+      return [...out];
+    };
+    const levels = landed.split("/");
+    const forms = levels.includes("**") ? [landed, levels.filter((part) => part !== "**").join("/")] : [landed];
+    for (const form of forms) {
+      if (form.length > MAX_LANDING_BYTES) return fail("is longer than any path the kernel opens", true);
+      const unsure = volatilePattern(form);
+      if (unsure !== null) return fail(`is not read from the disk: ${unsure}`);
+      if ((movedListings += 1) > PATTERN_LISTINGS) return fail("is one of more patterns than this hook reads in one segment", true);
+      const expanded = expandOnDisk("/", form, { keepFiles: true, deadline: Date.now() + GLOB_TIME_LIMIT_MS, list: memo.disk.list });
+      if ("giveUp" in expanded) return fail(`could not be read from the disk (${expanded.giveUp})`);
+      for (const each of expanded.paths) {
+        if (each.from !== "match" || "error" in memo.disk.entry(each.path)) continue;
+        if ((movedMatches += 1) > PATTERN_MATCH_NAMES) return fail("matches more names than this hook reads", true);
+        out.add(spelledFromStart(each.path));
+      }
+    }
+    return [...out];
+  };
   /** A relative word's spellings from the line's start, after the cds this pass follows (only those that differ). */
   const fromStart = (word: string, at: number): string[] => {
     if (standing === null || word.length === 0) return [];
@@ -6173,13 +6238,19 @@ export function refineWriteLandings(
       spellings = resolved.spellings;
     }
     const out: string[] = [];
+    const seen = new Set<string>();
+    const push = (text: string): void => {
+      if (seen.has(text)) return;
+      seen.add(text);
+      out.push(text);
+    };
     for (const spelling of spellings) {
       if (spelling.length === 0 || isAbsolute(spelling) || spelling.startsWith("~") || /[$`]/u.test(spelling)) continue;
       for (const dir of moved) {
         const landed = resolvePathSegments(dir, spelling);
-        const start = startForms.find((each) => landed === each || landed.startsWith(each.endsWith("/") ? each : `${each}/`));
-        const text = start === undefined ? landed : landed === start ? "." : landed.slice(start.length + (start.endsWith("/") ? 0 : 1));
-        if (text !== spelling && !out.includes(text)) out.push(text);
+        const text = spelledFromStart(landed);
+        if (text !== spelling) push(text);
+        if (/[*?[]/u.test(spelling)) for (const match of movedPatternMatches(landed, text)) push(match);
       }
     }
     return out;
@@ -6187,6 +6258,34 @@ export function refineWriteLandings(
   /** Is this spelling one whose direct write the classifier may class above a workspace write? Text only. */
   const guardedSpelling = (text: string): boolean =>
     protectedPathClass(text, protectedPaths) !== null || isCredentialPath(text) || mayNameGitDirectory(text);
+  /** {@link underGuardedFolder}'s answer per prefix, for the call. */
+  const guardedFolders = new Map<string, boolean>();
+  /**
+   * review-b's M1 on #715: does a spelling from the start lie at or under a
+   * folder whose own spelling is guarded (`.claude/zz` under `.claude`,
+   * `.github/workflows/x.yml` under `.github`)? The classifier classes some
+   * programs by the folder they write INTO (a copy, a link or an rsync into
+   * an organ folder is the folder's class whatever the name), which no text
+   * test of the name holds. Each prefix is judged once for the call; a
+   * spelling of more than {@link GUARDED_FOLDER_DEPTH} components is taken to
+   * lie in one (fails closed, a cost bound).
+   */
+  const underGuardedFolder = (text: string): boolean => {
+    const parts = text.split("/");
+    if (parts.length > GUARDED_FOLDER_DEPTH) return true;
+    let prefix = "";
+    for (const [index, part] of parts.entries()) {
+      prefix = index === 0 ? part : `${prefix}/${part}`;
+      if (part.length === 0 || part === ".") continue;
+      let known = guardedFolders.get(prefix);
+      if (known === undefined) {
+        known = guardedSpelling(prefix);
+        guardedFolders.set(prefix, known);
+      }
+      if (known) return true;
+    }
+    return false;
+  };
   const movedLines = new Map<string, ResolvedClass[] | null>();
   /** A synthetic line's classes, its words spelled from the line's start; `null` where the classifier refuses it. */
   const movedLineClasses = (text: string, path: string): ResolvedClass[] | null => {
@@ -6221,15 +6320,54 @@ export function refineWriteLandings(
    * follows land them. `candidates` are the words the write pass reads as
    * written ({@link targetsOf}); only those are spelled again in the argv.
    */
-  const movedWordClasses = (shape: CommandSegmentShape, at: number, candidates: ReadonlySet<string>): ResolvedClass[] => {
+  const movedWordClasses = (shape: CommandSegmentShape, at: number, candidates: ReadonlySet<string>, ruleA: boolean): ResolvedClass[] => {
     const out: ResolvedClass[] = [];
+    movedUnreadable = null;
+    movedListings = 0;
+    movedMatches = 0;
     if (standing === null) return out;
     const add = (found: readonly ResolvedClass[]): void => {
       for (const each of found) if (!out.some((known) => known.cls === each.cls)) out.push(each);
     };
-    const guarded = (word: string): string[] => fromStart(word, at).filter(guardedSpelling);
+    // Each word spelled from the start once per segment (a word may be read by several of the passes below).
+    const spelled = new Map<string, string[]>();
+    const fromStartOnce = (word: string): string[] => {
+      let known = spelled.get(word);
+      if (known === undefined) {
+        known = fromStart(word, at);
+        spelled.set(word, known);
+      }
+      return known;
+    };
+    const guarded = (word: string): string[] => fromStartOnce(word).filter(guardedSpelling);
     for (const word of shape.writes) for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
     for (const word of shape.reads) for (const spelling of guarded(word)) add(redirectClasses(`true < ${quote(spelling)}`, spelling));
+    if (shape.bin !== null) add(movedArgvClasses(shape, candidates, ruleA, fromStartOnce, guarded));
+    // M2: a pattern that could not be read where the shell stands is guarded as unreadable.
+    const unread = movedUnreadable as { path: string; why: string } | null;
+    if (unread !== null) add([{ cls: DECISION_B_UNREADABLE_CLASS, rule: WRITE_UNREADABLE_RULE, path: unread.path, why: unread.why }]);
+    return out;
+  };
+  /**
+   * The folder of the control {@link movedArgvClasses} puts in a word's place
+   * to learn whether that place takes a path: the word under it, so the
+   * control has the guarded spelling's shape (a dot folder, then the word as
+   * written: a sed script stays a script, a verb stays a verb). Guarded by
+   * nothing.
+   */
+  const NEUTRAL_FOLDER = ".neutral-approval-md";
+  /** {@link movedWordClasses}' argv half: the classes a segment's argv words earn where a followed cd lands them. */
+  const movedArgvClasses = (
+    shape: CommandSegmentShape,
+    candidates: ReadonlySet<string>,
+    ruleA: boolean,
+    fromStartOnce: (word: string) => string[],
+    guarded: (word: string) => string[],
+  ): ResolvedClass[] => {
+    const out: ResolvedClass[] = [];
+    const add = (found: readonly ResolvedClass[]): void => {
+      for (const each of found) if (!out.some((known) => known.cls === each.cls)) out.push(each);
+    };
     if (shape.bin === null) return out;
     // Each argv word the pass reads as written, spelled from the start where
     // that is guarded; a `key=value` word (`of=`, `--output=`) by its value.
@@ -6260,6 +6398,85 @@ export function refineWriteLandings(
       // no path to it, a mode or a script): each such word is judged as a
       // write, the strictest reading of a path the program may be handed.
       for (const word of replaced) add(redirectClasses(`true >> ${quote(word.replace(/^-{0,2}[A-Za-z][A-Za-z0-9_-]*=/u, ""))}`, word));
+    }
+    // A word with more guarded spellings than turns (a pattern's matches, a
+    // brace) has some not judged above: guarded as unreadable (fails closed).
+    if (most > RESOLVED_ARGV_LINES) movedUnreadable ??= { path: shape.text.slice(0, 80), why: `a word of \`${shape.text.slice(0, 80)}\` lands at more guarded names than this hook re-reads` };
+
+    // review-b's M1 on #715, (1): a word this pass reads that is no word of
+    // the argv, where the program writes with no word for it: the folder a
+    // fetch or an extract stands in (`curl -O`, `wget`, `tar -x` with no
+    // `-C`: `.`), and the folder a build or a script runs in (`make`, `npm
+    // test`, `npm pack`: `cwdTree`). Judged as a write AT that folder, as its
+    // twin with the folder named is (`curl -O --output-dir .claude`, `tar -C
+    // .claude -x`, `make -C .claude`).
+    const inArgv = new Set<string>();
+    for (const arg of shape.args) {
+      inArgv.add(arg);
+      const keyed = /^(-{0,2}[A-Za-z][A-Za-z0-9_-]*=)(.+)$/u.exec(arg);
+      if (keyed !== null) inArgv.add(keyed[2] as string);
+    }
+    for (const word of candidates) {
+      if (inArgv.has(word) || shape.writes.includes(word)) continue;
+      for (const spelling of fromStartOnce(word)) {
+        if (guardedSpelling(spelling) || underGuardedFolder(spelling)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
+      }
+    }
+
+    // review-b's M1 on #715, (2): words the pass above does not spell again.
+    // - Rule A's words (a segment main does not class as a workspace write,
+    //   a read or a delete: `rsync`, `scp`, git's verbs that write, ...):
+    //   every word but an option, each `--opt=value`'s value, as
+    //   {@link listWords} reads them for the list test. A URL is no path, nor
+    //   a remote `host:path` (a `:` before any `/`, as rsync and scp read it).
+    // - Any word the pass reads (a candidate) whose spelling from the start
+    //   lies in a guarded folder though its text is not guarded itself
+    //   (`ln -s /dev/null hooks` in `.claude`: a link into an organ folder is
+    //   the folder's class).
+    // Each word is put in its place ALONE, as the twin spells it, and the
+    // program's line is classified: rule A does not parse, so a word may be
+    // no path (`git checkout`'s verb). Where that line is refused, a control
+    // puts the word under an ordinary folder in the same place: refused too, the
+    // place takes no path and nothing is added; read, the guarded spelling
+    // alone is refused there, and the segment is guarded as unreadable.
+    // No `true >> word` fallback here: a word that may be a script, a mode or
+    // a message is not judged as a write. Past RESOLVED_ARGV_LINES words the
+    // rest are not re-read and the segment is guarded (fails closed).
+    const ended = shape.args.indexOf("--");
+    const each: { index: number; text: string; control: string }[] = [];
+    for (const [index, arg] of shape.args.entries()) {
+      const keyed = /^(-{0,2}[A-Za-z][A-Za-z0-9_-]*=)(.+)$/u.exec(arg);
+      const candidate = candidates.has(arg) ? { word: arg, prefix: "" } : keyed !== null && candidates.has(keyed[2] as string) ? { word: keyed[2] as string, prefix: keyed[1] as string } : null;
+      let word = candidate;
+      if (word === null && ruleA) {
+        if (keyed !== null) word = { word: keyed[2] as string, prefix: keyed[1] as string };
+        else if (arg.length > 0 && (!arg.startsWith("-") || (ended !== -1 && index > ended)) && !/^[^/]*:/u.test(arg)) word = { word: arg, prefix: "" };
+      }
+      if (word === null) continue;
+      for (const spelling of fromStartOnce(word.word)) {
+        const textGuarded = guardedSpelling(spelling);
+        // A candidate's guarded text is the pass above's.
+        if (candidate !== null && textGuarded) continue;
+        if (!textGuarded && !underGuardedFolder(spelling)) continue;
+        each.push({ index, text: `${word.prefix}${spelling}`, control: `${word.prefix}${NEUTRAL_FOLDER}/${word.word}` });
+      }
+    }
+    for (const [count, one] of each.entries()) {
+      if (count >= RESOLVED_ARGV_LINES) {
+        movedUnreadable ??= { path: one.text, why: `\`${shape.text.slice(0, 80)}\` has more words that land in a guarded folder than this hook re-reads one at a time` };
+        break;
+      }
+      const argv = [...shape.args];
+      argv[one.index] = one.text;
+      const classes = movedLineClasses([bin, ...argv.map(quote)].join(" "), one.text);
+      if (classes !== null) {
+        add(classes);
+        continue;
+      }
+      argv[one.index] = one.control;
+      if (movedLineClasses([bin, ...argv.map(quote)].join(" "), one.control) !== null) {
+        movedUnreadable ??= { path: one.text, why: `\`${shape.text.slice(0, 80)}\` with ${one.text} in a word's place is refused, where an ordinary path there is read` };
+      }
     }
     return out;
   };
@@ -6342,7 +6559,7 @@ export function refineWriteLandings(
       continue;
     }
     const segment = ownAnswer(shape);
-    const { writes, metadata, intoDirs, trees, unreadable, changes } = targetsOf(shape, segment);
+    const { writes, metadata, intoDirs, trees, unreadable, changes, cwdTree } = targetsOf(shape, segment);
     // Both verdicts are kept (self-review of dbb980b7): a guarded landing does
     // not hide an out-of-scope one on the same segment, so a policy that sets
     // `files.write.out_of_scope` stricter than manual still decides. Judging
@@ -6499,20 +6716,6 @@ export function refineWriteLandings(
       });
     }
 
-    // cd-guarded-write: the words this pass reads as written, where a followed cd lands them.
-    const candidates = new Set<string>([...writes, ...metadata, ...trees, ...intoDirs.map((each) => each.dir), ...changes.map((each) => each.word)]);
-    for (const found of movedWordClasses(shape, index, candidates)) {
-      if (result.classes.includes(found.cls)) continue;
-      findings.push({
-        unit: index,
-        text: host,
-        cls: found.cls,
-        rule: found.rule,
-        path: found.path,
-        note: `${found.rule}: after a cd this hook follows, a word of \`${host}\` lands at ${found.path}, which is ${found.cls} as a plain spelling, so the segment is also ${found.cls}`,
-      });
-    }
-
     for (const found of patternWordClasses(shape, index, segment)) {
       if (result.classes.includes(found.cls)) continue;
       findings.push({
@@ -6522,6 +6725,25 @@ export function refineWriteLandings(
         rule: found.rule,
         path: found.path,
         note: `${found.rule}: ${found.why ?? found.path}, so \`${host}\` is also ${found.cls}`,
+      });
+    }
+
+    // (After the pattern pass, so a class both find keeps that pass's note: the cd pass's adds no second entry.)
+    // cd-guarded-write: the words this pass reads as written, where a followed cd lands them.
+    const candidates = new Set<string>([...writes, ...metadata, ...trees, ...intoDirs.map((each) => each.dir), ...changes.map((each) => each.word)]);
+    // M1: a program that writes where it runs, with no word for it, writes the folder a followed cd left it in.
+    if (cwdTree) candidates.add(".");
+    // Rule A's segments (as the list test above reads them) have their words spelled again too (M1).
+    const ruleA = !deletes && (segment === null || (!segment.class.startsWith("read.") && segment.class !== WORKSPACE_WRITE));
+    for (const found of movedWordClasses(shape, index, candidates, ruleA)) {
+      if (result.classes.includes(found.cls)) continue;
+      findings.push({
+        unit: index,
+        text: host,
+        cls: found.cls,
+        rule: found.rule,
+        path: found.path,
+        note: `${found.rule}: after a cd this hook follows, a word of \`${host}\` lands at ${found.path}, which is ${found.cls} as a plain spelling, so the segment is also ${found.cls}`,
       });
     }
 
@@ -6604,6 +6826,9 @@ const GLOB_TIME_LIMIT_MS = 250;
 
 /** The most words of one segment, each with several spellings, re-read one spelling at a time (a cost bound). */
 const RESOLVED_ARGV_LINES = 16;
+
+/** The most components of a spelling the cd pass tests for a guarded folder above it; deeper is taken to lie in one (a cost bound). */
+const GUARDED_FOLDER_DEPTH = 64;
 
 /** The most patterns of one segment listed on the disk (a cost bound: each is a directory read). */
 const PATTERN_LISTINGS = 64;
