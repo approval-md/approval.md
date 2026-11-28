@@ -156,6 +156,21 @@ test("M1: a fetch or an extract into the folder it stands in, with no word for i
   }
 });
 
+test("M1: a build or a script that writes where it runs, in a guarded folder, reaches the folder's class", () => {
+  const rows: readonly (readonly [line: string, twin: string, cls: string])[] = [
+    ["cd .claude && make", "make -C .claude", "policy.core"],
+    ["cd .approval/log && make build", "make -C .approval/log build", "log.mutate"],
+    ["cd .claude && npm pack", "npm pack --pack-destination .claude", "policy.core"],
+  ];
+  for (const [line, twin, cls] of rows) {
+    holds(line, cls);
+    const want = hook(twin);
+    assert.ok(typeof want === "string" || want.includes(cls), `${twin}: ${JSON.stringify(want)}`);
+  }
+  holds("cd .github/workflows && npm test", "policy.edit");
+  // In an ordinary folder they keep their answer (the over-asking rows below).
+});
+
 test("M1: a copy or a link into a guarded folder under a name the list does not hold reaches its twin's class", () => {
   const rows: readonly (readonly [line: string, twin: string, cls: string])[] = [
     ["cd .claude && ln -s /dev/null hooks", "ln -s /dev/null .claude/hooks", "policy.core"],
@@ -203,6 +218,9 @@ test("fail closed: a pattern this pass cannot read after a cd outside the start 
   // More words in a guarded folder than are re-read one at a time.
   const many = Array.from({ length: 40 }, (_, at) => `f${String(at)}`).join(" ");
   holds(`cd .claude && rsync -a ${many} host:/tmp/`, "files.write.guarded");
+  // One word with more guarded spellings than are re-read one at a time (a brace of 20 names in .approval).
+  const names = Array.from({ length: 20 }, (_, at) => `n${String(at)}`).join(",");
+  holds(`cd .approval && cp /dev/null {${names}}`, "files.write.guarded");
 });
 
 test("over-asking: a cd into an ordinary folder then a fetch, an extract, a sync or a checkout keeps its answer", () => {
@@ -217,6 +235,9 @@ test("over-asking: a cd into an ordinary folder then a fetch, an extract, a sync
     ["cd build && tar -xf ../a.tar", ["read.shell", "files.delete.out_of_scope", "account.credential", "files.write.guarded"]],
     ["cd ~/work && echo x > notes.tx?", ["read.shell", "files.write.workspace"]],
     ["cd docs && echo x > note?.md", ["read.shell", "files.write.workspace"]],
+    ["cd docs && make", ["read.shell", "files.write.workspace"]],
+    ["cd pkg && npm test", ["read.shell", "files.write.workspace"]],
+    ["cd pkg && npm pack", ["read.shell", "files.write.workspace"]],
   ];
   for (const [line, classes] of rows) assert.deepEqual(hook(line), classes, line);
 });
