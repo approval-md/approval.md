@@ -40,7 +40,7 @@ import {
   isGateOrganPath,
   protectedPathClass,
 } from "../src/core/command-class.js";
-import { runner, scaledBound } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, pairReading, pairReadingOf, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 function classesOf(command: string): string[] {
   const result = classifyCommand(command);
@@ -515,6 +515,21 @@ test("recheck M(new): a brace sequence that collapses to one word is judged as t
   assert.deepEqual(classesOf("echo x > notes{1..1}.md"), ["files.write.workspace"]);
 });
 
+/**
+ * The brace lines CI read under five times their bound with the code
+ * unchanged, each held by the RATIO rule (#720's list): R three times the
+ * largest ratio CI read (run 46145131980, attempts 1 and 2, node 22), the
+ * control figure its largest least
+ * reading there, CPU s. The walk, a scan from every `{` to its close, took
+ * 3.7 CPU s at 40,000: about a thousand times this control.
+ */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): control 0.056 -> 0.0737 (46152103873 a2); R unchanged.
+ */
+const HHO_HELD: Readonly<Record<string, RatioRule>> = {
+  "nested literal braces n=160000": { ratioBound: 43, controlCi: 0.0737, most: 3 },
+};
+
 /** CPU milliseconds (user and system) spent in `run`: a shared runner's wall clock is no bound. */
 function cpuMs(run: () => void): number {
   const start = process.cpuUsage();
@@ -523,32 +538,146 @@ function cpuMs(run: () => void): number {
   return (used.user + used.system) / 1000;
 }
 
-test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
-  const start = process.cpuUsage();
-  for (const word of [
-    `out${"{a,b}".repeat(20000)}.txt`,
-    `out${"{a,b}".repeat(2000)}.txt`,
-    `out${"{s..s}".repeat(5000)}.txt`,
-    `${"{a,".repeat(5000)}b${"}".repeat(5000)}`,
-  ]) {
-    const command = `echo x > ${word}`;
+/**
+ * The brace expander block's six lines, each at its size and spelled for its
+ * `k`-th call ({@link spelling}; review-a's N2 on #720): k = 0 is the line as
+ * written, each further k one letter of the word changed, the same shape and
+ * length (the last line gains one letter before its run). `word` is the
+ * redirect target; a `strict` word is past the expander's bounds and judged
+ * the stricter class, the others are deep unmatched or literal braces.
+ */
+const HHO_BLOCK_LINES: ReadonlyArray<{ label: string; size: number; word: (size: number, k: number) => string; strict: boolean }> = [
+  { label: "out{a,b} x 20000", size: 20000, word: (n, k) => `ou${spelling("t", k)}${"{a,b}".repeat(n)}.txt`, strict: true },
+  { label: "out{a,b} x 2000", size: 2000, word: (n, k) => `ou${spelling("t", k)}${"{a,b}".repeat(n)}.txt`, strict: true },
+  { label: "out{s..s} x 5000", size: 5000, word: (n, k) => `ou${spelling("t", k)}${"{s..s}".repeat(n)}.txt`, strict: true },
+  { label: "{a, x 5000, nested", size: 5000, word: (n, k) => `${"{a,".repeat(n)}${spelling("b", k)}${"}".repeat(n)}`, strict: true },
+  { label: "{ x 20000, a, } x 20000", size: 20000, word: (n, k) => `${"{".repeat(n)}${spelling("a", k)}${"}".repeat(n)}`, strict: false },
+  { label: "{ x 60000", size: 60000, word: (n, k) => `${k === 0 ? "" : spelling("", k)}${"{".repeat(n)}`, strict: false },
+];
+
+/**
+ * One line of {@link HHO_BLOCK_LINES} at `size`, spelled for call `k`: the
+ * classification the block makes of it, the text built before it is timed.
+ * With `check`, its answers are asserted as the block asserts them.
+ */
+function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: number, check: boolean): () => void {
+  const word = line.word(size, k);
+  const command = `echo x > ${word}`;
+  return () => {
+    if (!line.strict) {
+      const classes = classifyCommand(command);
+      if (check) assert.deepEqual(classes.ok ? classes.classes : classes, ["files.write.workspace"], command.slice(0, 40));
+      return;
+    }
     let classes: string[] = [];
     assert.doesNotThrow(() => {
-      classes = classesOf(command);
+      const result = classifyCommand(command);
+      classes = result.ok ? result.classes : [];
     }, command.slice(0, 40));
+    const organ = protectedPathClass(word);
+    const credential = isCredentialPath(word);
+    if (!check) return;
     assert.deepEqual(classes, ["policy.core"], command.slice(0, 40));
-    assert.equal(protectedPathClass(word), "policy.core", word.slice(0, 40));
-    assert.equal(isCredentialPath(word), true, word.slice(0, 40));
-  }
-  // Deep unmatched or literal braces are linear, and literal.
-  assert.deepEqual(classesOf(`echo x > ${"{".repeat(20000)}a${"}".repeat(20000)}`), ["files.write.workspace"]);
-  assert.deepEqual(classesOf(`echo x > ${"{".repeat(60000)}`), ["files.write.workspace"]);
+    assert.equal(organ, "policy.core", word.slice(0, 40));
+    assert.equal(credential, true, word.slice(0, 40));
+  };
+}
+
+/**
+ * The block's line held by the RATIO rule (the lead's ANSWER, CLAIMS L67079
+ * (b); review-a's option (b) on #720): out{a,b} x 20000 against itself at a
+ * thirty-second of its size, read three times beside three readings of that
+ * control (control first each round, every call its own spelling), the least
+ * of each judged. R is three times the larger CI ratio, rounded up: 47.26
+ * (run 46166848833 attempt 1, node 22; attempt 2 read 27.77), so 142. The
+ * control's figure is its larger least reading there, 0.0666 CPU s (attempt
+ * 2). The walk is by the arithmetic of a square (1,024 at 1/32, half 512),
+ * not measured: the brace expander and its bounds came in one squashed
+ * commit (a0cd5e4f), so no build has its walk.
+ */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold): control 0.0666 -> 0.0972 (46176883329 a2); R unchanged.
+ */
+const HHO_BLOCK_HELD: Readonly<Record<string, RatioRule>> = {
+  "out{a,b} x 20000": { ratioBound: 142, controlCi: 0.0972, most: 3 },
+};
+
+/**
+ * The block's other five lines keep its old bound, 10 CPU s stretched by the
+ * runner's factor, now over the SUM of these five (the lead's ANSWER, CLAIMS
+ * L67079 (b), and the seat's ruling after it): out{s..s} x 5000, {a, x 5000
+ * nested, out{a,b} x 2000, { x 20000, a, } x 20000 and { x 60000. The least
+ * of three readings of the five together is judged, each reading its own
+ * spelling. CI read the five at 3.486 and 2.186 CPU s (run 46166848833,
+ * attempts 1 and 2, node 22: 0.2097 + 2.4809 + 0.6820 + 0.0540 + 0.0592, and
+ * 0.1566 + 1.5310 + 0.4092 + 0.0407 + 0.0482), 2.9 and 4.6 times under 10 s.
+ *
+ * Why these five. out{s..s} and {a, nested have no control at a fraction of
+ * their size that can tell their walk (R 21 and 13 at their on-path quarter,
+ * against a square's 16). The other three would: but their thirty-second
+ * controls read 3.39, 1.50 and 1.68 CPU ms on CI, and a control under 5 ms
+ * cannot carry a bound of its own: the least of three of a 1.5 ms reading on
+ * a shared runner is one pause away from three times itself.
+ *
+ * What still reddens them. With the expander's step bound removed
+ * (BRACE_EXPANSION_STEPS, the guard out{s..s} reaches), out{s..s} alone read
+ * 2.84 CPU s on a laptop's node 20, under 10 s, so that removal is not surely
+ * red by the clock; the class assertion of this same test catches it:
+ * out{s..s} then reads files.write.workspace, not policy.core. The one
+ * measured walk among the five, on { x 20000, a, } x 20000 (a66549f8, before
+ * brace groups were found in one pass: 0.66 CPU s there on node 20, 733.8 times its
+ * thirty-second), does not redden this group: run with this test on
+ * a66549f8, the five read 1,808 CPU ms of 10,000 (node 26, a laptop). That
+ * walk is held by this file's nested-literal-braces test, which went red
+ * there (n=40,000: 3,387 CPU ms of its 2,000).
+ */
+const HHO_BLOCK_KEPT: readonly string[] = ["out{a,b} x 2000", "out{s..s} x 5000", "{a, x 5000, nested", "{ x 20000, a, } x 20000", "{ x 60000"];
+
+test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
+  // Every line's answers are asserted on each of its readings at its size
+  // (hhoBlockLine with `check`). Deep unmatched or literal braces (the last
+  // two lines) are linear, and literal.
+  for (const line of HHO_BLOCK_LINES) assert.ok(line.word(line.size, 0).length > 0);
+  assert.equal(HHO_BLOCK_LINES[0]!.word(20000, 0), `out${"{a,b}".repeat(20000)}.txt`);
+  assert.equal(HHO_BLOCK_LINES[3]!.word(5000, 0), `${"{a,".repeat(5000)}b${"}".repeat(5000)}`);
+  assert.equal(HHO_BLOCK_LINES[5]!.word(60000, 0), "{".repeat(60000));
+  assert.deepEqual(
+    HHO_BLOCK_LINES.map((line) => line.label).filter((label) => HHO_BLOCK_HELD[label] === undefined),
+    [...HHO_BLOCK_KEPT],
+  );
   // CPU time, not wall-clock (the wall clock failed twice on a busy runner at
-  // 10.3 s and 10.4 s). About 2 CPU s on a laptop; the bound is the old one.
-  const used = process.cpuUsage(start);
-  const ms = (used.user + used.system) / 1000;
+  // 10.3 s and 10.4 s). The block's total and its old 10 s over six lines
+  // are printed, not asserted: one line holds its ratio, five the 10 s.
+  const over: string[] = [];
+  let total = 0;
+  for (const line of HHO_BLOCK_LINES) {
+    const rule = HHO_BLOCK_HELD[line.label];
+    if (rule === undefined) continue;
+    const first = cpuSeconds(hhoBlockLine(line, line.size, 0, true));
+    const reading = pairReadingOf(
+      first,
+      (k) => hhoBlockLine(line, line.size, k, true),
+      (k) => hhoBlockLine(line, Math.floor(line.size / 32), k, false),
+    );
+    total += reading.least;
+    const held = heldLine("HHO", `brace expander block, ${line.label}`, reading, rule, "10 CPU s over the block's six lines (its total below)");
+    console.log(held.text);
+    over.push(...held.over);
+  }
+  /** The five kept lines as their `k`-th reading spells them, each line's text built first. */
+  const kept = (k: number): (() => void) => {
+    const lines = HHO_BLOCK_LINES.filter((line) => HHO_BLOCK_KEPT.includes(line.label)).map((line) => hhoBlockLine(line, line.size, k, true));
+    return () => {
+      for (const line of lines) line();
+    };
+  };
+  const { calls, least } = leastOfThree(cpuMs(kept(0)), (k) => cpuMs(kept(k)));
+  total += least / 1000;
   const bound = scaledBound(10) * 1000;
-  assert.ok(ms < bound, `took ${ms.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
+  console.log(`# cost-line: HHO brace expander block, its five lines but out{a,b} x 20000, together: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}, the block's old one; ${runner().line})`);
+  console.log(`# cost-line: HHO brace expander block, all six lines: ${(total * 1000).toFixed(1)} CPU ms (the sum of each line's least; the block's old 10 s, ${bound.toFixed(0)} here, is printed, not asserted; ${runner().line})`);
+  assert.deepEqual(over, [], over.join("; "));
+  assert.ok(least < bound, `the least of 3 readings of the block's five lines but out{a,b} x 20000 took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
 });
 
 test("cost: nested literal braces are read in one pass, not one scan per brace", () => {
@@ -563,7 +692,18 @@ test("cost: nested literal braces are read in one pass, not one scan per brace",
     });
     assert.deepEqual(classes, ["files.write.workspace"], `n=${String(n)}`);
     const bound = scaledBound(2) * 1000;
-    assert.ok(ms < bound, `n=${String(n)}: ${ms.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (2 s x ${runner().line})`);
+    // Measuring only (#720's list): the reading, printed before it is judged.
+    console.log(`# cost-line: HHO nested literal braces n=${String(n)}: ${ms.toFixed(1)} CPU ms (bound ${bound.toFixed(0)}; ${runner().line})`);
+    const rule = HHO_HELD[`nested literal braces n=${String(n)}`];
+    if (rule !== undefined) {
+      // Held by the RATIO rule (#720's list): read three times beside a plain
+      // word of its length, the least of each judged; the 2 s is printed.
+      const { text, over } = heldLine("HHO", `nested literal braces n=${String(n)}`, pairReading(ms / 1000, line, (text) => classifyCommand(text)), rule, `${(bound / 1000).toFixed(2)} CPU s`);
+      console.log(text);
+      assert.deepEqual(over, [], over.join("; "));
+    } else {
+      assert.ok(ms < bound, `n=${String(n)}: ${ms.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (2 s x ${runner().line})`);
+    }
   }
 });
 
