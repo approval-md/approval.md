@@ -31,7 +31,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, globSegmentMatches } from "../src/core/command-class.js";
-import { cpuSeconds, type FractionControl, fractionMeasure, heldLine, leastOfThree, MOST, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, MOST, pairReading, pairReadingOf, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-subst-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -158,7 +158,6 @@ function bounded(command: string, label: string, own?: number): string[] {
       const text = spell(k);
       return cpuSeconds(() => void pure(text));
     });
-    measureSub(label, (text) => pure(text));
     return answer;
   }
   withinBound(seconds, label, own);
@@ -183,7 +182,9 @@ function bounded(command: string, label: string, own?: number): string[] {
  * groups and one-alternative ranges beside outputs, pure and through the
  * hook (R 728 and 282, 1,950 and 823; walks 645 and 296, 600 and 310 times),
  * nested defaults at n=2000 (R 543; walk 384), nested expansions (R 54; walk
- * 35) and many printf -v segments (no walk was measured).
+ * 35) and many printf -v segments (no walk was measured). Since the lead's
+ * L67079 the hook's brace groups are held against themselves at a
+ * thirty-second ({@link SUB_SELF_HELD}).
  */
 const SUB_HELD: Readonly<Record<string, RatioRule>> = {
   "nested defaults with outputs, n=20000": { ratioBound: 313, controlCi: 0.032, most: 3 },
@@ -210,15 +211,14 @@ const SUB_LEAST_OF_THREE: ReadonlySet<string> = new Set([
   "nested expansions, n=60000",
   "many printf -v segments, n=20000",
   "hook, one-alternative ranges beside outputs",
-  "hook, brace groups and outputs, 100 KB",
 ]);
 
 /** The prefix of review-b's and codex's shapes: a push the hook must not let through. */
 const PUSH_AND = "git push --force && ";
 
 /**
- * Each line of {@link SUB_LEAST_OF_THREE} (a hook line by its label without
- * `hook, `) at its size, spelled for its `k`-th call: k = 0 is the line as the
+ * Each line of {@link SUB_LEAST_OF_THREE} and {@link SUB_SELF_HELD} (a hook
+ * line by its label without `hook, `) at its size, spelled for its `k`-th call: k = 0 is the line as the
  * test writes it, each further k one letter of the costly word changed
  * ({@link spelling}), the same shape and length.
  */
@@ -247,37 +247,58 @@ function spelledSub(label: string, command: string): (k: number) => string {
 }
 
 /**
- * Measuring only (#720's fold of review-a's read): the hook's brace groups
- * beside themselves at a thirty-second of their size, and at 1/21 (past the
- * hook's 4,096-byte landing), until the seat rules on them. The other lines
- * of {@link SUB_SPELLED} were measured at db415dc8 and keep their bound (no
- * control at a fraction of their size can tell their walk; #720's list).
+ * The hook's brace groups and outputs at 100 KB, held by the RATIO rule
+ * against itself at a thirty-second of its size (the lead's ANSWER, CLAIMS
+ * L67079; #720's fold of review-a's S2): the line read three times beside
+ * three readings of the same line of 281 groups, the control first each
+ * round, every call its own spelling ({@link SUB_SPELLED}), the least of each
+ * judged. R is three times the larger CI ratio, rounded up: 37.02 (run
+ * 46166848833 attempt 2, node 22; attempt 1 read 31.59), so 112. The
+ * control's figure is its larger least reading there, 0.169 CPU s (attempt
+ * 1). The 8 CPU s it held is printed, not asserted (CI read 6.17 of 8.28 on
+ * the least of three).
+ *
+ * The walk is by the arithmetic of a square, not measured: a walk by the
+ * square of the line's length reads 32 x 32 = 1,024 against this control,
+ * and half of it, 512, is over 112. The walk this line was written for
+ * (review-b's M2 on 2f4100fc) does not show at this size: on 2f4100fc the
+ * line read 1.64 CPU s on a laptop, 21.8 times the same control, against this
+ * code's 0.94 to 1.59, so neither this rule nor the old 8 s ever caught it at
+ * 100 KB. The 1 MB line of the same review (`nearControl`, 39 CPU s on
+ * 2f4100fc against 4.4) holds it.
+ *
+ * The control is on the line's own path: the same answer at 1/32, 1/21 and
+ * full size, and the word is never landed on the disk at any of them (it
+ * holds outputs). The hook's landing checks (its 4,096-byte limit,
+ * MAX_LANDING_BYTES) see the same eight paths of at most 45 characters at
+ * each size, so the limit, which the word at 1/32 (3,091 characters) would
+ * be under, never meets it; nor does the classifier's memo of short `$`
+ * words keep it.
  */
-const SUB_FRACTIONS: Readonly<Record<string, readonly { divisor: number; note?: string }[]>> = {
-  "brace groups and outputs, 100 KB": [
-    { divisor: 32, note: "the word (3,091 characters) is under the hook's 4,096-byte landing (MAX_LANDING_BYTES); the answer is the same" },
-    { divisor: 21, note: "the nearest fraction past 4,096 bytes with a margin (4,708 characters)" },
-  ],
+const SUB_SELF_HELD: Readonly<Record<string, { rule: RatioRule; divisor: number }>> = {
+  "hook, brace groups and outputs, 100 KB": { rule: { ratioBound: 112, controlCi: 0.169, most: 3 }, divisor: 32 },
 };
 
-/** Measuring only: `label`'s line beside itself at the fractions {@link SUB_FRACTIONS} names, through `run`. */
-function measureSub(label: string, run: (text: string) => unknown): void {
-  const key = label.replace(/^hook, /u, "");
-  const spelled = SUB_SPELLED[key]!;
-  const fractions = label.startsWith("hook, ") ? SUB_FRACTIONS[key] : undefined;
-  if (fractions === undefined) return;
-  const controls: FractionControl[] = fractions.map(({ divisor, note }) => ({
-    divisor,
-    ...(note === undefined ? {} : { note }),
-    at: (k: number) => {
+/** `label`'s line (spelled by {@link SUB_SPELLED}), first read at `seconds`, held by its rule in {@link SUB_SELF_HELD} through `run`. */
+function selfHeldSub(label: string, seconds: number, command: string, run: (text: string) => unknown): void {
+  const { rule, divisor } = SUB_SELF_HELD[label]!;
+  const spell = spelledSub(label, command);
+  const spelled = SUB_SPELLED[label.replace(/^hook, /u, "")]!;
+  const reading = pairReadingOf(
+    seconds,
+    (k) => {
+      const text = spell(k);
+      return () => run(text);
+    },
+    (k) => {
       const text = spelled.make(Math.floor(spelled.size / divisor), k);
       return () => run(text);
     },
-  }));
-  fractionMeasure("SUB", label, (k) => {
-    const text = spelled.make(spelled.size, k);
-    return () => run(text);
-  }, controls);
+  );
+  const { text, over } = heldLine("SUB", label, reading, rule, `${scaledBound(BOUND).toFixed(2)} CPU s (the control is the same line at 1/${String(divisor)} of its size)`);
+  console.log(text);
+  if (over.length > 0) overBound = label;
+  assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
 }
 
 /** A line in {@link SUB_LEAST_OF_THREE}, first read at `first`: the least of three readings, judged by the stretched {@link BOUND}. */
@@ -596,14 +617,14 @@ test("cost: through the hook, in a checkout, the same lines are bounded", { skip
     const seconds = cpuSeconds(() => {
       classifyForHook(command, [], repo);
     });
-    if (SUB_HELD[`hook, ${label}`] !== undefined) heldSub(`hook, ${label}`, seconds, command, (text) => classifyForHook(text, [], repo));
+    if (SUB_SELF_HELD[`hook, ${label}`] !== undefined) selfHeldSub(`hook, ${label}`, seconds, command, (text) => classifyForHook(text, [], repo));
+    else if (SUB_HELD[`hook, ${label}`] !== undefined) heldSub(`hook, ${label}`, seconds, command, (text) => classifyForHook(text, [], repo));
     else if (SUB_LEAST_OF_THREE.has(`hook, ${label}`)) {
       const spell = spelledSub(`hook, ${label}`, command);
       leastOfThreeSub(`hook, ${label}`, seconds, (k) => {
         const text = spell(k);
         return cpuSeconds(() => void classifyForHook(text, [], repo));
       });
-      measureSub(`hook, ${label}`, (text) => classifyForHook(text, [], repo));
     }
     else withinBound(seconds, `hook, ${label}`);
   }
