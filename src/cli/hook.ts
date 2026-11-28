@@ -130,6 +130,8 @@ import {
   SKILL_SCRIPT_RULE,
   SUBSTITUTION_SENTINEL,
   unionNameReadings,
+  wrappedProgramIndex,
+  copyWrittenWords,
   type ClassifiedSegment,
   type CommandClassification,
   type CommandSegmentShape,
@@ -5263,17 +5265,22 @@ export function refineWriteLandings(
     synthetic.set(key, out);
     return out;
   };
-  /** {@link classesOfSynthetic}'s answer, judged now (no memo). */
-  const judgeSynthetic = (text: string, path: string): ResolvedClass[] => {
+  /**
+   * {@link classesOfSynthetic}'s answer, judged now (no memo). With `why`
+   * (the program line behind a wrapper, {@link programLineClasses}) each class
+   * carries it, and a refused line or an unknown directory adds nothing.
+   */
+  const judgeSynthetic = (text: string, path: string, why?: string): ResolvedClass[] => {
     const out: ResolvedClass[] = [];
     const take = (segments: readonly ClassifiedSegment[]): void => {
       for (const segment of segments) {
         if (segment.class.startsWith("read.") || segment.class === "files.write.workspace" || segment.class === GATE_SELF_CLASS) continue;
         if (out.some((each) => each.cls === segment.class)) continue;
-        out.push({ cls: segment.class, rule: WRITE_RESOLVED_RULE, path });
+        out.push(why === undefined ? { cls: segment.class, rule: WRITE_RESOLVED_RULE, path } : { cls: segment.class, rule: WRITE_RESOLVED_RULE, path, why });
       }
     };
     const unreadable = (): void => {
+      if (why !== undefined) return;
       if (!out.some((each) => each.cls === WRITE_GUARDED_CLASS)) out.push({ cls: WRITE_GUARDED_CLASS, rule: WRITE_UNREADABLE_RULE, path });
     };
     const plain = classifyCommandInThisReading(text, protectedPaths);
@@ -5299,6 +5306,38 @@ export function refineWriteLandings(
 
   /** A word as the shell would hand it over, single-quoted for a synthetic line. */
   const quote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
+
+  /**
+   * The classes the line of the program a wrapper runs earns (review-b's S1
+   * and N2 on #714; {@link wrappedProgramIndex}): `argv` from `at` on, the
+   * program's name first, each word single-quoted as a synthetic line's. As
+   * {@link judgeSynthetic} judges it, except that a line the classifier
+   * refuses, or a directory this pass cannot know, adds nothing: the wrapped
+   * line's own answer stands beside it. Where that line earns nothing and the
+   * program has a copy table that reads the argv (`install`, which has no
+   * rule: `X=.approval/log; nice install -m 600 .approval/env -t $X`), each
+   * word the table reads as written is judged as a write, `true >> W`, and
+   * no word it reads ({@link copyWrittenWords}). Judged once per line and
+   * directory state.
+   */
+  const programLineClasses = (argv: readonly string[], at: number, path: string): ResolvedClass[] => {
+    const name = argv[at];
+    if (name === undefined) return [];
+    const text = [/^[A-Za-z0-9_./+-]+$/u.test(name) ? name : quote(name), ...argv.slice(at + 1).map(quote)].join(" ");
+    const key = `\u0002${fromKey()}\0${text}`;
+    const known = synthetic.get(key);
+    if (known !== undefined) return known;
+    const out = judgeSynthetic(text, path, `the program behind its wrapper, \`${text.slice(0, 80)}\`,`);
+    if (out.length === 0) {
+      for (const word of copyWrittenWords(name, argv.slice(at + 1)) ?? []) {
+        for (const each of classesOfSynthetic(`true >> ${quote(word)}`, word)) {
+          if (!out.some((have) => have.cls === each.cls)) out.push({ ...each, why: `the word \`${word.slice(0, 80)}\` the program behind its wrapper writes` });
+        }
+      }
+    }
+    synthetic.set(key, out);
+    return out;
+  };
 
   /** A pattern for a synthetic line: its text single-quoted, its `*`, `?`, `[` and `]` left for the shell (M2). */
   const patternQuote = (word: string): string =>
@@ -5407,12 +5446,32 @@ export function refineWriteLandings(
         return spellings !== null && spellings.length === 1 ? (spellings[0] as string) : word;
       });
       const lineOf = (argv: readonly string[]): string => [bin, ...argv.map(quote)].join(" ");
+      // Behind a wrapper the classifier reads past ({@link wrappedProgramIndex}:
+      // `nice cp`, `stdbuf -o0 tee`, `command -p rm`), the wrapped line is one
+      // the classifier refuses or answers by its credential reading alone, so
+      // a word the program WRITES is not read as written: `X=.approval/log/
+      // events.jsonl; nice cp .approval/env $X` earned the guarded class only
+      // (`nice 'cp' … '.approval/log/events.jsonl'` is refused), and `nice tee
+      // .approval/env` the credential read, where the same lines with no
+      // wrapper are log.mutate and policy.core (review-b's S1 and N2 on #714).
+      // So the program's own line, the same words from the program on, is
+      // judged beside the wrapped one. The classifier reads each word in its
+      // place: a word the program reads stays a read (`nice cat .approval/env
+      // $X` gains no log class), a word it writes takes the write's class.
+      // Classes are only added. A program line the classifier refuses adds
+      // only the words its copy table reads as written (`install`, which has
+      // no rule), and the wrapped line's own answer stands.
+      const peelAt = wrappedProgramIndex(shape.bin, words);
+      const judgeArgv = (argv: readonly string[], path: string): void => {
+        add(classesOfSynthetic(lineOf(argv), path));
+        if (peelAt >= 0) add(programLineClasses(argv, peelAt, path));
+      };
       // Every word read to ONE other spelling is in `settled` already, so one
       // line answers for all of them. (It was one line per such word, each
       // the same text: a line of n words built n times, the square of a
       // `cat` of thousands of `~` paths.)
       const first = read.find((spellings) => spellings !== null && spellings.length === 1);
-      if (first !== undefined && first !== null) add(classesOfSynthetic(lineOf(settled), first[0] as string));
+      if (first !== undefined && first !== null) judgeArgv(settled, first[0] as string);
       // A word with several spellings (a brace group beside a variable): each
       // spelling in the word's own place, for the first few such words. Past
       // that, all of them at once, each alternative a word of its own, which
@@ -5428,12 +5487,20 @@ export function refineWriteLandings(
         for (const spelling of spellings) {
           const argv = [...settled];
           argv[index] = spelling;
-          add(classesOfSynthetic(lineOf(argv), spelling));
+          judgeArgv(argv, spelling);
         }
       }
       if (rest.size > 0) {
+        // Each alternative a word of its own: the program's index moves by the
+        // words added before it, so the program's line is cut from the
+        // settled argv's own count of them.
         const argv = settled.flatMap((word, index) => (rest.has(index) ? (read[index] as string[]) : [word]));
-        add(classesOfSynthetic(lineOf(argv), (read[[...rest][0] as number] as string[])[0] as string));
+        const path = (read[[...rest][0] as number] as string[])[0] as string;
+        add(classesOfSynthetic(lineOf(argv), path));
+        if (peelAt >= 0) {
+          const shift = [...rest].filter((index) => index < peelAt).reduce((sum, index) => sum + (read[index] as string[]).length - 1, 0);
+          add(programLineClasses(argv, peelAt + shift, path));
+        }
       }
     }
     return out;
@@ -6736,7 +6803,10 @@ export function refineWriteLandings(
         cls: found.cls,
         rule: found.rule,
         path: found.path,
-        note: `${found.rule}: a word of \`${host}\` resolves to ${found.path}, which is ${found.cls} as a plain spelling, so the segment is also ${found.cls}`,
+        note:
+          found.why === undefined
+            ? `${found.rule}: a word of \`${host}\` resolves to ${found.path}, which is ${found.cls} as a plain spelling, so the segment is also ${found.cls}`
+            : `${found.rule}: ${found.why} is ${found.cls}, so \`${host}\` is also ${found.cls}`,
       });
     }
 

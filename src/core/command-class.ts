@@ -10367,6 +10367,37 @@ function wrappedProgram(basename: string, args: readonly string[]): WrappedProgr
   return { kind: "none", at: -1, basename };
 }
 
+/**
+ * Where in `args` the program a segment runs behind words the classifier has
+ * no rule for starts ({@link wrappedProgram}: `nice cp`, `stdbuf -o0 tee`,
+ * `command -p rm`), or -1: the segment's own program has a rule or a copy
+ * table, or no word after it is a program the classifier knows. For the
+ * hook's resolved pass (review-b's S1 and N2 on #714), which judges that
+ * program's own line beside the wrapped one.
+ */
+export function wrappedProgramIndex(bin: string, args: readonly string[]): number {
+  const found = wrappedProgram(pathSegments(bin).slice(-1)[0] ?? bin, args);
+  return found.kind === "none" ? -1 : found.at;
+}
+
+/**
+ * The words a copy program's argv WRITES as its table reads them ({@link
+ * copyPlan}): its destinations, the files an option names as written
+ * (rsync's `--log-file=`) and the directories any name may land in; `null`
+ * where `program` has no table or the table cannot read the argv (an option
+ * it does not know, a word the shell may still turn into one). For the
+ * hook's resolved pass, where the program's own line is refused (`install`
+ * has a table and no rule): the words it writes are judged as writes, and
+ * the words it reads are not (review-b's S1 on #714).
+ */
+export function copyWrittenWords(program: string, args: readonly string[]): string[] | null {
+  const name = pathSegments(program).slice(-1)[0] ?? program;
+  if (COPY_OPTION_TABLES[name] === undefined) return null;
+  const plan = copyPlan(name, args);
+  if (plan === null || plan.unknown !== null || copyArgvUnknown(args) !== null) return null;
+  return [...new Set([...plan.dests, ...plan.files, ...plan.anyName])];
+}
+
 function credentialWrites(
   basename: string,
   args: readonly string[],
