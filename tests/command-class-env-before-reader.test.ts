@@ -41,7 +41,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { classifyCommand } from "../src/core/command-class.js";
-import { cpuSeconds, runner, scaledBound } from "./cost-runner.js";
+import { CONTROL_DIVISOR, CONTROL_MOST, heldByRatio, judged, RATIO_BOUND } from "./assignment-cost.js";
+import { runner, scaledBound } from "./cost-runner.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 
@@ -507,31 +508,41 @@ test("the built hook prints the refusal's why and what to do, then its own remed
 // ---------------------------------------------------------------------------
 
 /**
- * The most CPU seconds one of these lines may take, before the runner's
- * factor: the bound the readers-run-program lines hold. Each line is about
- * 100,000 to 300,000 characters.
+ * Each line built at its count, held by its ratio to the same line at an
+ * eighth of the count ({@link heldByRatio}, the #719 form). Each line is
+ * about 100,000 to 300,000 characters at its count.
  */
-const COST_BOUND = 1.5;
-
-const COST_LINES: readonly (readonly [string, string])[] = [
-  ["20,000 admitted assignments in front of cat", `${"LC_ALL=C ".repeat(20_000)}cat README.md`],
-  ["20,000 admitted assignments, then one steering one", `${"NO_COLOR=1 ".repeat(20_000)}PATH=. cat README.md`],
-  ["20,000 unknown assignments in front of cat", `${"A=1 ".repeat(20_000)}cat README.md`],
-  ["20,000 admitted assignments in front of gh", `${"GH_PAGER=cat ".repeat(20_000)}gh pr diff 1`],
-  ["one assignment of a 100,000-character value", `NO_COLOR=${"1".repeat(100_000)} cat README.md`],
-  ["5,000 bare assignments, then a reader", `${"f=x; ".repeat(5_000)}cat README.md`],
-  ["5,000 bare steering assignments, then a reader", `${"GH_PAGER=cat; ".repeat(5_000)}gh pr diff 1`],
-  ["2,000 readers after one steering assignment", `IFS=x; ${"cat README.md; ".repeat(2_000)}true`],
+const COST_LINES: readonly (readonly [string, (count: number) => string, number])[] = [
+  ["20,000 admitted assignments in front of cat", (count) => `${"LC_ALL=C ".repeat(count)}cat README.md`, 20_000],
+  ["20,000 admitted assignments, then one steering one", (count) => `${"NO_COLOR=1 ".repeat(count)}PATH=. cat README.md`, 20_000],
+  ["20,000 unknown assignments in front of cat", (count) => `${"A=1 ".repeat(count)}cat README.md`, 20_000],
+  ["20,000 admitted assignments in front of gh", (count) => `${"GH_PAGER=cat ".repeat(count)}gh pr diff 1`, 20_000],
+  ["one assignment of a 100,000-character value", (count) => `NO_COLOR=${"1".repeat(count)} cat README.md`, 100_000],
+  ["5,000 bare assignments, then a reader", (count) => `${"f=x; ".repeat(count)}cat README.md`, 5_000],
+  ["5,000 bare steering assignments, then a reader", (count) => `${"GH_PAGER=cat; ".repeat(count)}gh pr diff 1`, 5_000],
+  ["2,000 readers after one steering assignment", (count) => `IFS=x; ${"cat README.md; ".repeat(count)}true`, 2_000],
 ];
 
-for (const [label, command] of COST_LINES) {
+for (const [label, build, count] of COST_LINES) {
   test(`cost: ${label}`, () => {
-    const bound = scaledBound(COST_BOUND);
-    let result = "";
-    const seconds = cpuSeconds(() => {
-      result = answer(command);
-    });
-    assert.ok(seconds < bound, `${label}: ${seconds.toFixed(3)} CPU s, bound ${bound.toFixed(2)} (${runner().line})`);
-    assert.notEqual(result, "", label);
+    assert.notEqual(heldByRatio(label, build, count, answer), "", label);
   });
 }
+
+test("cost: a line is held by its ratio to its control, and the control by its own bound", () => {
+  // A linear line: eight times the words, eight times the control.
+  assert.deepEqual(judged(8 * 0.02, 0.02, 1), { ratio: 8, controlBound: CONTROL_MOST, lineOver: false, controlOver: false });
+  // The quadratic table these lines caught: 64 times in the limit, and 22 to 41 read before the fix.
+  assert.equal(judged(64 * 0.004, 0.004, 1).lineOver, true);
+  assert.equal(judged(22 * 0.0075, 0.0075, 1).lineOver, true);
+  assert.equal(judged(RATIO_BOUND * 0.004, 0.004, 1).lineOver, true);
+  // A change that slows line and control together: the ratio holds, the control's own bound does not.
+  assert.equal(judged(8 * 1.6, 1.6, 1).controlOver, true);
+  // A slower runner stretches the control's bound by its factor, and nothing else.
+  assert.equal(judged(8 * 1.6, 1.6, 1.2).controlOver, false);
+  assert.equal(judged(20 * 0.01, 0.01, 4).lineOver, true);
+  assert.equal(scaledBound(CONTROL_MOST), CONTROL_MOST * runner().factor);
+  assert.equal(RATIO_BOUND, 16);
+  assert.equal(CONTROL_MOST, 1.5);
+  assert.equal(CONTROL_DIVISOR, 8);
+});
