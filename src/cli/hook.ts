@@ -5300,6 +5300,13 @@ export function refineWriteLandings(
   /** A word as the shell would hand it over, single-quoted for a synthetic line. */
   const quote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
 
+  /** A pattern for a synthetic line: its text single-quoted, its `*`, `?`, `[` and `]` left for the shell (M2). */
+  const patternQuote = (word: string): string =>
+    word
+      .split(/([*?[\]])/u)
+      .map((part) => (part.length === 0 ? "" : /^[*?[\]]$/u.test(part) ? part : quote(part)))
+      .join("");
+
   /** `true >> 'M1' >> 'M2' …`: a redirection to each name. */
   const redirectLine = (names: readonly string[]): string => `true ${names.map((name) => `>> ${quote(name)}`).join(" ")}`;
 
@@ -6342,6 +6349,23 @@ export function refineWriteLandings(
     const guarded = (word: string): string[] => fromStartOnce(word).filter(guardedSpelling);
     for (const word of shape.writes) for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
     for (const word of shape.reads) for (const spelling of guarded(word)) add(redirectClasses(`true < ${quote(spelling)}`, spelling));
+    // M2: a written word's pattern, spelled from the start, is also read as the
+    // shell's own pattern (unquoted), as its direct spelling is: the classifier
+    // gives a pattern the classes of every guarded name it may match, a name
+    // the disk does not show yet or one only an option reaches included
+    // (`p/*.env` is `p/.env` under dotglob). Past PATTERN_LISTINGS patterns in
+    // one segment, guarded (a cost bound).
+    let patterns = 0;
+    for (const word of new Set([...shape.writes, ...candidates])) {
+      for (const spelling of fromStartOnce(word)) {
+        if (!/[*?[]/u.test(spelling)) continue;
+        if ((patterns += 1) > PATTERN_LISTINGS) {
+          movedUnreadable ??= { path: spelling, why: `\`${shape.text.slice(0, 80)}\` writes more patterns than this hook reads in one segment` };
+          break;
+        }
+        add(redirectClasses(`true >> ${patternQuote(spelling)}`, spelling));
+      }
+    }
     if (shape.bin !== null) add(movedArgvClasses(shape, candidates, ruleA, fromStartOnce, guarded));
     // M2: a pattern that could not be read where the shell stands is guarded as unreadable.
     const unread = movedUnreadable as { path: string; why: string } | null;
