@@ -10,12 +10,16 @@
  * 1.00): red. The lines were quadratic, not the runner slow: the line's
  * table of what each name is bound to copied a name's list on every binding,
  * so 20,000 `A=1` words copied about 200 million entries, and the garbage of
- * that weighed most on the runner's busier heap. At 5,000, 10,000, 20,000
- * and 40,000 words a laptop read 11, 35, 187 and 931 CPU ms.
+ * that weighed most on the runner's busier heap. The table is main's
+ * (`lineAssignments`, since c81bd1f4); these are the first lines that bind
+ * one name thousands of times. At 5,000, 10,000, 20,000 and 40,000 `A=1`
+ * words in front of cat a laptop read 11, 35, 187 and 931 CPU ms before the
+ * fix, and 3, 6, 13 and 26 after it.
  *
  * How. Each line is built at `count` words and, as its control, at an
- * {@link CONTROL_DIVISOR}th of them. Each is read {@link ROUNDS} times,
- * control first, and the least reading of each is judged:
+ * {@link CONTROL_DIVISOR}th of them. Each is read once untimed, then
+ * {@link ROUNDS} times, control first, and the least reading of each is
+ * judged:
  * - the line may cost at most {@link RATIO_BOUND} times its control;
  * - the control may cost at most {@link CONTROL_MOST} CPU s, stretched by
  *   the runner's factor ({@link scaledBound}): the fixed bound the whole line
@@ -29,20 +33,28 @@ import assert from "node:assert/strict";
 
 import { cpuSeconds, runner, scaledBound } from "./cost-runner.js";
 
-/** How many times each line and its control are read; the least reading of each is judged. */
-export const ROUNDS = 3;
+/**
+ * How many times each line and its control are read; the least reading of
+ * each is judged. Five, where #719 has three: these lines are tens of CPU ms,
+ * and at three rounds a laptop read one line's ratio at 13.1 to 13.6 (its
+ * control still warming), at five 8.4 to 8.8.
+ */
+export const ROUNDS = 5;
 
 /** The control is the same line built with this fraction of its words. */
 export const CONTROL_DIVISOR = 8;
 
 /**
  * The most a line may cost of its control. Eight times the words at a linear
- * cost is 8; the quadratic table these lines caught gives 64 in the limit,
- * and read 22 to 41 on a laptop at 20,000 words before the fix. After it the
- * same laptop reads 6 to 9 (see the PR). 16 is twice the linear ratio, a
- * quarter of the quadratic one, and under every reading before the fix.
+ * cost is 8; the quadratic table these lines caught gives 64 in the limit.
+ * A laptop, five rounds, the eight 20,000-word shapes of the three env test
+ * files: 29.1 to 39.6 before the fix, 7.7 to 10.1 after it (a line of 20,000
+ * distinct names, never quadratic, 8.6 to 9.1). Inside this test file, three
+ * runs, every line: 7.7 to 12.6 after the fix. 20 is about 1.6 times the
+ * largest reading after the fix and two thirds of the least before it; CI's
+ * figures print on every run (`# cost-line: ASSIGN`).
  */
-export const RATIO_BOUND = 16;
+export const RATIO_BOUND = 20;
 
 /** The most CPU seconds a control may take, before the runner's factor: the bound the whole line held before. */
 export const CONTROL_MOST = 1.5;
@@ -63,7 +75,10 @@ export function heldByRatio(label: string, build: (count: number) => string, cou
   const controlCommand = build(Math.floor(count / CONTROL_DIVISOR));
   let line = Number.POSITIVE_INFINITY;
   let control = Number.POSITIVE_INFINITY;
-  let result = "";
+  // Once each first, untimed, as hook-glob-cost's pairs: the first call pays
+  // for compiling the paths this shape takes, which is not the cost judged.
+  answer(controlCommand);
+  let result = answer(command);
   for (let round = 0; round < ROUNDS; round += 1) {
     control = Math.min(control, cpuSeconds(() => void answer(controlCommand)));
     line = Math.min(

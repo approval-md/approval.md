@@ -532,9 +532,11 @@ for (const [label, build, count] of COST_LINES) {
 test("cost: a line is held by its ratio to its control, and the control by its own bound", () => {
   // A linear line: eight times the words, eight times the control.
   assert.deepEqual(judged(8 * 0.02, 0.02, 1), { ratio: 8, controlBound: CONTROL_MOST, lineOver: false, controlOver: false });
-  // The quadratic table these lines caught: 64 times in the limit, and 22 to 41 read before the fix.
+  // The quadratic table these lines caught: 64 times in the limit, and 29.1 to 39.6 read before the fix.
   assert.equal(judged(64 * 0.004, 0.004, 1).lineOver, true);
-  assert.equal(judged(22 * 0.0075, 0.0075, 1).lineOver, true);
+  assert.equal(judged(29.1 * 0.0075, 0.0075, 1).lineOver, true);
+  // The most read after it, 10.1, passes with room.
+  assert.equal(judged(10.1 * 0.002, 0.002, 1).lineOver, false);
   assert.equal(judged(RATIO_BOUND * 0.004, 0.004, 1).lineOver, true);
   // A change that slows line and control together: the ratio holds, the control's own bound does not.
   assert.equal(judged(8 * 1.6, 1.6, 1).controlOver, true);
@@ -542,7 +544,7 @@ test("cost: a line is held by its ratio to its control, and the control by its o
   assert.equal(judged(8 * 1.6, 1.6, 1.2).controlOver, false);
   assert.equal(judged(20 * 0.01, 0.01, 4).lineOver, true);
   assert.equal(scaledBound(CONTROL_MOST), CONTROL_MOST * runner().factor);
-  assert.equal(RATIO_BOUND, 16);
+  assert.equal(RATIO_BOUND, 20);
   assert.equal(CONTROL_MOST, 1.5);
   assert.equal(CONTROL_DIVISOR, 8);
 });
