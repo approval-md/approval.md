@@ -35,7 +35,7 @@ import { fileURLToPath } from "node:url";
 import * as commandClass from "../src/core/command-class.js";
 import { classifyCommand } from "../src/core/command-class.js";
 import { CANONICAL_POLICY } from "../src/cli/scaffold.js";
-import { cpuSeconds, runner, scaledBound } from "./cost-runner.js";
+import { heldByRatio } from "./assignment-cost.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 
@@ -280,24 +280,17 @@ test("the built hook, under the default policy's rows: the writers and the asked
 // Cost: one pass over the assignments, whatever the class
 // ---------------------------------------------------------------------------
 
-const COST_BOUND = 1.5;
-
-const COST_LINES: readonly (readonly [string, string])[] = [
-  ["20,000 admitted assignments in front of touch", `${"LC_ALL=C ".repeat(20_000)}touch x`],
-  ["20,000 unknown assignments in front of npm test", `${"A=1 ".repeat(20_000)}npm test`],
-  ["20,000 admitted assignments, then PATH, in front of npm publish", `${"NO_COLOR=1 ".repeat(20_000)}PATH=. npm publish`],
-  ["5,000 bare assignments, then a writer", `${"f=x; ".repeat(5_000)}touch y`],
-  ["2,000 writers after one steering assignment", `IFS=x; ${"touch y; ".repeat(2_000)}true`],
+/** Each line held by its ratio to the same line at an eighth of the count ({@link heldByRatio}, the #719 form). */
+const COST_LINES: readonly (readonly [string, (count: number) => string, number])[] = [
+  ["20,000 admitted assignments in front of touch", (count) => `${"LC_ALL=C ".repeat(count)}touch x`, 20_000],
+  ["20,000 unknown assignments in front of npm test", (count) => `${"A=1 ".repeat(count)}npm test`, 20_000],
+  ["20,000 admitted assignments, then PATH, in front of npm publish", (count) => `${"NO_COLOR=1 ".repeat(count)}PATH=. npm publish`, 20_000],
+  ["5,000 bare assignments, then a writer", (count) => `${"f=x; ".repeat(count)}touch y`, 5_000],
+  ["2,000 writers after one steering assignment", (count) => `IFS=x; ${"touch y; ".repeat(count)}true`, 2_000],
 ];
 
-for (const [label, command] of COST_LINES) {
+for (const [label, build, count] of COST_LINES) {
   test(`cost: ${label}`, () => {
-    const bound = scaledBound(COST_BOUND);
-    let result = "";
-    const seconds = cpuSeconds(() => {
-      result = answer(command);
-    });
-    assert.ok(seconds < bound, `${label}: ${seconds.toFixed(3)} CPU s, bound ${bound.toFixed(2)} (${runner().line})`);
-    assert.notEqual(result, "", label);
+    assert.notEqual(heldByRatio(label, build, count, answer), "", label);
   });
 }

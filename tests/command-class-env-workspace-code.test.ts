@@ -30,7 +30,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { classifyCommand } from "../src/core/command-class.js";
-import { cpuSeconds, runner, scaledBound } from "./cost-runner.js";
+import { heldByRatio } from "./assignment-cost.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 
@@ -392,19 +392,14 @@ test("the built hook under approval init's class rows: unknown names allowed bef
 // Cost: the exemption reads each word once
 // ---------------------------------------------------------------------------
 
-const COST_LINES: readonly (readonly [string, string])[] = [
-  ["20,000 unknown assignments in front of npm test", `${"A=1 ".repeat(20_000)}npm test`],
-  ["20,000 unknown assignments, then NODE_OPTIONS, in front of npm test", `${"A=1 ".repeat(20_000)}NODE_OPTIONS=x npm test`],
+/** Each line held by its ratio to the same line at an eighth of the count ({@link heldByRatio}, the #719 form). */
+const COST_LINES: readonly (readonly [string, (count: number) => string, number])[] = [
+  ["20,000 unknown assignments in front of npm test", (count) => `${"A=1 ".repeat(count)}npm test`, 20_000],
+  ["20,000 unknown assignments, then NODE_OPTIONS, in front of npm test", (count) => `${"A=1 ".repeat(count)}NODE_OPTIONS=x npm test`, 20_000],
 ];
 
-for (const [label, command] of COST_LINES) {
+for (const [label, build, count] of COST_LINES) {
   test(`cost: ${label}`, () => {
-    const bound = scaledBound(1.5);
-    let result = "";
-    const seconds = cpuSeconds(() => {
-      result = answer(command);
-    });
-    assert.ok(seconds < bound, `${label}: ${seconds.toFixed(3)} CPU s, bound ${bound.toFixed(2)} (${runner().line})`);
-    assert.notEqual(result, "", label);
+    assert.notEqual(heldByRatio(label, build, count, answer), "", label);
   });
 }
