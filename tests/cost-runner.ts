@@ -206,6 +206,49 @@ export function spelling(first: string, k: number): string {
   return k === 0 ? first : SPELLINGS[(k - 1) % SPELLINGS.length]!;
 }
 
+/** A control of a line at a fraction of its size, for {@link fractionMeasure}. */
+export interface FractionControl {
+  /** The line's size over the control's: 32 for a thirty-second. */
+  readonly divisor: number;
+  /** The control's reading for round `k` (0, 1, 2), its text built: one call of what it returns is timed. */
+  readonly at: (k: number) => () => unknown;
+  /** Where this fraction stands against the line's own path, printed beside it. */
+  readonly note?: string;
+}
+
+/**
+ * Measuring only (#720's fold of review-a's read, S2 step 1): `line` read
+ * three times, each round after one reading of each control (the same line
+ * at a fraction of its size), control first each round as
+ * {@link pairReading} reads. Every call is a spelling of its own: the line's
+ * rounds are its calls k = 3, 4 and 5, past the three its judged reading
+ * took, and each control's are k = 0, 1 and 2 of its own size. Prints one
+ * `# cost-measure:` line per control: the least of each and their ratio. A
+ * line that is linear in its size reads about the divisor against it; a walk
+ * by the square, about the divisor's square. Asserts nothing.
+ */
+export function fractionMeasure(id: string, label: string, line: (k: number) => () => unknown, controls: readonly FractionControl[]): void {
+  const calls: number[] = [];
+  const read: number[][] = controls.map(() => []);
+  for (let round = 0; round < 3; round += 1) {
+    controls.forEach((control, at) => {
+      const run = control.at(round);
+      read[at]!.push(cpuSeconds(() => void run()));
+    });
+    const run = line(round + 3);
+    calls.push(cpuSeconds(() => void run()));
+  }
+  const least = Math.min(...calls);
+  const shown = (values: readonly number[], digits: number): string => values.map((value) => value.toFixed(digits)).join(" ");
+  controls.forEach((control, at) => {
+    const leastControl = Math.min(...read[at]!);
+    console.log(
+      `# cost-measure: ${id}F ${label}: ${least.toFixed(4)} CPU s (the least of 3, calls ${shown(calls, 4)}) beside the same line at 1/${String(control.divisor)} of its size ${leastControl.toFixed(6)} ` +
+        `(the least of 3, calls ${shown(read[at]!, 6)}), ratio ${(least / Math.max(leastControl, 1e-6)).toFixed(2)}${control.note === undefined ? "" : `; ${control.note}`}; measuring only; ${runner().line}`,
+    );
+  });
+}
+
 /** `bound` CPU seconds as written, stretched by this runner's factor. */
 export function scaledBound(bound: number): number {
   return bound * runner().factor;

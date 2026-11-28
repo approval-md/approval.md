@@ -47,7 +47,7 @@ import { commandGate } from "../src/cli/gate-window.js";
 import type { Prompter, SecretRead } from "../src/cli/prompt.js";
 import { readVerifiedRecords } from "../src/core/state.js";
 import { runUnderDeadline } from "../src/core/deadline.js";
-import { leastOfThree, spelling } from "./cost-runner.js";
+import { fractionMeasure, leastOfThree, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-deadline-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -313,6 +313,12 @@ test("a megabyte of path costs what a megabyte costs: the walks are linear", { s
   });
   const canonicalSeconds = canonical.least;
   console.log(`# cost-line: DEADLINE canonicalPath, a megabyte: ${canonicalSeconds.toFixed(3)} CPU s (least of 3, calls ${canonical.calls.map((x) => x.toFixed(3)).join(" ")}; bound 10, not stretched; node ${process.version})`);
+  // Measuring only (#720's fold, S2 step 1): beside the same path at a thirty-second of its length.
+  const canonicalAt = (size: number, k: number): (() => unknown) => {
+    const path = megabyteSpelled(size, k);
+    return () => canonicalPath(path);
+  };
+  fractionMeasure("DEADLINE", "canonicalPath, a megabyte", (k) => canonicalAt(1024 * 1024, k), [{ divisor: 32, at: (k) => canonicalAt((1024 * 1024) / 32, k) }]);
   assert.ok(canonicalSeconds < 10, `the least of 3 calls ${canonicalSeconds.toFixed(3)} CPU s, bound 10`);
   const landingSeconds = cpu(() => physicalLanding(root, megabyte));
   console.log(`# cost-line: DEADLINE physicalLanding, a megabyte: ${landingSeconds.toFixed(3)} CPU s (bound 10, not stretched; node ${process.version})`);

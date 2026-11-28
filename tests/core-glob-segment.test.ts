@@ -18,7 +18,7 @@ import { test } from "node:test";
 
 import { globSegmentMatches, mayNameGitDirectory } from "../src/core/command-class.js";
 import { foldNameLower } from "../src/core/name-fold.js";
-import { leastOfThree, spelling } from "./cost-runner.js";
+import { fractionMeasure, leastOfThree, spelling } from "./cost-runner.js";
 
 /** The matcher this replaced, from src/core/command-class.ts at a521a91d: the oracle. */
 function oracleSegmentMatches(pattern: string, name: string): boolean {
@@ -330,5 +330,7 @@ test("cost: a class of many members is matched in bounded CPU time", () => {
   // cost paid only on a pattern's first reading is paid by every reading.
   const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
   console.log(`# cost-line: CGS class of many members: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound 150, not stretched; node ${process.version})`);
+  // Measuring only (#720's fold, S2 step 1): beside itself at a thirty-second of its size (names and classes).
+  fractionMeasure("CGS", "class of many members", (k) => classBlock(5_000, k, false), [{ divisor: 32, at: (k) => classBlock(Math.floor(5_000 / 32), k, false) }]);
   assert.ok(least < 150, `the least of 3 readings ${least.toFixed(1)} CPU ms, bound 150`);
 });

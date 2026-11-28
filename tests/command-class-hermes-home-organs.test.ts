@@ -40,7 +40,7 @@ import {
   isGateOrganPath,
   protectedPathClass,
 } from "../src/core/command-class.js";
-import { heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
+import { fractionMeasure, heldLine, leastOfThree, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 function classesOf(command: string): string[] {
   const result = classifyCommand(command);
@@ -580,6 +580,27 @@ function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: n
   };
 }
 
+/**
+ * Measuring only (#720's fold of review-a's read, S2 step 1, and its option
+ * (b)): the fractions of its size each line of the block is read beside, on
+ * its own: a thirty-second, and where that leaves the line's path, the
+ * nearest fraction that stays on it.
+ */
+const HHO_FRACTIONS: Readonly<Record<string, readonly { divisor: number; note?: string }[]>> = {
+  "out{a,b} x 20000": [{ divisor: 32 }],
+  "out{a,b} x 2000": [{ divisor: 32 }],
+  "out{s..s} x 5000": [
+    { divisor: 32, note: "leaves the line's path: 156 groups finish under the 1,024 steps of the brace expander (BRACE_EXPANSION_STEPS), and the answer differs" },
+    { divisor: 4, note: "the nearest fraction past 1,024 steps (1,250 groups)" },
+  ],
+  "{a, x 5000, nested": [
+    { divisor: 32, note: "leaves the line's path: 157 alternatives are under the expander's 256 words (BRACE_EXPANSION_CAP) and the 1,024 of expandBraces (BRACE_LIMIT), and the answer differs" },
+    { divisor: 4, note: "the nearest fraction past both (1,251 alternatives)" },
+  ],
+  "{ x 20000, a, } x 20000": [{ divisor: 32 }],
+  "{ x 60000": [{ divisor: 32 }],
+};
+
 test("recheck S(new): the brace expander is bounded and fails to the stricter class, never throws", () => {
   // The block, read as a whole: its bound is on the block. Deep unmatched or
   // literal braces (the last two lines) are linear, and literal.
@@ -608,6 +629,15 @@ test("recheck S(new): the brace expander is bounded and fails to the stricter cl
   const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
   const bound = scaledBound(10) * 1000;
   console.log(`# cost-line: HHO brace expander block: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound ${bound.toFixed(0)}; ${runner().line})`);
+  // Measuring only (#720's fold, S2 step 1): each line on its own, beside itself at a fraction of its size.
+  for (const line of HHO_BLOCK_LINES) {
+    fractionMeasure(
+      "HHO",
+      `brace expander block, ${line.label}`,
+      (k) => hhoBlockLine(line, line.size, k, false),
+      HHO_FRACTIONS[line.label]!.map(({ divisor, note }) => ({ divisor, ...(note === undefined ? {} : { note }), at: (k: number) => hhoBlockLine(line, Math.floor(line.size / divisor), k, false) })),
+    );
+  }
   assert.ok(least < bound, `the least of 3 readings of the block took ${least.toFixed(0)} CPU ms, bound ${bound.toFixed(0)} (10 s x ${runner().line})`);
 });
 

@@ -31,7 +31,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, globSegmentMatches } from "../src/core/command-class.js";
-import { cpuSeconds, heldLine, leastOfThree, MOST, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
+import { cpuSeconds, type FractionControl, fractionMeasure, heldLine, leastOfThree, MOST, pairReading, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-subst-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -158,6 +158,7 @@ function bounded(command: string, label: string, own?: number): string[] {
       const text = spell(k);
       return cpuSeconds(() => void pure(text));
     });
+    measureSub(label, (text) => pure(text));
     return answer;
   }
   withinBound(seconds, label, own);
@@ -243,6 +244,47 @@ function spelledSub(label: string, command: string): (k: number) => string {
   assert.ok(spelled !== undefined, `${label}: no spellings`);
   assert.equal(spelled.make(spelled.size, 0), command, `${label}: its first spelling is the line as written`);
   return (k) => spelled.make(spelled.size, k);
+}
+
+/** Where a thirty-second of the ranges leaves their path (#720's fold, S2 step 1). */
+const SUB_RANGES_OFF_PATH =
+  "leaves the line's path: 62 groups are under the 64 steps of the joined-output reading (JOIN_BRACE_STEPS) and the 1,024 of the brace expander (BRACE_EXPANSION_STEPS), so the expansion finishes and the answer differs; no fraction stays on the path (it needs 1,025 of the 2,000 groups)";
+
+/**
+ * Measuring only (#720's fold of review-a's read, S2 step 1): for each line of
+ * {@link SUB_SPELLED}, the fractions of its size it is read beside
+ * ({@link fractionMeasure}): a thirty-second, and where that leaves the
+ * line's path, the nearest fraction that stays on it.
+ */
+const SUB_FRACTIONS: Readonly<Record<string, readonly { divisor: number; note?: string }[]>> = {
+  "brace groups and outputs, one word, 100 KB": [{ divisor: 32 }],
+  "one-alternative ranges beside outputs, n=2000": [{ divisor: 32, note: SUB_RANGES_OFF_PATH }],
+  "nested defaults with outputs, n=2000": [{ divisor: 32, note: "62 levels, past the 32 the default reader follows, as the line's 2,000 are" }],
+  "nested expansions, n=60000": [{ divisor: 32 }],
+  "many printf -v segments, n=20000": [{ divisor: 32 }],
+  "brace groups and outputs, 100 KB": [
+    { divisor: 32, note: "the word (3,091 characters) is under the hook's 4,096-byte landing (MAX_LANDING_BYTES); the answer is the same" },
+    { divisor: 21, note: "the nearest fraction past 4,096 bytes with a margin (4,708 characters)" },
+  ],
+  "one-alternative ranges beside outputs": [{ divisor: 32, note: SUB_RANGES_OFF_PATH }],
+};
+
+/** Measuring only: `label`'s line beside itself at the fractions {@link SUB_FRACTIONS} names, through `run`. */
+function measureSub(label: string, run: (text: string) => unknown): void {
+  const key = label.replace(/^hook, /u, "");
+  const spelled = SUB_SPELLED[key]!;
+  const controls: FractionControl[] = SUB_FRACTIONS[key]!.map(({ divisor, note }) => ({
+    divisor,
+    ...(note === undefined ? {} : { note }),
+    at: (k: number) => {
+      const text = spelled.make(Math.floor(spelled.size / divisor), k);
+      return () => run(text);
+    },
+  }));
+  fractionMeasure("SUB", label, (k) => {
+    const text = spelled.make(spelled.size, k);
+    return () => run(text);
+  }, controls);
 }
 
 /** A line in {@link SUB_LEAST_OF_THREE}, first read at `first`: the least of three readings, judged by the stretched {@link BOUND}. */
@@ -568,6 +610,7 @@ test("cost: through the hook, in a checkout, the same lines are bounded", { skip
         const text = spell(k);
         return cpuSeconds(() => void classifyForHook(text, [], repo));
       });
+      measureSub(`hook, ${label}`, (text) => classifyForHook(text, [], repo));
     }
     else withinBound(seconds, `hook, ${label}`);
   }
