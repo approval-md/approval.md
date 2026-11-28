@@ -27,6 +27,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, collapseBracedVariables } from "../src/core/command-class.js";
+import { heldLine, leastOfThree, pairReading, type RatioRule, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-braced-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -65,10 +66,78 @@ function pure(command: string): string[] {
 /** Set once a line has passed {@link BOUND}; the lines after it fail at once. */
 let overBound: string | null = null;
 
-/** Run `run`, and fail if it took {@link BOUND} CPU seconds or an earlier line already did. */
-function bounded(run: () => void, label: string): void {
+/**
+ * The lines CI read under five times {@link BOUND} with the code unchanged,
+ * each held by the RATIO rule (#720's list), not by the bound. R is three
+ * times the largest ratio CI read (run 46145131980, attempts 1 and 2, node
+ * 22; the `%output{` line printed its reading in attempt 2 only); each
+ * control figure is its largest least reading there, CPU s. The walks, the
+ * whole-text read at b085cd91 under node 24 here against the larger of its
+ * control and this code's: 18.1 CPU s for the unclosed target (1,140 times),
+ * 17.9 in double quotes (1,130), 17.8 through the hook (215) and 21.3 for
+ * the hook's `%output{` (167). Each R is under half of its walk. The run
+ * closed once at its end keeps its bound: at b085cd91 it read 0.026 CPU s,
+ * no walk at all, so no ratio can be shown to sit under half of one.
+ */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold; only raised, each R still under half
+ * its walk):
+ * - hook, `%output{` closed once: R 10 -> 12 (3 x 3.96, 46176883329 a1);
+ *   walk 167, half 83.6.
+ * - double quotes, n=100000: R 102 -> 114 (3 x 37.98, 46152103873 a2); walk
+ *   1,130, half 567. Control 0.076 -> 0.0974 (46176883329 a1).
+ * - hook, unclosed `${a:-` target: control 0.336 -> 0.3514 (46176883329 a2).
+ */
+const BRACED_HELD: Readonly<Record<string, RatioRule>> = {
+  "hook, unclosed ${a:- run as a target": { ratioBound: 53, controlCi: 0.3514, most: 3 },
+  "hook, %output{ run closed once": { ratioBound: 12, controlCi: 0.509, most: 3 },
+  "the same in double quotes, n=100000": { ratioBound: 114, controlCi: 0.0974, most: 3 },
+  "unclosed ${a:- run as a target, n=100000": { ratioBound: 141, controlCi: 0.099, most: 3 },
+};
+
+/**
+ * The line kept on {@link BOUND} with under five times headroom on CI. The
+ * bound is unchanged; since #720 the reading is the least of three calls,
+ * because one cold call read up to three times a warm one and reddened
+ * unchanged code on slow runners. Each call reads a spelling of its own
+ * (review-a's N2 on #720): k = 0 the line as written, each further k the
+ * letter in the run changed, the same shape and length. So a cost paid only
+ * on the first classification of an input is paid by every call.
+ */
+const BRACED_LEAST_OF_THREE: Readonly<Record<string, { size: number; make: (size: number, k: number) => string }>> = {
+  "the run closed once at its end, n=100000": { size: 100000, make: (n, k) => `${PUSH}echo x > ${"${a:-".repeat(n)}${spelling("x", k)}}` },
+};
+
+/** Classify `command` through `via`, and fail if it took {@link BOUND} CPU seconds or an earlier line already did. */
+function boundedLine(command: string, label: string, via: (text: string) => unknown): void {
   assert.equal(overBound, null, `${label}: not timed, an earlier line passed the bound (${String(overBound)})`);
-  const seconds = cpuSeconds(run);
+  const seconds = cpuSeconds(() => {
+    via(command);
+  });
+  const rule = BRACED_HELD[label];
+  if (rule !== undefined) {
+    // Held by the RATIO rule (#720's list): read three times beside a plain
+    // word of its length, the least of each judged; the bound is printed.
+    const { text, over } = heldLine("BRACED", label, pairReading(seconds, command, via), rule, `${String(BOUND)} CPU s`);
+    console.log(text);
+    if (over.length > 0) overBound = label;
+    assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
+    return;
+  }
+  const spelled = BRACED_LEAST_OF_THREE[label];
+  if (spelled !== undefined) {
+    assert.equal(spelled.make(spelled.size, 0), command, `${label}: its first spelling is the line as written`);
+    const { calls, least } = leastOfThree(seconds, (k) => {
+      const text = spelled.make(spelled.size, k);
+      return cpuSeconds(() => void via(text));
+    });
+    console.log(`# cost-line: BRACED ${label}: ${least.toFixed(3)} CPU s (least of 3, calls ${calls.map((x) => x.toFixed(3)).join(" ")}; bound ${String(BOUND)}, not stretched; node ${process.version})`);
+    if (least >= BOUND) overBound = label;
+    assert.ok(least < BOUND, `${label}: the least of 3 calls ${least.toFixed(2)} CPU s, bound ${String(BOUND)}`);
+    return;
+  }
+  // This line's reading, printed before it is judged (#720's list).
+  console.log(`# cost-line: BRACED ${label}: ${seconds.toFixed(3)} CPU s (bound ${String(BOUND)}, not stretched; node ${process.version})`);
   if (seconds >= BOUND) overBound = label;
   assert.ok(seconds < BOUND, `${label}: ${seconds.toFixed(2)} CPU s, bound ${String(BOUND)}`);
 }
@@ -85,23 +154,23 @@ const PUSH = "git push --force\n";
 test("cost: a word of unclosed ${ is bounded as a write target (review-b's N6)", () => {
   // 500 KB: 17 to 27 CPU s with the whole-text read.
   for (const n of [10000, 100000]) {
-    bounded(() => pure(`${PUSH}echo x > ${"${a:-".repeat(n)}x`), `unclosed \${a:- run as a target, n=${String(n)}`);
-    bounded(() => pure(`${PUSH}echo x > "${"${a:-".repeat(n)}x"`), `the same in double quotes, n=${String(n)}`);
-    bounded(() => pure(`${PUSH}echo x > ${"${a".repeat(n)}`), `unclosed \${a run as a target, n=${String(n)}`);
-    bounded(() => pure(`${PUSH}cat ${"${a:-".repeat(n)}x`), `unclosed \${a:- run as a read, n=${String(n)}`);
+    boundedLine(`${PUSH}echo x > ${"${a:-".repeat(n)}x`, `unclosed \${a:- run as a target, n=${String(n)}`, pure);
+    boundedLine(`${PUSH}echo x > "${"${a:-".repeat(n)}x"`, `the same in double quotes, n=${String(n)}`, pure);
+    boundedLine(`${PUSH}echo x > ${"${a".repeat(n)}`, `unclosed \${a run as a target, n=${String(n)}`, pure);
+    boundedLine(`${PUSH}cat ${"${a:-".repeat(n)}x`, `unclosed \${a:- run as a read, n=${String(n)}`, pure);
     // Closed once at the very end: the first `${a` takes the whole word.
-    bounded(() => pure(`${PUSH}echo x > ${"${a:-".repeat(n)}x}`), `the run closed once at its end, n=${String(n)}`);
+    boundedLine(`${PUSH}echo x > ${"${a:-".repeat(n)}x}`, `the run closed once at its end, n=${String(n)}`, pure);
     // Many closed forms, then the run: both halves in one word.
-    bounded(() => pure(`${PUSH}echo x > ${"${a:-b}".repeat(n)}${"${a:-".repeat(n)}`), `closed forms then the run, n=${String(n)}`);
+    boundedLine(`${PUSH}echo x > ${"${a:-b}".repeat(n)}${"${a:-".repeat(n)}`, `closed forms then the run, n=${String(n)}`, pure);
   }
 });
 
 test("cost: curl's %output{ reader is bounded", () => {
   // 1.2 MB: about 28 CPU s when each `%output{` looked ahead for its `}`.
   for (const n of [15000, 150000]) {
-    bounded(() => pure(`${PUSH}curl -w '${"%output{".repeat(n)}}' https://example.invalid`), `%output{ run closed once, n=${String(n)}`);
-    bounded(() => pure(`${PUSH}curl -w '${"%output{".repeat(n)}' https://example.invalid`), `%output{ run never closed, n=${String(n)}`);
-    bounded(() => pure(`${PUSH}curl -w '${"%output{a}".repeat(n)}%output{' https://example.invalid`), `closed forms then one open, n=${String(n)}`);
+    boundedLine(`${PUSH}curl -w '${"%output{".repeat(n)}}' https://example.invalid`, `%output{ run closed once, n=${String(n)}`, pure);
+    boundedLine(`${PUSH}curl -w '${"%output{".repeat(n)}' https://example.invalid`, `%output{ run never closed, n=${String(n)}`, pure);
+    boundedLine(`${PUSH}curl -w '${"%output{a}".repeat(n)}%output{' https://example.invalid`, `closed forms then one open, n=${String(n)}`, pure);
   }
 });
 
@@ -118,7 +187,7 @@ test("cost: through the hook, in a checkout, the same words are bounded", { skip
     ["unclosed ${a:- run as a target", `${PUSH}echo x > ${"${a:-".repeat(100000)}x`],
     ["%output{ run closed once", `${PUSH}curl -w '${"%output{".repeat(150000)}}' https://example.invalid`],
   ] as const) {
-    bounded(() => classifyForHook(command, [], repo), `hook, ${label}`);
+    boundedLine(command, `hook, ${label}`, (text) => classifyForHook(text, [], repo));
   }
 });
 

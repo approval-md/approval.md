@@ -3232,11 +3232,19 @@ export function credentialReadLandings(
   // Whether a path is a credential read, by path and recursion, for this
   // call: one name reading, one set of shell options (review-b's M3 at 3774fdd4).
   const landed = new Map<string, boolean>();
-  const recorded = new Set<string>();
+  // What is recorded, by segment and then by path. A key joining the two built
+  // and hashed the segment's whole text for every path recorded: the square of
+  // a segment of thousands of words after a cd (`cd src && cp f0 … f7999 d/`
+  // took a minute). The segment's own string is the map's key, hashed once.
+  const recorded = new Map<string, Set<string>>();
   const record = (segment: string, path: string): void => {
-    const key = `${segment}\u0000${path}`;
-    if (!recorded.has(key)) {
-      recorded.add(key);
+    let paths = recorded.get(segment);
+    if (paths === undefined) {
+      paths = new Set<string>();
+      recorded.set(segment, paths);
+    }
+    if (!paths.has(path)) {
+      paths.add(path);
       found.push({ segment, path });
     }
   };
