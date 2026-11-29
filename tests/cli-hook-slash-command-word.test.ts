@@ -40,7 +40,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { classifyForHook, systemProgramAt } from "../src/cli/hook.js";
-import { cpuSeconds, scaledBound } from "./cost-runner.js";
+import { cpuSeconds, runner, scaledBound } from "./cost-runner.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 
@@ -678,8 +678,12 @@ test("systemProgramAt: the real ownership test refuses a chain through a folder 
 /**
  * Cost: one real-path lookup per slash command word, kept once per spelling
  * for the call. 2,000 segments of twelve system programs spelled absolute
- * against the same 2,000 spelled bare: the ratio row, and a bound of ten times
- * what a laptop takes for the bare line (about 0.06 CPU s).
+ * against the same 2,000 spelled bare, in the same process: the ratio is the
+ * test. The fixed 0.6 CPU s is printed, not asserted, as the repo's cost tests
+ * do since #720: an absolute CPU bound measures the runner (CI read 0.618 on a
+ * shard that ran 25 minutes, with no source change), while the ratio to the
+ * bare-name run measures the rule. A laptop reads about 1.35, an ubuntu:26.04
+ * container about 0.9, against the bound of 4.
  */
 const SPELLED_PROGRAMS: readonly string[] = [
   "/bin/cat", "/bin/ls", "/usr/bin/sort", "/usr/bin/head", "/usr/bin/tail", "/usr/bin/wc",
@@ -697,6 +701,9 @@ test("cost: 2,000 slash command words cost about what 2,000 bare names cost", ()
   });
   const bareSeconds = cpuSeconds(() => void classifyForHook(bare, [], dir));
   assert.equal(answer, "ok");
-  assert.ok(slashSeconds < scaledBound(0.6), `${slashSeconds.toFixed(3)} CPU s`);
-  assert.ok(slashSeconds < 4 * Math.max(bareSeconds, 0.02), `ratio ${(slashSeconds / Math.max(bareSeconds, 0.02)).toFixed(2)}`);
+  const ratio = slashSeconds / Math.max(bareSeconds, 0.02);
+  console.log(
+    `# cost-line: SLASH 2,000 words: ${slashSeconds.toFixed(3)} CPU s, bare ${bareSeconds.toFixed(3)}, ratio ${ratio.toFixed(2)} of 4 (the fixed ${scaledBound(0.6).toFixed(2)} is printed, not asserted; ${runner().line})`,
+  );
+  assert.ok(slashSeconds < 4 * Math.max(bareSeconds, 0.02), `ratio ${ratio.toFixed(2)}`);
 });
