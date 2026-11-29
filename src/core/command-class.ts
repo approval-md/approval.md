@@ -5166,6 +5166,7 @@ const GIT_REMOTE_WRITE: Refinement = { class: "vcs.history.rewrite", rule: "git-
 const GIT_REMOTE_READ: Refinement = { class: "read.vcs.remote", rule: "git-remote-read" };
 
 function refineGitRemote(ctx: RuleContext): Refinement {
+  if (namesUploadPack(ctx)) return { opaque: `git ${String(ctx.sub)} --upload-pack (or ls-remote's --exec) runs the program it names` };
   if (ctx.sub !== "remote") return GIT_REMOTE_READ;
   // A word that came out of a substitution may be the subcommand.
   if (ctx.substituted) return GIT_REMOTE_WRITE;
@@ -7993,6 +7994,192 @@ function refineSed(ctx: RuleContext): Refinement {
 }
 
 // ===========================================================================
+// Readers that run a program the line names (finding readers-run-code)
+// ===========================================================================
+//
+// Some commands this table reads take a word naming a PROGRAM they then run:
+// `sort --compress-program`, `rg --pre` and `--hostname-bin`, `git grep -O`,
+// `git ls-remote` / `git fetch --upload-pack`, `openssl dgst -engine` /
+// `-provider`, and `npm config edit`. Each ran its program classed as a read.
+// They take the answer `find -exec` and `xargs` take (APRV-283): `opaque`,
+// because what runs is not in the words this file reads. No `--` is taken as
+// the end of the options here: it may be the value of the option before it
+// (`sort -o -- --compress-program=x`), and reading on only ever answers
+// stricter.
+
+/**
+ * Is `arg` the long option `option`, whole or abbreviated to a prefix of three
+ * characters or more, with or without an `=` value? GNU getopt_long and git's
+ * parse-options both take a unique prefix (`--compress-prog=x`, `--open=x`);
+ * a prefix that is also another option's is refused by the tool, and reading
+ * it as this one only answers stricter.
+ */
+function namesLongOption(arg: string, option: string): boolean {
+  if (!arg.startsWith("--")) return false;
+  const equals = arg.indexOf("=");
+  const name = equals === -1 ? arg : arg.slice(0, equals);
+  return name.length >= 3 && option.startsWith(name);
+}
+
+/** Does an assignment in front of the command set this variable? */
+function assigns(ctx: RuleContext, test: (name: string) => boolean): boolean {
+  return ctx.assignments.some((word) => test(assignedName(word)));
+}
+
+const READ_SHELL_ROW: Refinement = { class: "read.shell", rule: "read-shell" };
+
+/**
+ * The read table's own answer, unless the reader is `sort` or `rg` naming a
+ * program it runs: sort runs `--compress-program` once it spills to temporary
+ * files, rg runs `--pre` on every file it searches and `--hostname-bin` to
+ * fill a hyperlink, and `RIPGREP_CONFIG_PATH` names a file rg reads more flags
+ * from, either of those among them.
+ */
+function refineReadShell(ctx: RuleContext): Refinement {
+  if (ctx.bin === "sort" && ctx.args.some((arg) => namesLongOption(arg, "--compress-program"))) {
+    return { opaque: "sort --compress-program runs the program it names" };
+  }
+  if (ctx.bin === "rg") {
+    if (assigns(ctx, (name) => name === "RIPGREP_CONFIG_PATH")) {
+      return { opaque: "rg reads more flags, --pre among them, from the file RIPGREP_CONFIG_PATH names" };
+    }
+    if (ctx.args.some((arg) => namesLongOption(arg, "--pre") || namesLongOption(arg, "--hostname-bin"))) {
+      return { opaque: "rg --pre and --hostname-bin run the program they name" };
+    }
+  }
+  return READ_SHELL_ROW;
+}
+
+const GIT_READ_ROW: Refinement = { class: "read.shell", rule: "git-read" };
+
+/**
+ * `git grep`'s short options that take a value: in a cluster, the rest of the
+ * word (or the next word) is that value, so an `O` after one is not `-O`
+ * (`-eFOO` searches for `FOO`). From `git grep -h`, git 2.50.1.
+ */
+const GIT_GREP_VALUED_LETTERS = "ABCefm";
+
+/** Is this word `git grep -O` (in a cluster too) or a spelling of `--open-files-in-pager`? */
+function isGitGrepPagerOption(arg: string): boolean {
+  if (namesLongOption(arg, "--open-files-in-pager")) return true;
+  if (!arg.startsWith("-") || arg.startsWith("--")) return false;
+  for (let at = 1; at < arg.length; at += 1) {
+    const letter = arg[at] as string;
+    if (letter === "O") return true;
+    if (GIT_GREP_VALUED_LETTERS.includes(letter)) return false;
+  }
+  return false;
+}
+
+/**
+ * The git read verbs' own answer, unless `git grep` opens its matches in a
+ * pager: `-O<pager>` runs the program it names, and a bare `-O` the configured
+ * pager, on the matched files.
+ */
+function refineGitRead(ctx: RuleContext): Refinement {
+  if (ctx.sub === "grep" && ctx.args.some(isGitGrepPagerOption)) {
+    return { opaque: "git grep -O runs the pager it names, or the configured one, on the files it matched" };
+  }
+  return GIT_READ_ROW;
+}
+
+/**
+ * Does this `git fetch` / `git ls-remote` name the upload-pack program git runs
+ * (for a local repository, as a shell command)? `--upload-pack` and its
+ * prefixes for both, and for `ls-remote` its hidden alias `--exec` and its
+ * prefixes (review-a's M1 on #721: git 2.50.1 ran a marker through `--exec=P`,
+ * `--exec P` and `--exe=P`; `git fetch --exec` is refused by git) and `-u`
+ * in any cluster: a word of `ls-remote`'s short options holding a `u`
+ * anywhere is read as one.
+ */
+function namesUploadPack(ctx: RuleContext): boolean {
+  if (ctx.sub !== "fetch" && ctx.sub !== "ls-remote") return false;
+  return ctx.args.some(
+    (arg) =>
+      namesLongOption(arg, "--upload-pack") ||
+      (ctx.sub === "ls-remote" && (namesLongOption(arg, "--exec") || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("u")))),
+  );
+}
+
+const NPM_LIST_ROW: Refinement = { class: "read.shell", rule: "npm-list" };
+
+/** `npm config`'s verbs that only read the configuration. */
+const NPM_CONFIG_READS: readonly string[] = ["get", "list", "ls"];
+
+/** npm's option words that take no value (nopt Boolean: a following `true` or `false` is taken, which no read verb is). */
+const NPM_FLAG_OPTIONS: readonly string[] = ["-g", "--global", "--json", "-l", "--long", "-p", "--parseable"];
+
+/**
+ * Where the next positional npm reads sits, from `from` on: `--opt=value`
+ * and a known flag are skipped; any other option word (its arity unknown, so
+ * it may take the next word), `--`, or a cluster is `null`. The end of the
+ * words is `args.length`.
+ */
+function npmPositionalAt(args: readonly string[], from: number): number | null {
+  for (let at = from; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (!arg.startsWith("-") || arg === "-") return at;
+    if (arg.startsWith("--") && arg.length > 2 && arg.includes("=")) continue;
+    if (NPM_FLAG_OPTIONS.includes(arg)) continue;
+    return null;
+  }
+  return args.length;
+}
+
+/**
+ * The package managers' read row, unless the line runs a program npm takes
+ * from its configuration, or writes that configuration (the sweep after
+ * review-a's M1 on #721): `npm config edit` runs the editor (`--editor=<prog>`
+ * names it on the line; npm 11.19.1 ran a marker so), `npm help` with the
+ * browser viewer runs the browser (`--browser=<prog>`), and `npm config set`
+ * or `delete` (any verb but get, list and ls) writes the file npm reads
+ * `editor`, `browser` and `script-shell` from, the last of which every later
+ * `npm run` runs.
+ */
+function refineNpmList(ctx: RuleContext): Refinement {
+  // The subcommand, and `config`'s verb, are the first words npm itself takes
+  // as positionals: an option word before them whose arity this reader does not
+  // know may take the next word as its value (`npm config --tag get edit` and
+  // `npm --registry help config edit` ran the editor; npm 11.19.1).
+  const subAt = npmPositionalAt(ctx.args, 0);
+  if (subAt === null || ctx.args[subAt] !== ctx.sub) {
+    return { opaque: `${ctx.bin}: an option before the subcommand may take the next word as its value, so the subcommand is not known` };
+  }
+  if (ctx.sub === "config") {
+    const verbAt = npmPositionalAt(ctx.args, subAt + 1);
+    if (verbAt === null) return { opaque: `${ctx.bin} config: an option before the verb may take the next word as its value, so the verb is not known` };
+    const verb = ctx.args[verbAt];
+    if (verb === "edit") return { opaque: `${ctx.bin} config edit runs the editor, which --editor or the configuration names` };
+    if (verb !== undefined && !NPM_CONFIG_READS.includes(verb)) {
+      return { opaque: `${ctx.bin} config ${verb} writes the configuration ${ctx.bin} takes the programs it runs from (editor, browser, script-shell)` };
+    }
+  }
+  if (ctx.sub === "help" && ctx.args.some((arg) => namesLongOption(arg, "--viewer") || namesLongOption(arg, "--browser"))) {
+    return { opaque: `${ctx.bin} help --viewer or --browser runs the browser it names, or the configured one` };
+  }
+  return NPM_LIST_ROW;
+}
+
+/** OpenSSL's options that load a module (a shared library) into the command, spelled `-x`, `--x` or `-x=v`. */
+const OPENSSL_MODULE_OPTIONS: readonly string[] = ["engine", "provider", "provider-path"];
+
+/**
+ * Does this `openssl` digest load a module: `-engine` (an id or a library
+ * path), `-provider` (a name or a module path), `-provider-path`, or an
+ * `OPENSSL_*` variable in front of it (`OPENSSL_CONF` names a configuration
+ * that can load either)?
+ */
+function opensslLoadsModule(ctx: RuleContext): boolean {
+  if (assigns(ctx, (name) => name.startsWith("OPENSSL_"))) return true;
+  return ctx.args.some((arg) => {
+    if (!arg.startsWith("-")) return false;
+    const bare = arg.slice(arg.startsWith("--") ? 2 : 1);
+    const equals = bare.indexOf("=");
+    return OPENSSL_MODULE_OPTIONS.includes(equals === -1 ? bare : bare.slice(0, equals));
+  });
+}
+
+// ===========================================================================
 // Packaging and archives (APRV-397)
 // ===========================================================================
 
@@ -8365,6 +8552,7 @@ const OPENSSL_DIGEST_SUBS: readonly string[] = [
 
 /** `openssl dgst …` — a read of its named files, unless `-out` names one to write. */
 function refineOpensslDigest(ctx: RuleContext): Refinement {
+  if (opensslLoadsModule(ctx)) return { opaque: "openssl loads the module -engine, -provider or an OPENSSL_ variable names" };
   const destination = namedDestination(ctx.args, ["-out"]);
   return destination.length === 0
     ? { class: "read.shell", rule: "openssl-digest" }
@@ -9365,6 +9553,8 @@ export const COMMAND_RULES: readonly CommandRule[] = [
       "status",
     ],
     class: "read.shell",
+    // `git grep -O<pager>`: {@link refineGitRead}.
+    refine: refineGitRead,
   },
 
   // -- gh ------------------------------------------------------------------
@@ -9435,7 +9625,7 @@ export const COMMAND_RULES: readonly CommandRule[] = [
   { id: "npm-remove", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["uninstall", "remove", "rm", "un"], class: "deps.remove" },
   { id: "npm-link", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["link"], class: "deps.add" },
   { id: "npm-network", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["audit", "outdated", "view", "search", "info", "login", "whoami"], class: "network.call" },
-  { id: "npm-list", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["ls", "list", "config", "help"], class: "read.shell" },
+  { id: "npm-list", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["ls", "list", "config", "help"], class: "read.shell", refine: refineNpmList },
   { id: "npm-script", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["run", "run-script", "test", "start", "build", "lint", "exec"], class: "files.write.workspace" },
 
   // -- harness self-update (APRV-228) --------------------------------------
@@ -9723,6 +9913,8 @@ export const COMMAND_RULES: readonly CommandRule[] = [
       "which",
     ],
     class: "read.shell",
+    // `sort --compress-program`, `rg --pre`: {@link refineReadShell}.
+    refine: refineReadShell,
   },
 ];
 
