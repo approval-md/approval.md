@@ -142,6 +142,22 @@ test("S1: the real backup suffix is the last, BSD's and GNU's, and an -e value i
   ]);
 });
 
+test("in-place files: BSD's words after its options end, `-` words too, read alike by the classifier and the hook", () => {
+  holdAll([
+    // This Mac's sed edits `-x`, `--` and `-e` as files once its options end (after the script).
+    ['sed -i "" s/a/b/ -/../APPROVAL.md', "policy.core"],
+    ['sed -i "" s/a/b/ -- -/../APPROVAL.md', "policy.core"],
+    ['sed -I "" s/a/b/ -/../.approval/log/events.jsonl', "log.mutate"],
+    ['cd .claude && sed -i "" s/a/b/ -/../settings.json', "policy.core"],
+    // The hook's write landings take the classifier's file reader, not their own -e test.
+    ["sed -i '' s/a/b/ -/../../.ssh/id*", "files.write.guarded"],
+    ["sed -i '' -es/a/b/ ../.ssh/id*", "files.write.guarded"],
+    ["sed -i '' --expr=s/a/b/ ../.ssh/id*", "files.write.guarded"],
+    ["sed -i '' -ne s/a/b/p ../.ssh/id*", "files.write.guarded"],
+    ["sed -I '' -Ee s/a/b/ ../.ssh/id*", "files.write.guarded"],
+  ]);
+});
+
 test("S2: the hook's sed respell reads a path-qualified sed (m5)", () => {
   holdAll([
     ['cd .claude && /usr/bin/sed -i "" "w settings.json" ../README.md', "policy.core"],
