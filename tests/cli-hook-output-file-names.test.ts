@@ -140,6 +140,10 @@ const AS_MAIN: readonly (readonly [string, string[]])[] = [
   ["git log -p -- APPROVAL.md", ["read.shell"]],
   ["git diff --stat APPROVAL.md", ["read.shell"]],
   ["sed -n 'p' README.md", ["read.shell"]],
+  // A remote URL trimmed: `.git` in a script's text with a `$` the shell reads as text.
+  ["git remote get-url origin | sed 's/\\.git$//'", ["read.vcs.remote", "read.shell"]],
+  ["sed -e 's/\\.git$//' f", ["read.shell"]],
+  ['sed -n "s/\\.git\\$//p" f', ["read.shell"]],
 ];
 
 test("a guarded name in a script word, or anywhere on an in-place line, takes policy.core", () => {
