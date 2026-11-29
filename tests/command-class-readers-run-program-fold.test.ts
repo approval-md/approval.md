@@ -119,6 +119,16 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   // A computed value keeps the placeholder: what it could hold is not modelled.
   ['V=$(git describe); sed "s/x/$V/" README.md', "read.shell assignment | read.shell sed-read"],
   ['A=$B; sed -n "${A}p" README.md', "read.shell assignment | read.shell sed-read"],
+  // Other braced forms with no name the line assigns: a placeholder, as main. The default word is
+  // not computed (the coordinator's ruling keeps B to $NAME and ${NAME}): this one runs ./x in bash with
+  // GNU sed and is read, as on main and 9d73939e.
+  ['sed -n "${A:-1e ./x;#}p" README.md', "read.shell sed-read"],
+  ['sed -n "${!A}p" README.md', "read.shell sed-read"],
+  ['sed -n "${A[0]}p" README.md', "read.shell sed-read"],
+  ['sed -n "${A[@]}p" README.md', "read.shell sed-read"],
+  ['sed "s/a/${X:-$B}/" README.md', "read.shell sed-read"],
+  ['sed -n "${V:-3}p" README.md', "read.shell sed-read"],
+  ['sed "s/x/${V%.*}/" README.md', "read.shell sed-read"],
   // Operator forms on a name the line does not assign stay read.
   ['sed -n "${#A}p" README.md', "read.shell sed-read"],
   ['sed "s/x/${A%.*}/" README.md', "read.shell sed-read"],
@@ -188,11 +198,22 @@ const RESIDUE: readonly string[] = [
  */
 const VISIBLE_VALUE_RUNS: readonly string[] = [
   'sed "s/a/${A:-{}/e;#}/" README.md',
+  // A with no default word for B to read: bash ends `${A/{/x}` at its first `}` (planted fault h02).
+  'sed "s/a/${A/{/x}/e;#}/" README.md',
   "A='1e ./x;#'; sed -n \"${A}p\" README.md",
   "A=$'1e ./x\\n1'; sed -n \"${A}p\" README.md",
-  'sed -n "${A:-1e ./x;#}p" README.md',
   'A=e; sed "s/x/x/$A" README.md',
   'A=x; A=e; sed "s/a/b/;${A}p" README.md',
+  // A literal beside a computed value: the literal is still read.
+  'A=$(date); A=e; sed "s/a/b/;${A}p" README.md',
+  // Any other braced form naming a variable the line assigns, literal or not: refused, not computed.
+  "B='x/e;#'; sed \"s/a/${X:-$B}/\" README.md",
+  'B=e; sed "s/a/b/;${X:-$B}p" README.md',
+  'A=1; sed -n "${!A}p" README.md',
+  'A=1; sed -n "${A[0]}p" README.md',
+  'A=1; sed -n "${A[@]}p" README.md',
+  'V=$(git describe); sed -n "${V:-3}p" README.md',
+  'A=foo; sed -n "${#A}p" README.md',
 ];
 
 /** The npm config verb (fold): an option word of unknown arity before the subcommand or the verb may take the next word. */
