@@ -14591,11 +14591,25 @@ function approvalSandboxWrapper(
   return { kind: "wrapper", skip: separator + 1 - start, wrapper: "runtime" };
 }
 
-/** The wrapper standing at `start`, if any. */
-function sandboxWrapper(words: readonly string[], start: number): SandboxWrapperFound | null {
+/**
+ * The wrapper standing at `start`, if any. `named` says whether the word at an
+ * index is the program its last path part names (the classifier's one
+ * decision, {@link commandWordProgram}). A wrapper word that is not, such as a
+ * workspace `./approval` or `node_modules/.bin/approval`, is no wrapper: the
+ * segment is then the script it is, so a workspace file never meets the
+ * sandbox requirement (APRV-542, the lead's ruling on #731). With no `named`
+ * (the pure classifier, `gitPushSegmentClass`), every word is read by its
+ * last path part, as before.
+ */
+function sandboxWrapper(
+  words: readonly string[],
+  start: number,
+  named: (index: number) => boolean = () => true,
+): SandboxWrapperFound | null {
   const bin = words[start];
   if (bin === undefined) return null;
   const base = pathSegments(bin).slice(-1)[0] ?? bin;
+  if ((base === "sandbox-exec" || base === "approval" || base === "node") && !named(start)) return null;
   if (base === "sandbox-exec") return seatbeltWrapper(words, start);
   if (base === "approval") return approvalSandboxWrapper(words, start + 1, start);
   if (base === "node") {
@@ -15068,8 +15082,9 @@ function classifySegmentWithVerb(
   // A wrapper this rule cannot read in full is `unclassified`: it never softens
   // anything, and a flag the rule does not model could change what runs.
   let sandbox: SandboxWrapper | null = null;
+  const wrapperNamed = (index: number): boolean => commandWordProgram(segment.words[index], words[index] as string, context) === "named";
   for (let depth = 0; depth < SANDBOX_WRAPPER_DEPTH; depth += 1) {
-    const found = sandboxWrapper(words, cursor);
+    const found = sandboxWrapper(words, cursor, wrapperNamed);
     if (found === null) break;
     if (found.kind === "unreadable") {
       return { ok: false, code: "unclassified", detail: found.detail };
