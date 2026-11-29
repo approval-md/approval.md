@@ -16376,21 +16376,27 @@ function classifySegmentWithVerb(
     // still expand only where this segment expands something (a parameter or
     // command substitution, an unquoted leading `~`, zsh's `=cmd`): a `$` the
     // shell reads as text (`'s/\.git$//'`) expands nothing. Every piece is
-    // also read literally first.
-    const shellExpands = segment.words.some(
-      (word) =>
-        word.substitutions.length > 0 ||
-        word.text.includes("`") ||
-        (word.text.startsWith("~") && !word.exact) ||
-        (word.text.startsWith("=") && !word.quoted) ||
-        word.text.split("").some((char, at) => char === "$" && !(word.literalDollars ?? []).includes(at)),
-    );
-    const indirectPaths = shellExpands ? gitPaths : gitPaths.filter((path) => !/[$`]/u.test(path));
+    // also read literally first. Read only for a sed or git-output segment
+    // with a name path, once per word, linear in it (a Set of the literal
+    // dollars): an echo of a long run of quoted `${` pays nothing here.
+    const shellExpands = (): boolean =>
+      segment.words.some((word) => {
+        if (word.substitutions.length > 0 || word.text.includes("`")) return true;
+        if ((word.text.startsWith("~") && !word.exact) || (word.text.startsWith("=") && !word.quoted)) return true;
+        if (!word.text.includes("$")) return false;
+        const literal = new Set(word.literalDollars ?? []);
+        for (let at = word.text.indexOf("$"); at !== -1; at = word.text.indexOf("$", at + 1)) if (!literal.has(at)) return true;
+        return false;
+      });
     const git =
       gitPaths.length === 0
         ? null
         : (sedLiteralGitWrite(gitPaths, context.shellDir, false) ??
-          sedLiteralGitWrite(indirectPaths, context.shellDir, context.lineNamesGit === true) ??
+          sedLiteralGitWrite(
+            context.lineNamesGit === true && !shellExpands() ? gitPaths.filter((path) => !/[$`]/u.test(path)) : gitPaths,
+            context.shellDir,
+            context.lineNamesGit === true,
+          ) ??
           (globbed.length === 0 ? null : gitWriteRefinement([], globbed, context.shellDir, true, context.lineNamesGit === true)));
     // M3 (the coordinator's bar: an in-place spelling carries every class its
     // `-i` twin carries): where main reads the line as a read (`-Ei`, `-I`, a
