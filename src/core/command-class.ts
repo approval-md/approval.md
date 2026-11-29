@@ -5794,7 +5794,8 @@ function isLongAttachedOption(word: string): boolean {
  */
 export function readWriteTargets(bin: string, args: readonly string[]): string[] {
   const named = ownOutputs(bin, args);
-  if (bin !== "sed") return named;
+  // Every reading below main's table is a rule main has not: off in main's pass (the seam).
+  if (bin !== "sed" || mainRulesOnly) return named;
   // A sed script read from a file (`-f`, `--file`) may write any file; an
   // in-place edit's backup suffix names one more file per operand.
   return [...named, ...sedBackups(args), ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : [])];
@@ -5851,7 +5852,7 @@ function namesSedScriptFile(arg: string): boolean {
 
 /** {@link readWriteTargets}' table, a sed script file aside. */
 function ownOutputs(bin: string, args: readonly string[]): string[] {
-  switch (bin) {
+  switch (mainRulesOnly && ["tar", "base64", "gunzip", "file", "gh"].includes(bin) ? "" : bin) {
     case "tar":
       return tarOutputs(args);
     case "base64":
@@ -5870,7 +5871,7 @@ function ownOutputs(bin: string, args: readonly string[]): string[] {
     case "tree":
       return [
         ...optionOutputs(args, "o", "LPIHT", [], ["--filelimit", "--charset", "--timefmt", "--sort"]),
-        ...(args.some((arg) => /^-[A-Za-z]*R/u.test(arg)) ? [SUBSTITUTION_SENTINEL] : []),
+        ...(!mainRulesOnly && args.some((arg) => /^-[A-Za-z]*R/u.test(arg)) ? [SUBSTITUTION_SENTINEL] : []),
       ];
     case "uniq":
       return uniqOutput(args);
@@ -6084,7 +6085,7 @@ function sedScripts(args: readonly string[]): string[] {
       // and GNU's takes none, so that word is read both ways: a suffix, and
       // the script (review-a's M2 on #721).
       const next = args[at + 1];
-      if (next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
+      if (!mainRulesOnly && next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
         inPlaceWord = next;
         at += 1;
       }
@@ -16237,7 +16238,8 @@ function classifySegmentWithVerb(
           gitWriteRefinement([], readOutputs, context.shellDir, true, context.lineNamesGit === true))
         : null);
     if (gitWrite !== null) {
-      if (sedLiteral && !readBeforeRedirect) markGlobWriteFired();
+      // Through an output main's table has not, main's pass must join the line.
+      if ((sedLiteral && !readBeforeRedirect) || readOutputs.length > 0) markGlobWriteFired();
       return { ok: true, ...gitWrite, ...(sandbox === null ? {} : { sandbox }) };
     }
   }
