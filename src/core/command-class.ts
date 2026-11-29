@@ -7548,20 +7548,19 @@ function refineFind(ctx: RuleContext): Refinement {
   return { class: "read.shell", rule: "find-read" };
 }
 
-/**
- * `sed -i` edits in place; every other `sed` reads. Main read only an `-i…`
- * word and the whole `--in-place`; the in-place word in a cluster, BSD's
- * `-I` and a GNU prefix ({@link sedInPlace}; review-a's M1 on #729) are a
- * rule main has not: off in main's pass, which joins the line where it adds
- * the write, so main's `read.shell` rides beside.
- */
+/** `sed -i` edits in place; every other `sed` reads. */
 function refineSed(ctx: RuleContext): Refinement {
-  const asMain =
+  const inPlace =
     hasFlag(ctx.args, ["--in-place"]) ||
     ctx.args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
-  const inPlace = asMain || (!mainRulesOnly && sedEditsInPlace(ctx.args));
-  if (inPlace && !asMain) markGlobWriteFired();
-  return inPlace
+  // Main read only an `-i…` word and the whole `--in-place`. The in-place
+  // word in a cluster, BSD's `-I` and a GNU prefix ({@link sedInPlace};
+  // review-a's M1 on #729) are a rule main has not: off in main's pass,
+  // which joins the line where it adds the write, so main's `read.shell`
+  // rides beside.
+  const edits = inPlace || (!mainRulesOnly && sedEditsInPlace(ctx.args));
+  if (edits && !inPlace) markGlobWriteFired();
+  return edits
     ? { class: "files.write.workspace", rule: "sed-in-place" }
     : { class: "read.shell", rule: "sed-read" };
 }
