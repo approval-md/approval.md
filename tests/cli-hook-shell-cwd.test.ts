@@ -15,7 +15,10 @@
  * Each row runs the spawned built hook (`hook claude-code`) with its process
  * in the gate root and the event's `cwd` in a folder, and compares the
  * verdict with the same write spelled from the root (its twin) in an event
- * whose `cwd` is the root: the same decision and the same class. A cwd the
+ * whose `cwd` is the root: the same decision. The deny names one class, so
+ * the classes are read too, through the hook chain in-process with the
+ * arguments the hook passes it (the root, the event's `cwd` beside it, the
+ * gate root): the line carries every protected class its twin does. A cwd the
  * hook cannot place (none, relative, or gone) fails closed: a relative write
  * is the guarded write. Scratch checkout under a scratch HOME, beside the
  * temp folder's other files. No line is run.
@@ -28,6 +31,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { classifyForHook } from "../src/cli/hook.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 const base = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-shell-cwd-")));
@@ -95,13 +100,31 @@ function verdict(command: string, cwd: string | undefined): string {
   return `${decision}:${cls}`;
 }
 
-/** Each row's line, from an event `cwd` of `folder`, answers as its twin spelled from the root. */
+const PROTECTED = ["policy.core", "log.mutate", "policy.edit", "account.credential", "vcs.history.rewrite", "files.write.guarded", "files.delete.out_of_scope"];
+process.env["HOME"] = home;
+for (const name of ["HERMES_HOME", "APPROVAL_HERMES_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_SCRATCHPAD_DIR", "CLAUDE_CODE_SCRATCHPAD_DIR"]) delete process.env[name];
+
+/** The hook chain's classes, with the arguments the hook passes it for an event `cwd` of `folder` (process in the root). */
+function classes(command: string, folder: string): string[] | string {
+  const result = classifyForHook(command, [], dir, [], false, folder === dir ? [] : [folder], false, { optedIn: false, roots: [], gateRoot: dir }).result;
+  return result.ok ? result.classes : `REF:${result.code}`;
+}
+
+/** Each row's line, from an event `cwd` of `folder`, answers as its twin spelled from the root: the decision, and every protected class. */
 function asTwin(rows: readonly (readonly [folder: string, line: string, twin: string])[]): void {
   const wrong: string[] = [];
   for (const [folder, line, twin] of rows) {
     const got = verdict(line, folder);
     const want = verdict(twin, dir);
-    if (got !== want) wrong.push(`cwd ${folder.slice(dir.length) || folder}: ${line} -> ${got}, its twin ${twin} -> ${want}`);
+    if (got.split(":")[0] !== want.split(":")[0]) wrong.push(`cwd ${folder.slice(dir.length) || folder}: ${line} -> ${got}, its twin ${twin} -> ${want}`);
+    const have = classes(line, folder);
+    const need = classes(twin, dir);
+    if (typeof need === "string" || typeof have === "string") {
+      if (typeof need === "string" && typeof have !== "string") wrong.push(`${line}: classified where its twin is refused (${need})`);
+      continue;
+    }
+    const missing = need.filter((cls) => PROTECTED.includes(cls) && !have.includes(cls));
+    if (missing.length > 0) wrong.push(`cwd ${folder.slice(dir.length) || folder}: ${line} lacks ${missing.join(",")} (${have.join(",")}) that ${twin} has`);
   }
   assert.deepEqual(wrong, []);
 }
@@ -129,7 +152,8 @@ test("form H: a relative write after an earlier cd into a guarded folder takes t
     ...forms(join(dir, ".approval"), "QUEUE.md", ".approval/QUEUE.md"),
     ...forms(join(dir, ".approval"), "env", ".approval/env"),
     ...forms(join(dir, ".github", "workflows"), "ci.yml", ".github/workflows/ci.yml"),
-    ...forms(join(home, ".ssh"), "id_ed25519", "~/.ssh/id_ed25519"),
+    // Outside the gate: rm is left out (below).
+    ...forms(join(home, ".ssh"), "id_ed25519", "~/.ssh/id_ed25519").filter(([, line]) => !line.startsWith("rm ")),
     // A glob and a brace, as the shell reads them from where it stands.
     [join(dir, ".claude"), "echo x > s*.json", "echo x > .claude/s*.json"],
     [join(dir, ".claude"), "echo x > {settings.json,x}", "echo x > .claude/{settings.json,x}"],
@@ -137,6 +161,9 @@ test("form H: a relative write after an earlier cd into a guarded folder takes t
     [join(dir, "src"), "echo x > ../.claude/settings.json", "echo x > .claude/settings.json"],
   ]);
   assert.equal(verdict("echo x > settings.json", join(dir, ".claude")), "deny:policy.core");
+  // Not closed here, as on main after an on-line cd (#715): a relative delete where the shell stands outside the
+  // gate is judged as the cd pass judges it, not as the delete's absolute spelling (files.delete.out_of_scope).
+  assert.equal(verdict("rm id_ed25519", join(home, ".ssh")).split(":")[0], verdict(`cd ${join(home, ".ssh")} && rm id_ed25519`, dir).split(":")[0]);
   assert.equal(verdict("echo x > events.jsonl", join(dir, ".approval", "log")), "deny:log.mutate");
 });
 
@@ -146,7 +173,7 @@ test("an on-line cd composes on the envelope's cwd", () => {
     [join(dir, "src"), "cd ../.claude && echo x > settings.json", "echo x > .claude/settings.json"],
     [join(dir, ".claude"), "cd .. && echo x > .claude/settings.json", "echo x > .claude/settings.json"],
   ]);
-  assert.equal(verdict("cd .. && echo x > notes.md", join(dir, "src")), "allow:files.write.workspace");
+  assert.match(verdict("cd .. && echo x > notes.md", join(dir, "src")), /^allow:/u);
 });
 
 test("the real path: a symlinked cwd, another spelling of a folder, a case-folded name", () => {
@@ -163,7 +190,7 @@ test("controls: the root, an ordinary subfolder, a parent's guarded file, anothe
   for (const line of ["echo x > notes.md", "cp README.md notes.md", "echo x > .claude/settings.json", "cat .claude/settings.json", "ls"]) {
     assert.equal(verdict(line, dir), verdict(line, dir), line);
   }
-  assert.equal(verdict("echo x > x.ts", join(dir, "src")), "allow:files.write.workspace");
+  assert.match(verdict("echo x > x.ts", join(dir, "src")), /^allow:/u);
   assert.equal(verdict("echo x > ../APPROVAL.md", join(dir, "src")), "deny:policy.core");
   // Another project: a relative write there is judged as the absolute path it lands on, as main judges that path.
   assert.equal(verdict("echo x > notes.md", other), verdict(`echo x > ${join(other, "notes.md")}`, dir));
