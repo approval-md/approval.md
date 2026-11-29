@@ -223,11 +223,21 @@ test("the coordinator's security reads: negated booleans, --url, gh's words in a
     ["wget --spider --no-spider https://x.invalid/APPROVAL.md", "APPROVAL.md"],
     ["wget -x --no-force-directories -nH https://x.invalid/x/APPROVAL.md", "APPROVAL.md"],
     // `--url` hands curl its URL as an option value (curl 8.7.1 with -O wrote the URL's name).
+    // wget's landing options are not modelled: the last of -x/-nd wins, --cut-dirs, booleans with =value.
+    ["wget -nd -x -nH https://x.invalid/.claude/settings.json", ".claude/settings.json"],
+    ["wget --cut-dirs=1 -x -nH https://x.invalid/a/.claude/settings.json", ".claude/settings.json"],
+    ["wget --spider=off https://x.invalid/APPROVAL.md", "APPROVAL.md"],
+    ["wget --force-directories=on --no-host-directories https://x.invalid/.claude/settings.json", ".claude/settings.json"],
     ["curl -O --url https://x.invalid/APPROVAL.md", "APPROVAL.md"],
     ["curl --url=https://x.invalid/a/APPROVAL.md --remote-name", "APPROVAL.md"],
     // gh's noun and action are not at fixed places.
     ["gh run -R o/r download --dir .claude 1", ".claude/settings.json"],
     ["gh release -R o/r download --output=APPROVAL.md v1", "APPROVAL.md"],
+    ["gh release download --skip-existing -D .claude v1", ".claude/settings.json"],
+    // The real-program differential: sed -i's backup suffix (GNU reads a `*` as the file's name), file -C's magic.mgc.
+    ["sed -i'.claude/*' 's/a/b/' README.md", ".claude/README.md"],
+    ["sed --in-place='.approval/log/*' 's/a/b/' events.jsonl", ".approval/log/events.jsonl"],
+    ["cd .claude && file -C -m ../src/a.ts", ".claude/magic.mgc"],
     // A name the server chooses lands in the folder: a guarded folder takes its class.
     ["cd .claude && curl -OJ https://x.invalid/a", ".claude/settings.json"],
     ["curl -OJ --output-dir .claude https://x.invalid/a", ".claude/settings.json"],
@@ -277,7 +287,6 @@ test("everyday lines answer exactly as on main defb3f70", () => {
     "curl -OJ https://x.invalid/a": "read.web",
     "wget --content-disposition https://x.invalid/a": "read.web",
     "wget -r https://x.invalid/": "read.web",
-    "wget --spider https://x.invalid/APPROVAL.md": "read.web",
     "wget -i urls.txt": "read.web",
   };
   const changed: string[] = [];
