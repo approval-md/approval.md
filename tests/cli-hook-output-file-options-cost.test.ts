@@ -4,9 +4,9 @@
  *
  * The change reads more of each segment: the outputs a command names by
  * option (`readWriteTargets`, now judged whatever the segment's class), a
- * writer's `--option=value` words, `gunzip`'s landing per operand, the name
- * each URL gives `curl -O` and `wget`, and, after a followed `cd`, a sed `w`
- * name inside its script and each landing no argv word spells. Each line is
+ * writer's `--option=value` words, `gunzip`'s landing per operand, sed's
+ * backups, and, after a followed `cd`, a sed `w` name inside its script and
+ * each output no argv word spells. Each line is
  * held by RATIO, never by a fixed bound read on one machine, as #719 and
  * #725 hold theirs: read once untimed, then {@link ROUNDS} times, controls
  * first, and the least reading of each is judged against the same line at an
@@ -61,9 +61,6 @@ const CONTROL_MOST = 1.5;
 
 /** The shapes: each new reading, at many words. */
 const SHAPES: readonly (readonly [name: string, line: (count: number) => string])[] = [
-  ["curl -O URLs", (n) => `curl -O ${range(n, (at) => `https://x.invalid/d${String(at)}/f${String(at)}.tgz`)}`],
-  ["wget URLs", (n) => `wget -x ${range(n, (at) => `https://x.invalid/d${String(at)}/f${String(at)}.tgz`)}`],
-  ["cd, curl -O URLs", (n) => `cd .claude && curl -O ${range(n, (at) => `https://x.invalid/f${String(at)}`)}`],
   ["gunzip operands", (n) => `gunzip -S .x ${range(n, (at) => `f${String(at)}.gz.x`)}`],
   ["a writer's --opt=value", (n) => `npx eslint ${range(n, (at) => `--output-file=r${String(at)}.txt`)} src`],
   ["sed -i, a w script", (n) => `sed -i '' -e 'w notes.md' ${range(n, (at) => `f${String(at)}`)}`],

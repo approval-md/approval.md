@@ -16,8 +16,9 @@
  * classifier lists: a value joined by `=` that the positional scan never
  * reads (`tar --create --file=F`, `base64 --output=F`, a writer tool's
  * `--output-file=F`), the file a decompression lands in (`gunzip F.gz`
- * writes `F`), the name `curl -O` and `wget` take from the URL, and the
- * directory `gh run download -D` fills.
+ * writes `F`) and the directory `gh run download -D` fills. A file a URL
+ * names (`curl -O`, `wget` with no `-O`) is not named by an option and
+ * answers as on main (the coordinator's cut, after nine reads of that model).
  *
  * Each row compares the line with its redirection twin (`echo x > F`): the
  * line carries every protected class the twin carries. A file the text cannot
@@ -164,7 +165,6 @@ test("every form: a glob, a brace, a variable set on the line, a relative path a
     ["sed -i '' -e w{APPROVAL.md,notes.md} README.md", "echo x > APPROVAL.md"],
     ["cd .approval && sed -i '' 'w log/events.jsonl' ../README.md", "cd .approval && echo x > log/events.jsonl"],
     ["tar --create --file=APPROVAL.m? README.md", "echo x > APPROVAL.m?"],
-    ["cd .claude && curl -O https://x.invalid/settings.json", "cd .claude && echo x > settings.json"],
   ];
   for (const [line, twin] of rows) covers(line, twin);
 });
@@ -192,12 +192,6 @@ test("the sweep: an output named by an option or a landing is judged with its tr
     ["gunzip -f .claude/settings.json.gz", ".claude/settings.json"],
     ["gunzip -k .approval/log/events.jsonl.gz", ".approval/log/events.jsonl"],
     ["gunzip -S .x APPROVAL.md.x", "APPROVAL.md"],
-    ["curl -O https://x.invalid/APPROVAL.md", "APPROVAL.md"],
-    ["curl -sSLO https://x.invalid/a/APPROVAL.md?x=1", "APPROVAL.md"],
-    ["curl --remote-name https://x.invalid/APPROVAL%2Emd", "APPROVAL.md"],
-    ["wget https://x.invalid/APPROVAL.md", "APPROVAL.md"],
-    ["wget -c https://x.invalid/x/APPROVAL.md", "APPROVAL.md"],
-    ["wget -x -nH https://x.invalid/.claude/settings.json", ".claude/settings.json"],
     ["gh run download -D .claude 1", ".claude/settings.json"],
     ["gh run download --dir=.claude 1", ".claude/settings.json"],
     ["gh release download --dir=.claude v1", ".claude/settings.json"],
@@ -212,24 +206,11 @@ test("the sweep: an output named by an option or a landing is judged with its tr
   for (const [line, file] of rows) covers(line, `echo x > ${file}`);
   holds("tar --create --file=APPROVAL.md README.md", "policy.core");
   holds("gunzip APPROVAL.md.gz", "policy.core");
-  holds("curl -O https://x.invalid/APPROVAL.md", "policy.core");
   holds("gh run download -D .claude 1", "policy.core");
 });
 
-test("the coordinator's security reads: negated booleans, --url, gh's words in any order, names the server chooses", () => {
+test("the coordinator's security reads: gh's words in any order, named download folders, prefixes and clusters", () => {
   const rows: readonly (readonly [line: string, file: string])[] = [
-    // `--no-spider` turns the spider off: wget downloads and writes (wget 1.25 on this Mac wrote the file).
-    ["wget --no-spider https://x.invalid/APPROVAL.md", "APPROVAL.md"],
-    ["wget --spider --no-spider https://x.invalid/APPROVAL.md", "APPROVAL.md"],
-    ["wget -x --no-force-directories -nH https://x.invalid/x/APPROVAL.md", "APPROVAL.md"],
-    // `--url` hands curl its URL as an option value (curl 8.7.1 with -O wrote the URL's name).
-    // wget's landing options are not modelled: the last of -x/-nd wins, --cut-dirs, booleans with =value.
-    ["wget -nd -x -nH https://x.invalid/.claude/settings.json", ".claude/settings.json"],
-    ["wget --cut-dirs=1 -x -nH https://x.invalid/a/.claude/settings.json", ".claude/settings.json"],
-    ["wget --spider=off https://x.invalid/APPROVAL.md", "APPROVAL.md"],
-    ["wget --force-directories=on --no-host-directories https://x.invalid/.claude/settings.json", ".claude/settings.json"],
-    ["curl -O --url https://x.invalid/APPROVAL.md", "APPROVAL.md"],
-    ["curl --url=https://x.invalid/a/APPROVAL.md --remote-name", "APPROVAL.md"],
     // gh's noun and action are not at fixed places.
     ["gh run -R o/r download --dir .claude 1", ".claude/settings.json"],
     ["gh release -R o/r download --output=APPROVAL.md v1", "APPROVAL.md"],
@@ -243,34 +224,26 @@ test("the coordinator's security reads: negated booleans, --url, gh's words in a
     ["sed -bi'.claude/*' 's/a/b/' README.md", ".claude/README.md"],
     ["sed -i'.claude/*' -- 's/a/b/' -notes.md", ".claude/-notes.md"],
     ["cd .claude && file --comp -m ../src/a.ts", ".claude/magic.mgc"],
-    ["wget -x --cut-dirs=1 https://.claude/a/settings.json", ".claude/settings.json"],
-    ["wget -x https://u:p@.claude/settings.json", ".claude/settings.json"],
     ["F=APPROVAL.md; npx eslint --output-file=$F src", "APPROVAL.md"],
     ["npx eslint --output-file={APPROVAL.md,x} src", "APPROVAL.md"],
-    // A name the server chooses lands in the folder: a guarded folder takes its class.
-    ["cd .claude && curl -OJ https://x.invalid/a", ".claude/settings.json"],
+    // Named folders a download writes into (main's own reading, unchanged).
     ["curl -OJ --output-dir .claude https://x.invalid/a", ".claude/settings.json"],
-    ["cd .claude && wget -r https://x.invalid/", ".claude/settings.json"],
-    ["cd .claude && wget --content-disposition https://x.invalid/a", ".claude/settings.json"],
-    ["cd .claude && wget --trust-server-names https://x.invalid/a", ".claude/settings.json"],
     ["wget -i urls.txt -P .claude", ".claude/settings.json"],
   ];
   for (const [line, file] of rows) covers(line, `echo x > ${file}`);
-  holds("wget --no-spider https://x.invalid/APPROVAL.md", "policy.core");
   // A landing set by a config the hook cannot read (wget -e / --execute / --config, curl -K / --config): main's fetch-output-unknown.
   holds("wget -e output_document=APPROVAL.md https://x.invalid/a", "policy.core");
   holds("wget --execute=dir_prefix=.claude https://x.invalid/a", "policy.core");
   holds("wget --config=cfg https://x.invalid/a", "policy.core");
   holds("curl -K cfg -O https://x.invalid/a", "policy.core");
   guarded("gunzip --na x.gz");
-  // The seventh read: a URL's file stricter than the unknown answer (the log) answers beside an unknown option.
-  holds("wget --frobnicate -x -nH https://x.invalid/.approval/log/events.jsonl", "log.mutate");
-  holds("wget -e x=y -x -nH https://x.invalid/.approval/log/events.jsonl", "log.mutate");
-  // and an unknown option beside an ordinary URL keeps main's answer and rule (command-class-hermes-home-organs pins it).
+  // An unknown option keeps main's fail-closed answer and rule (command-class-hermes-home-organs pins it).
   holds("wget --frobnicate https://x.invalid/APPROVAL.md", "policy.core");
+  // A named output stricter than the unknown answer is never downgraded by an unknown option (main's order, kept).
+  holds("curl --frobnicate -o .approval/log/events.jsonl https://x.invalid/a", "log.mutate");
+  holds("wget --frobnicate -O .approval/log/events.jsonl https://x.invalid/a", "log.mutate");
   // file takes any unique prefix of --compile (file 5.41 here: --co compiled, --c was refused).
   covers("cd .claude && file --co -m ../src/a.ts", "echo x > .claude/magic.mgc");
-  holds("curl -O --url https://x.invalid/APPROVAL.md", "policy.core");
   // A gh flag before the noun is refused on main (unclassified); a refusal, or the folder's class.
   const ghFirst = hook("gh -R o/r run download --dir=.claude 1");
   assert.ok(typeof ghFirst === "string" || ghFirst.includes("policy.core"), JSON.stringify(ghFirst));
@@ -283,9 +256,7 @@ test("main's class rides beside each raise (the seam: no line loses a class main
     ['sed -i "" "w .git/config" README.md', "files.write.workspace", "vcs.history.rewrite"],
     ["git log --output=APPROVAL.md", "read.shell", "policy.core"],
     ["git stash show --output=APPROVAL.md", "vcs.commit.branch", "policy.core"],
-    ["curl -O https://x.invalid/APPROVAL.md", "read.web", "policy.core"],
     ["curl --output-dir .claude -O https://x.invalid/settings.json", "read.web", "policy.core"],
-    ["wget https://x.invalid/APPROVAL.md", "read.web", "policy.core"],
     ["tar --create --file=APPROVAL.md README.md", "files.write.workspace", "policy.core"],
     ["gh run download -D .claude 1", "read.vcs.remote", "policy.core"],
   ];
@@ -324,6 +295,12 @@ test("everyday lines answer exactly as on main defb3f70", () => {
     "tsc --outDir=dist": "files.write.workspace",
     "gh run download -D out 1": "read.vcs.remote",
     "gh run download 1": "read.vcs.remote",
+    // A file a URL names (curl -O, wget with no -O) is not named by an option: as main (the coordinator's cut).
+    "curl -O https://x.invalid/APPROVAL.md": "read.web",
+    "wget https://x.invalid/APPROVAL.md": "read.web",
+    "wget --spider https://x.invalid/APPROVAL.md": "read.web",
+    "cd .claude && curl -O https://x.invalid/settings.json": "read.shell,read.web",
+    "cd .claude && wget -r https://x.invalid/": "read.shell,read.web",
     "curl -OJ https://x.invalid/a": "read.web",
     "wget --content-disposition https://x.invalid/a": "read.web",
     "wget -r https://x.invalid/": "read.web",
