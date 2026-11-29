@@ -74,6 +74,8 @@ const RUNS: readonly string[] = [
   "npm help --viewer=browser install",
   "npm help --browser=./x --viewer=browser install",
   "npm help --viewer browser install",
+  // N4 on the cut (plan's m19): --browser alone names the program npm opens.
+  "npm help --browser=./x install",
   // S2 (review-a's m08): -provider-path alone loads a module.
   "openssl dgst -provider-path ./d README.md",
 ];
@@ -83,7 +85,6 @@ const NPM_SHIFTED: readonly string[] = [
   "npm config --tag get edit",
   "npm config --registry list edit",
   "npm --registry help config edit",
-  "npm config -- get edit",
   "pnpm config --tag get edit",
   "yarn config --tag get edit",
   "bun config --tag get edit",
@@ -107,6 +108,8 @@ const PINNED: readonly (readonly [string, string])[] = [
   ["npm -g config get prefix", "read.shell npm-list"],
   ["npm config ls -l", "read.shell npm-list"],
   ["npm config get --tag edit", "read.shell npm-list"],
+  // After `--` npm takes no option: `edit` is the key `get` reads (npm 11.19.1 ran no editor).
+  ["npm config -- get edit", "read.shell npm-list"],
 ];
 
 for (const command of RUNS) {

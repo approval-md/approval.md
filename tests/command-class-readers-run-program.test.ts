@@ -10,7 +10,7 @@
  * - `rg --pre <prog>` and `rg --hostname-bin <prog>`, and the flag file
  *   `RIPGREP_CONFIG_PATH` names, which may hold either;
  * - `git grep -O<prog>` / `--open-files-in-pager[=<prog>]`;
- * - `git ls-remote` / `git fetch --upload-pack=<prog>` (`ls-remote -u`), which
+ * - `git ls-remote` / `git fetch --upload-pack=<prog>`, which
  *   git runs as a shell command for a local repository;
  * - `openssl dgst -engine` / `-provider` / `-provider-path`, and
  *   `OPENSSL_CONF`, each of which loads a module into the digest.
@@ -79,13 +79,10 @@ const RUNS: readonly string[] = [
   "git grep --open-files=./x pattern",
   "git grep --open=./x pattern",
   "git --no-pager grep -O./x pattern",
-  // git ls-remote / fetch --upload-pack (ls-remote's -u)
+  // git ls-remote / fetch --upload-pack (ls-remote has no -u: git 2.50.1 refuses it, see the cut fold's test)
   "git ls-remote --upload-pack=./x origin",
   "git ls-remote --upload-pack ./x origin",
   "git ls-remote --upload=./x origin",
-  "git ls-remote -u ./x origin",
-  "git ls-remote -u./x origin",
-  "git ls-remote -qu./x origin",
   "git fetch --upload-pack=./x origin",
   "git fetch --upload-pack ./x origin",
   "git fetch --upl=./x origin",
