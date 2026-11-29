@@ -691,6 +691,14 @@ test("S1 (plan's L67762, the lead's L67764): inside a worktree under the gate's 
     [join(trees, "evil"), "echo x > settings.json"],
     [join(trees, "evil"), "cp ../wt/README.md settings.json"],
   ];
+  // The worktree spelled in another letter case, where the volume folds it (M1 with S1): the same worktree.
+  const wtOther = join(dir, ".CLAUDE", "Worktrees", "WT");
+  if (sameOnDisk(wtOther, wt)) {
+    allowed.push([wtOther, "cp README.md b2.txt"], [wtOther, "mv b.txt c.txt"], [wtOther, "rsync -a src/ src2/"], [join(wtOther, "SRC"), "cp x.ts y.ts"]);
+    denied.push([wtOther, "echo x > .claude/settings.json"], [wtOther, "cp README.md APPROVAL.md"], [join(wtOther, ".CLAUDE"), "echo x > settings.json"], [wtOther, "cp README.md ../x.txt"]);
+  } else {
+    assert.ok(!existsSync(wtOther) || !sameOnDisk(wtOther, wt), "a volume that does not fold: the other spelling is not the worktree");
+  }
   const wrong: string[] = [];
   for (const [shell, line] of allowed) {
     for (const [shape, got] of [["live", verdictLive(line, shell)], ["event cwd", verdict(line, shell)]] as const) {
