@@ -6668,7 +6668,9 @@ const NAME_LINK_HOPS = 8;
  *   link to `.claude/settings.local.json`): a hop that does not exist is
  *   judged as spelled and from its folder's real path, and a hop whose folder
  *   cannot be resolved, a link that cannot be read, or a chain longer than
- *   {@link NAME_LINK_HOPS} makes the line guarded too.
+ *   {@link NAME_LINK_HOPS} makes the line guarded too. A `..` that passes
+ *   a linked folder is walked by the real path alone; where that does not
+ *   resolve, the line is guarded.
  * - A name that does not exist: the folder it would be made in, by its real
  *   path.
  * - From each directory the shell may stand in (the hook's, then each
@@ -6725,6 +6727,46 @@ export function refineNameLinks(
       notes.push(`${WRITE_RESOLVED_RULE}: \`${name}\` in \`${shape.text.slice(0, 80)}\` reaches ${reached}, which is ${cls}`);
     }
   };
+  /**
+   * `text` placed from the folder `base` as the kernel walks it. Without a
+   * `..` part the text's own normal form. With one, where a folder before the
+   * `..` is reached through a link (the kernel's parent then differs from the
+   * text's), only the real path counts: the real path of the folder the name
+   * is made in, and `null` (the guarded ask) where that does not resolve.
+   */
+  const place = (base: string, text: string): string | null => {
+    const parts = text.split("/");
+    if (!parts.includes("..")) return resolvePathSegments(base, text);
+    let walked = text.startsWith("/") ? "" : base;
+    let diverges = false;
+    for (const part of parts) {
+      if (part === "..") {
+        const prefix = walked.length === 0 ? "/" : walked;
+        const real = realOf(prefix);
+        if (real !== null && real !== resolvePathSegments(prefix)) diverges = true;
+      }
+      if (part.length > 0) walked = `${walked}/${part}`;
+    }
+    if (!diverges) return resolvePathSegments(base, text);
+    // The kernel's walk, one part at a time from a real folder (`realpath`
+    // would cancel each `..` by text first): a `..` is the real parent, a
+    // folder on the way must exist (a link in it followed), the last part
+    // may not exist yet.
+    const kept = parts.filter((part) => part.length > 0 && part !== ".");
+    let at = text.startsWith("/") ? "/" : realOf(base);
+    for (const [index, part] of kept.entries()) {
+      if (at === null) return null;
+      if (part === "..") {
+        at = dirname(at);
+        continue;
+      }
+      const next = join(at, part);
+      const real = realOf(next);
+      if (real === null) return index === kept.length - 1 ? next : null;
+      at = real;
+    }
+    return at;
+  };
   /** Each hop of a link chain from `start` (a link), judged; false where the chain cannot be read soundly. */
   const chain = (shape: CommandSegmentShape, name: string, start: string): void => {
     let at = start;
@@ -6745,7 +6787,12 @@ export function refineNameLinks(
         guardedWhy.push(`the folder of the link \`${at}\` could not be resolved`);
         return;
       }
-      at = resolvePathSegments(folder, target);
+      const placed = place(folder, target);
+      if (placed === null) {
+        guardedWhy.push(`the link \`${name}\` reaches \`${target}\`, whose \`..\` passes a link and does not resolve`);
+        return;
+      }
+      at = placed;
       take(shape, name, at);
       const stat = lstatOf(at);
       if (stat === null) {
@@ -6810,7 +6857,11 @@ export function refineNameLinks(
           break;
         }
         const realDir = realOf(dir) ?? dir;
-        const lexical = resolvePathSegments(realDir, spelled);
+        const lexical = place(realDir, spelled);
+        if (lexical === null) {
+          guardedWhy.push(`\`${name}\` holds a \`..\` that passes a link and does not resolve`);
+          continue;
+        }
         const stat = lstatOf(lexical);
         if (stat === null) {
           const parent = realOf(dirname(lexical));

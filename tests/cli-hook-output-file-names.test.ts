@@ -68,6 +68,15 @@ symlinkSync("deep/realdir", join(ws, "linkdir"));
 symlinkSync("linkdir/hop", join(ws, "chain"));
 // A link that never ends (a loop).
 symlinkSync("loop", join(ws, "loop"));
+// A `..` through a linked folder: `sub2` -> `elsewhere/inner`, so the kernel
+// reads `sub2/../../gate/APPROVAL.md` as `gate/APPROVAL.md` in the checkout,
+// and `sub2/../../nogate/x.md` as a folder that does not exist.
+mkdirSync(join(ws, "elsewhere", "inner"), { recursive: true });
+mkdirSync(join(ws, "gate"), { recursive: true });
+writeFileSync(join(ws, "gate", "APPROVAL.md"), "x\n", "utf8");
+symlinkSync("elsewhere/inner", join(ws, "sub2"));
+symlinkSync("sub2/../../gate/APPROVAL.md", join(ws, "glink"));
+symlinkSync("sub2/../../nogate/x.md", join(ws, "glink2"));
 const WS = realpathSync(ws);
 
 /** The hook chain's classes, or `REF:<code>` for a refused line. */
@@ -201,6 +210,13 @@ test("a piece that is a link takes its real file's class (hook), an attached nam
     // A link that cannot be read does not stop the pass: the policy file later on the line still counts.
     ["sed -n 'w loop' f", "files.write.guarded"],
     ["sed -n 'w loop;s/a/b/' f; sed -n 'w lnk' f", "policy.core"],
+    // Nine and more w letters in one piece: the last names are still read (and the line also asks).
+    ["sed -n 's/wwwwwwwwww/x/wx' f", "policy.core"],
+    ["sed -n 's/wwwwwwwwww/x/wx' f", "files.write.guarded"],
+    ["cd .claude && sed -n 's/wwwwwwwwww/x/wsettings.json' ../f", "policy.core"],
+    // A `..` through a linked folder: by the real path, else the ask.
+    ["sed -n 'w glink' f", "policy.core"],
+    ["sed -n 'w glink2' f", "files.write.guarded"],
     // Past an unfollowable cd an absolute link is still read.
     [`cd "$D" && sed -n 'w ${WS}/lnk' f`, "policy.core"],
     // Past a cd the pass cannot follow, a relative name is not left unchecked.
