@@ -455,22 +455,15 @@ const SECOND_AS_MAIN: readonly (readonly [string, string])[] = [
   ['sed -n "${A}"p README.md', "read.shell sed-read"],
   ["sed -n $A'p' README.md", "read.shell sed-read"],
   ['sed -n "$"p README.md', "read.shell sed-read"],
-  // S2 as ruled: a computed assignment keeps the placeholder; a literal one is computed through the form.
+  // S2 as ruled: a computed assignment keeps the placeholder.
   ['A=$(date); Z=$(date); sed -n "${A#L},${Z#L}p" README.md', "read.shell assignment | read.shell assignment | read.shell sed-read"],
   ['R=$(date); C=README.md; sed -n "${R%-*},${R#*-}p" $C', "read.shell assignment | read.shell assignment | read.shell sed-read"],
-  ['R=10-20; sed -n "${R%-*},${R#*-}p" README.md', "read.shell assignment | read.shell sed-read"],
-  ['A=foo.txt; sed "s/x/${A%.*}/" README.md', "read.shell assignment | read.shell sed-read"],
-  ['A=foo; sed -n "${#A}p" README.md', "read.shell assignment | read.shell sed-read"],
   ['V=$(git describe); sed -n "${V:-3}p" README.md', "read.shell assignment | read.shell sed-read"],
   // A literal value holding a hyphen is a literal (the automated read of 1c67adef's class).
   ['V=1.2.3-rc1; sed -i "s/version = .*/version = $V/" README.md', "read.shell assignment | files.write.workspace sed-in-place"],
   // P1: an attached script's offset (`-e'$p'`, `--expression='$p'`).
   ["sed -n -e'$p' README.md", "read.shell sed-read"],
   ["sed -n --expression='$p' README.md", "read.shell sed-read"],
-  // A literal script sed itself refuses, with no e, w or r letter: it runs and writes nothing.
-  ["sed -n '1-5p' README.md", "read.shell sed-read"],
-  ["sed -n '1,5px' README.md", "read.shell sed-read"],
-  ["sed 'k' README.md", "read.shell sed-read"],
 ];
 
 /** Each refused (opaque). */
@@ -481,17 +474,23 @@ const SECOND_REFUSED: readonly string[] = [
   "sed $'s/a\\\\/b/#/e' README.md",
   'sed "s/a\\/b"\'/#/e\' README.md',
   'sed "s/a\\\\/b/#/e" README.md',
-  // S2: a literal value computed through an allowlisted form, carrying e.
+  // S2: an allowlisted form other than $NAME of a name the line assigns a literal: refused, not computed.
   'R=1e; sed -n "${R%-*}p" README.md',
   'A=E; sed -n "1${A,,}p" README.md',
+  'R=10-20; sed -n "${R%-*},${R#*-}p" README.md',
+  'A=foo.txt; sed "s/x/${A%.*}/" README.md',
+  'A=foo; sed -n "${#A}p" README.md',
   // S3: review-a's cross pair (A's first value with B's second); GNU sed ran ./xp.
   "A=$'i\\\\\\ns/x/y\\\\\\n/;e ./x'; [ -f z ] && A=1; B=1; [ -f z ] || B='s/a/b/w '; sed \"1${B}${A}p\" README.md",
   // A literal value with a hyphen, carrying e.
   "A='e rm -rf x'; sed \"1$A\" README.md",
   "A='1e ./x-y;#'; sed -n \"${A}p\" README.md",
-  // The residue that stays: -f, and a literal script with an e, w or r letter it does not read.
+  // The residue that stays: -f, and a literal script this reader does not read to its end.
   "sed -f script.sed README.md",
   "sed 'k e' README.md",
+  "sed -n '1-5p' README.md",
+  "sed -n '1,5px' README.md",
+  "sed 'k' README.md",
   'sed -n "${V/-/,}p" README.md',
 ];
 
@@ -502,7 +501,8 @@ const SECOND_HOOK_ALLOW: readonly string[] = [
   'sed -n "${A},${B}p" "$PWD/README.md"',
   'C=README.md; sed -n "1,${V}p" "$C"',
   'sed -n "${V},\\$p" ~/README.md',
-  'V=x sed -n "1,${V}p" $V',
+  'F=README.md sed -n "1,${N}p" $F',
+  'N=40 C=README.md; sed -n "1,${N}p" $C',
   'C=README.md; sed -n "${V},\\$p" $C',
   'C=README.md; sed -n "$(wc -l < README.md)p" $C',
   'C=README.md; sed -n "${V}p" $C',
