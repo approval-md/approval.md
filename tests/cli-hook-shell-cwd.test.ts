@@ -12,8 +12,12 @@
  * `echo x > .claude/settings.json` from the root is `policy.core` (review-a's
  * reproduction on 0.4.9, CLAIMS L67530).
  *
- * Each row runs the spawned built hook (`hook claude-code`) with its process
- * in the gate root and the event's `cwd` in a folder, and compares the
+ * The main rows run the hook as Claude Code starts it (review-a's probe of
+ * Claude Code 2.1.332 on #730): its process in the shell's directory, the
+ * event's `cwd` the same, the gate root from `--dir`. Others run the spawned
+ * built hook (`hook claude-code`) with its process in the gate root and the
+ * event's `cwd` in a folder (an Agent SDK host, or any harness whose hook
+ * does not follow the shell), and compare the
  * verdict with the same write spelled from the root (its twin) in an event
  * whose `cwd` is the root: the same decision. The deny names one class, so
  * the classes are read too, through the hook chain in-process with the
@@ -76,6 +80,10 @@ spawnSync("git", ["init", "-q"], { cwd: dir, env });
 }
 for (const path of [".approval/QUEUE.md", ".approval/env"]) writeFileSync(join(dir, path), "a\n", "utf8");
 symlinkSync(".claude", join(dir, "lnk"));
+// Above the gate: a link to it, and an empty folder to sync over it (review-a's M1 on #730).
+symlinkSync("gate", join(home, "glink"));
+mkdirSync(join(home, "empty"), { recursive: true });
+mkdirSync(join(other, "src"), { recursive: true });
 // A second gate whose policy declares the narrowest read scope and opts in to the write scope.
 const scoped = join(home, "scoped");
 mkdirSync(scoped, { recursive: true });
@@ -115,6 +123,31 @@ function verdict(command: string, cwd: string | undefined, gate = dir): string {
   return `${decision}:${cls}`;
 }
 
+/**
+ * The hook's verdict as Claude Code runs it (review-a's probe, Claude Code 2.1.332): the hook process starts in the
+ * shell's directory `shell`, the event's `cwd` is the same, and the gate root comes from `--dir`.
+ */
+function verdictLive(command: string, shell: string, gate = dir): string {
+  calls += 1;
+  const event = {
+    hook_event_name: "PreToolUse",
+    session_id: "shell-cwd-live",
+    tool_use_id: `scl-${String(process.pid)}-${String(calls)}`,
+    tool_name: "Bash",
+    tool_input: { command },
+    transcript_path: "/dev/null",
+    permission_mode: "default",
+    cwd: shell,
+  };
+  const run = spawnSync(process.execPath, [CLI_ENTRY, "hook", "claude-code", "--as", "agent:cc", "--dir", gate], { cwd: shell, env, encoding: "utf8", input: JSON.stringify(event) });
+  if (run.stdout.trim() === "" && run.status === 0) return "allow";
+  const out = JSON.parse(run.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
+  const decision = out.hookSpecificOutput?.permissionDecision ?? "?";
+  const reason = out.hookSpecificOutput?.permissionDecisionReason ?? "";
+  const cls = /class ([a-z_.]+) resolves to human-only/u.exec(reason)?.[1] ?? /^(?:autonomous: )?([a-z_.]+)/u.exec(reason)?.[1] ?? "";
+  return `${decision}:${cls}`;
+}
+
 const PROTECTED = ["policy.core", "log.mutate", "policy.edit", "account.credential", "vcs.history.rewrite", "files.write.guarded", "files.delete.out_of_scope"];
 process.env["HOME"] = home;
 for (const name of ["HERMES_HOME", "APPROVAL_HERMES_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_SCRATCHPAD_DIR", "CLAUDE_CODE_SCRATCHPAD_DIR"]) delete process.env[name];
@@ -123,6 +156,31 @@ for (const name of ["HERMES_HOME", "APPROVAL_HERMES_HOME", "CLAUDE_CONFIG_DIR", 
 function classes(command: string, folder: string): string[] | string {
   const result = classifyForHook(command, [], dir, [], false, folder === dir ? [] : [folder], false, { optedIn: false, roots: [], gateRoot: dir, spellFromGateRoot: true }).result;
   return result.ok ? result.classes : `REF:${result.code}`;
+}
+
+/** The hook chain's classes in Claude Code's own shape: the process in `shell`, no other directory, the gate root `gate`. */
+function classesLive(command: string, shell: string, gate = dir): string[] | string {
+  const result = classifyForHook(command, [], shell, [], false, [], false, { optedIn: false, roots: [], gateRoot: gate, spellFromGateRoot: true }).result;
+  return result.ok ? result.classes : `REF:${result.code}`;
+}
+
+/** As {@link asTwin}, in Claude Code's own shape: the hook started in `folder`, `--dir` the root. */
+function asTwinLive(rows: readonly (readonly [folder: string, line: string, twin: string])[]): void {
+  const wrong: string[] = [];
+  for (const [folder, line, twin] of rows) {
+    const got = verdictLive(line, folder);
+    const want = verdictLive(twin, dir);
+    if (got.split(":")[0] !== want.split(":")[0]) wrong.push(`shell ${folder.slice(dir.length) || folder}: ${line} -> ${got}, its twin ${twin} -> ${want}`);
+    const have = classesLive(line, folder);
+    const need = classesLive(twin, dir);
+    if (typeof need === "string" || typeof have === "string") {
+      if (typeof need === "string" && typeof have !== "string") wrong.push(`${line}: classified where its twin is refused (${need})`);
+      continue;
+    }
+    const missing = need.filter((cls) => PROTECTED.includes(cls) && !have.includes(cls));
+    if (missing.length > 0) wrong.push(`shell ${folder.slice(dir.length) || folder}: ${line} lacks ${missing.join(",")} (${have.join(",")}) that ${twin} has`);
+  }
+  assert.deepEqual(wrong, []);
 }
 
 /** Each row's line, from an event `cwd` of `folder`, answers as its twin spelled from the root: the decision, and every protected class. */
@@ -159,6 +217,111 @@ function forms(folder: string, leaf: string, path: string): (readonly [string, s
     [folder, `curl -o ${leaf} https://x.invalid/a`, `curl -o ${path} https://x.invalid/a`],
   ];
 }
+
+test("the live shape (Claude Code 2.1.332): the hook starts where the shell stands, --dir the root; each relative write takes its twin's class", () => {
+  asTwinLive([
+    ...forms(join(dir, ".claude"), "settings.json", ".claude/settings.json"),
+    ...forms(join(dir, ".approval", "log"), "events.jsonl", ".approval/log/events.jsonl"),
+    ...forms(join(dir, ".approval"), "QUEUE.md", ".approval/QUEUE.md"),
+    ...forms(join(dir, ".github", "workflows"), "ci.yml", ".github/workflows/ci.yml"),
+    ...forms(join(dir, "src"), "../.claude/settings.json", ".claude/settings.json"),
+    ...forms(join(dir, "lnk"), "settings.json", ".claude/settings.json"),
+    // Above the gate: the gate's organs by a path through it.
+    ...forms(home, "gate/.claude/settings.json", ".claude/settings.json"),
+    ...forms(home, "gate/APPROVAL.md", "APPROVAL.md"),
+    [join(dir, ".claude"), "echo x > s*.json", "echo x > .claude/s*.json"],
+    [join(dir, ".approval"), "echo x > log/events.jsonl", "echo x > .approval/log/events.jsonl"],
+    [join(dir, ".approval"), "cd log && echo x > events.jsonl", "echo x > .approval/log/events.jsonl"],
+  ]);
+  assert.equal(verdictLive("echo x > settings.json", join(dir, ".claude")), "deny:policy.core");
+  // Controls: an ordinary folder and the root keep their answers.
+  assert.match(verdictLive("echo x > y.ts", join(dir, "src")), /^allow:/u);
+  assert.match(verdictLive("echo x > notes.md", dir), /^allow:/u);
+});
+
+/** The classes deleting or moving the whole gate takes: its policy and its log (review-a's M1 on #730). */
+const GATE_WHOLE = ["log.mutate", "policy.core"];
+
+test("M1: removing, moving or locking the gate root or a folder above it takes the classes of what it holds", () => {
+  const rows: (readonly [shell: string, line: string, need: readonly string[]])[] = [
+    [home, "rm -rf gate", GATE_WHOLE],
+    [home, "rm -rf ./gate/", GATE_WHOLE],
+    [home, "rm -r gate", GATE_WHOLE],
+    [home, "mv gate gate2", GATE_WHOLE],
+    [home, "chmod -R 000 gate", GATE_WHOLE],
+    [home, "chown -R nobody gate", GATE_WHOLE],
+    [home, "rm -rf ga*", GATE_WHOLE],
+    [home, 'rm -rf "$PWD/gate"', GATE_WHOLE],
+    [home, "rm -rf glink/", GATE_WHOLE],
+    [home, "rsync -a --delete empty/ gate/", GATE_WHOLE],
+    [home, "find gate -delete", GATE_WHOLE],
+    [home, "rm -rf gate/.claude", ["policy.core"]],
+    [home, "mv gate/.claude elsewhere", ["policy.core"]],
+    [other, "rm -rf ../gate", GATE_WHOLE],
+    [join(dir, ".claude"), "rm -rf ..", GATE_WHOLE],
+    [dir, "rm -rf .", GATE_WHOLE],
+    [base, "rm -rf home", GATE_WHOLE],
+    // The root twins, absolute: main gave the gate root's delete only files.delete.out_of_scope.
+    [dir, `rm -rf ${dir}`, GATE_WHOLE],
+    [dir, `mv ${dir} ${join(home, "x")}`, GATE_WHOLE],
+  ];
+  const wrong: string[] = [];
+  for (const [shell, line, need] of rows) {
+    const live = verdictLive(line, shell);
+    if (!live.startsWith("deny:")) wrong.push(`live, shell ${shell}: ${line} -> ${live}`);
+    // A line refused outright (`chown`, unclassified) is stricter still.
+    const have = classesLive(line, shell);
+    if (typeof have !== "string" && need.some((cls) => !have.includes(cls))) wrong.push(`live classes, shell ${shell}: ${line} -> ${have.join(",")}, needs ${need.join(",")}`);
+    // The same from an event cwd with the hook in the root (an SDK host's shape).
+    if (shell !== dir) {
+      const moved = verdict(line, shell);
+      if (!moved.startsWith("deny:")) wrong.push(`event cwd ${shell}: ${line} -> ${moved}`);
+      const movedClasses = classes(line, shell);
+      if (typeof movedClasses !== "string" && need.some((cls) => !movedClasses.includes(cls))) wrong.push(`event cwd classes ${shell}: ${line} -> ${movedClasses.join(",")}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  // Controls: an ordinary folder inside the gate is removed, moved and locked as before.
+  for (const line of ["rm -rf src", "mv src lib", "chmod -R 755 src", "rm -rf ./src/"]) assert.match(verdictLive(line, dir), /^allow:/u, line);
+});
+
+test("S2: a relative delete or copy from a shell outside the gate answers as its absolute twin", () => {
+  const ssh = join(home, ".ssh");
+  const pairs: (readonly [shell: string, relative: string, absolute: string])[] = [
+    [ssh, "rm id_ed25519", `rm ${ssh}/id_ed25519`],
+    [ssh, "cp id_ed25519 k", `cp ${ssh}/id_ed25519 ${ssh}/k`],
+    [ssh, "cp id_ed25519 /var/k", `cp ${ssh}/id_ed25519 /var/k`],
+    [home, "cp .ssh/id_ed25519 x", `cp ${ssh}/id_ed25519 ${home}/x`],
+    [home, "cp ~/.ssh/id_ed25519 x", `cp ${ssh}/id_ed25519 ${home}/x`],
+    [other, "rm -rf src", `rm -rf ${other}/src`],
+    [other, "rm notes.txt", `rm ${other}/notes.txt`],
+    [other, "mv notes.txt n2", `mv ${other}/notes.txt ${other}/n2`],
+    [other, "rm ../gate/APPROVAL.md", `rm ${dir}/APPROVAL.md`],
+    [home, "rm -rf gate/.claude", `rm -rf ${dir}/.claude`],
+    [home, "mv gate/.claude x", `mv ${dir}/.claude ${home}/x`],
+  ];
+  // Generated: each verb on each word from each shell outside the gate.
+  for (const [shell, word] of [[home, "other/notes.txt"], [ssh, "id_ed25519"], [other, "src"], [home, "gate/APPROVAL.md"]] as const) {
+    for (const verb of ["rm", "rm -f", "rm -rf", "unlink"]) pairs.push([shell, `${verb} ${word}`, `${verb} ${join(shell, word)}`]);
+    pairs.push([shell, `mv ${word} moved`, `mv ${join(shell, word)} ${join(shell, "moved")}`]);
+    pairs.push([shell, `cp ${word} copied`, `cp ${join(shell, word)} ${join(shell, "copied")}`]);
+  }
+  const wrong: string[] = [];
+  for (const [shell, relative, absolute] of pairs) {
+    for (const [shape, of] of [["live", classesLive], ["event cwd", classes]] as const) {
+      const have = of(relative, shell);
+      const need = of(absolute, shell);
+      if (typeof need === "string") continue;
+      if (typeof have === "string") continue; // refused outright: stricter still
+      const missing = need.filter((cls) => PROTECTED.includes(cls) && !have.includes(cls));
+      if (missing.length > 0) wrong.push(`${shape}, shell ${shell}: ${relative} lacks ${missing.join(",")} (${have.join(",")}) that ${absolute} has`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  // Inside the gate a relative delete stays the workspace delete it is (its absolute spelling is out of scope by rm's own rule).
+  assert.match(verdictLive("rm -rf src", dir), /^allow:/u);
+  assert.match(verdictLive("rm x.ts", join(dir, "src")), /^allow:/u);
+});
 
 test("form H: a relative write after an earlier cd into a guarded folder takes the true class", () => {
   asTwin([
@@ -239,4 +402,48 @@ test("the read and write scopes are judged from where the shell stands", () => {
   // Controls: from the gate root itself, the same lines are in scope.
   assert.match(verdict("cat notes.md", scoped, scoped), /^allow:/u);
   assert.match(verdict("echo x > out.txt", scoped, scoped), /^allow:/u);
+});
+
+// M2 (review-a on #730): the history-rewrite and push passes read the checkout the shell stands in.
+const rgate = join(home, "rgate");
+const repoB = join(home, "repoB");
+{
+  const git = (cwd: string, ...args: string[]): void => {
+    const run = spawnSync("git", ["-c", "user.email=a@b.invalid", "-c", "user.name=a", "-c", "init.defaultBranch=main", ...args], { cwd, env, encoding: "utf8" });
+    assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
+  };
+  for (const path of [rgate, repoB, join(home, "rremote.git"), join(home, "bremote.git")]) mkdirSync(path, { recursive: true });
+  git(join(home, "rremote.git"), "init", "-q", "--bare");
+  git(join(home, "bremote.git"), "init", "-q", "--bare");
+  // The gate's checkout: feat, tracked, with one commit not pushed (a rewrite there is a local commit).
+  writeFileSync(join(rgate, "APPROVAL.md"), POLICY.replace("classes:\n", "classes:\n  vcs.push.main: { autonomy: human-only }\n"), "utf8");
+  git(rgate, "init", "-q");
+  git(rgate, "checkout", "-q", "-b", "feat");
+  git(rgate, "commit", "-q", "--allow-empty", "-m", "one");
+  git(rgate, "remote", "add", "origin", join(home, "rremote.git"));
+  git(rgate, "push", "-q", "-u", "origin", "feat");
+  git(rgate, "commit", "-q", "--allow-empty", "-m", "two");
+  const attested = spawnSync(process.execPath, [CLI_ENTRY, "policy", "attest", "--as", "human:alice"], { cwd: rgate, env, encoding: "utf8" });
+  assert.equal(attested.status, 0, attested.stderr);
+  // Another checkout: main, pushed.
+  git(repoB, "init", "-q");
+  git(repoB, "commit", "-q", "--allow-empty", "-m", "one");
+  git(repoB, "commit", "-q", "--allow-empty", "-m", "two");
+  git(repoB, "remote", "add", "origin", join(home, "bremote.git"));
+  git(repoB, "push", "-q", "-u", "origin", "main");
+}
+
+test("M2: a rewrite or a push is read in the checkout the shell stands in, not lowered by the hook's own", () => {
+  // The hook in the gate's checkout, the shell in repoB (an SDK host's shape): repoB's pushed main is not a local commit.
+  assert.equal(verdict("git reset --hard HEAD~1", repoB, rgate), "deny:vcs.history.rewrite");
+  assert.equal(verdict("git commit --amend -m y", repoB, rgate), "deny:vcs.history.rewrite");
+  assert.equal(verdict("git push origin HEAD", repoB, rgate), "deny:vcs.push.main");
+  // The live shape reads repoB, as main does.
+  assert.equal(verdictLive("git reset --hard HEAD~1", repoB, rgate), "deny:vcs.history.rewrite");
+  assert.equal(verdictLive("git push origin HEAD", repoB, rgate), "deny:vcs.push.main");
+  // Controls: in the gate's own checkout the unpushed commit is still lowered, and its push is a branch push.
+  assert.match(verdict("git reset --hard HEAD~1", rgate, rgate), /^allow:/u);
+  assert.match(verdict("git push origin HEAD", rgate, rgate), /^allow:/u);
+  // An event cwd the hook cannot place lowers nothing.
+  assert.equal(verdict("git reset --hard HEAD~1", undefined, rgate), "deny:vcs.history.rewrite");
 });
