@@ -113,6 +113,7 @@ import {
   FIND_WRITE_PRIMARIES,
   gitWriteTargets,
   readWriteTargets,
+  shapeScriptParseable,
   commandSegmentWords,
   CODE_EXECUTING_RULES,
   CONTRIBUTOR_SUFFIX,
@@ -5904,7 +5905,7 @@ export function refineWriteLandings(
     // outputs (`sed -l 5 w0 … wN` makes every word a script) was a linear
     // search per word.
     const written = new Set(writes);
-    for (const word of [...readWriteTargets(bin, shape.args), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
+    for (const word of [...readWriteTargets(bin, shape.args, shapeScriptParseable(shape, true)), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
       if (word.length === 0 || written.has(word)) continue;
       written.add(word);
       writes.push(word);
@@ -6274,7 +6275,7 @@ export function refineWriteLandings(
     // it would be. Only {@link readWriteTargets}' outputs: a download's folder
     // and a tree are main's own pass.
     const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
-    for (const word of readWriteTargets(basename(shape.bin), shape.args, true)) {
+    for (const word of readWriteTargets(basename(shape.bin), shape.args, shapeScriptParseable(shape, false))) {
       if (spelledWords.has(word) || !candidates.has(word)) continue;
       for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
     }

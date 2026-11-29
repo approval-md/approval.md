@@ -42,6 +42,7 @@ import {
   mayNameGitDirectory,
   readWriteSureTargets,
   readWriteTargets,
+  shapeScriptParseable,
   type ClassifiedSegment,
   type CommandClassification,
 } from "../core/command-class.js";
@@ -683,7 +684,7 @@ export function refineGitDirWrites(
     const readsOnly = reads || segment.rule === "redirect-write";
     // `sed -i` too (review-a's M2 on #721): its script's `w` files are written
     // whatever the in-place edit makes the segment's class.
-    const sedNames = bin === "sed" ? readWriteTargets(bin, shape.args).filter((word) => word.length > 0) : [];
+    const sedNames = bin === "sed" ? readWriteTargets(bin, shape.args, shapeScriptParseable(shape, readsOnly)).filter((word) => word.length > 0) : [];
     const readOutputs = bin === null || bin === "sed" ? [] : readWriteTargets(bin, shape.args).filter(pathOrPattern);
     const named = readsOnly ? readOutputs : bin === "git" ? gitWrites : [...writeWords(shape.args).filter(pathOrPattern), ...readOutputs];
     // A word repeated in the segment is placed once (`cp README.md d*/x
