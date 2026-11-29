@@ -2507,27 +2507,6 @@ interface LexWord {
    * hook's write pass alone.
    */
   assignmentEquals?: boolean;
-  /**
-   * The word as the line spells it: quotes, escapes and expansions kept. A
-   * synthetic line built from it reads the word as the line does (review-a's
-   * M1 on #721 at 1c67adef: the hook's resolved-word pass re-quoted every word
-   * as a literal, so `"1,${E}p"` became the script `1,${E}p`).
-   */
-  raw?: string;
-  /**
-   * Where in `text` the quoting changes: a quoted part opens or closes, or an
-   * unquoted backslash escapes a character. bash ends a `$NAME` there
-   * (`'1,'"$N"'p'` hands sed `1,` and N's value and `p`; review-a's S1), and a
-   * `$` just before one is text (`"$"p`). Absent: none.
-   */
-  quoteBounds?: readonly number[];
-  /**
-   * Where in `text` a backslash the shell KEEPS inside double quotes was
-   * dropped by this lexer (before a character other than `$`, a backtick,
-   * `"`, `\` or a newline): the index of the character after it. `"s/a\/b/"`
-   * hands sed `s/a\/b/` (review-a's M2). Absent: none.
-   */
-  keptBackslashes?: readonly number[];
 }
 
 /** What the spliced reading takes from a lexed word, for its own text only ({@link LexWord.literalDollars}). */
@@ -2753,9 +2732,6 @@ function lex(command: string, bodiesCut = false): LexResult {
     const placeholders = { left: DOLLAR_QUOTE_PLACEHOLDER_CAP };
     // Where in `text` each `$` that is text sits ({@link LexWord.literalDollars}).
     const literalDollars: number[] = [];
-    // {@link LexWord.quoteBounds} and {@link LexWord.keptBackslashes}.
-    const quoteBounds: number[] = [];
-    const keptBackslashes: number[] = [];
 
     for (; index < command.length; index += 1) {
       const ch = command[index] as string;
@@ -2774,11 +2750,7 @@ function lex(command: string, bodiesCut = false): LexResult {
         }
         // A backslash-newline is a line continuation and contributes nothing.
         if (next === "$") literalDollars.push(text.length);
-        if (next !== "\n") {
-          quoteBounds.push(text.length);
-          text += next;
-          quoteBounds.push(text.length);
-        }
+        if (next !== "\n") text += next;
         index += 1;
         continue;
       }
@@ -2788,9 +2760,7 @@ function lex(command: string, bodiesCut = false): LexResult {
         if (close === -1) return null;
         const chunk = command.slice(index + 1, close);
         for (let at = chunk.indexOf("$"); at !== -1; at = chunk.indexOf("$", at + 1)) literalDollars.push(text.length + at);
-        quoteBounds.push(text.length);
         text += chunk;
-        quoteBounds.push(text.length);
         quoted = true;
         index = close;
         continue;
@@ -2800,10 +2770,7 @@ function lex(command: string, bodiesCut = false): LexResult {
         const scan = readDoubleQuoted(command, index);
         if (scan === null) return null;
         for (const at of scan.literalDollars) literalDollars.push(text.length + at);
-        for (const at of scan.keptBackslashes) keptBackslashes.push(text.length + at);
-        quoteBounds.push(text.length);
         text += scan.text;
-        quoteBounds.push(text.length);
         substitutions.push(...scan.substitutions);
         if (scan.opaque !== null) opaque = scan.opaque;
         if (!scan.exact) exact = false;
@@ -2841,10 +2808,7 @@ function lex(command: string, bodiesCut = false): LexResult {
           const scan = readDoubleQuoted(command, index + 1);
           if (scan === null) return null;
           for (const at of scan.literalDollars) literalDollars.push(text.length + at);
-          for (const at of scan.keptBackslashes) keptBackslashes.push(text.length + at);
-          quoteBounds.push(text.length);
           text += scan.text;
-          quoteBounds.push(text.length);
           substitutions.push(...scan.substitutions);
           if (scan.opaque !== null) opaque = scan.opaque;
           quoted = true;
@@ -2863,9 +2827,7 @@ function lex(command: string, bodiesCut = false): LexResult {
             if (scan.text.startsWith(SUBSTITUTION_SENTINEL, at)) at += SUBSTITUTION_SENTINEL.length - 1;
             else literalDollars.push(text.length + at);
           }
-          quoteBounds.push(text.length);
           text += scan.text;
-          quoteBounds.push(text.length);
           if (scan.unread) {
             splits = true;
             dollarUnread = true;
@@ -2939,8 +2901,6 @@ function lex(command: string, bodiesCut = false): LexResult {
     const equalsHead = raw.length > 1 && raw[0] === "=" && raw[1] !== "=";
     const assignmentEquals = assignment && /^[^=]*=(?:=[^=]|.*:=[^=])/su.test(raw);
     const literal = cut === null ? literalDollars : literalDollars.filter((at) => at < text.length);
-    const bounds = quoteBounds.filter((at, position) => at <= text.length && quoteBounds[position - 1] !== at);
-    const kept = keptBackslashes.filter((at) => at < text.length);
     return {
       text,
       quoted,
@@ -2955,9 +2915,6 @@ function lex(command: string, bodiesCut = false): LexResult {
       ...(assignmentEquals ? { assignmentEquals } : {}),
       ...(literal.length === 0 ? {} : { literalDollars: literal }),
       ...(dollarUnread ? { dollarUnread } : {}),
-      raw,
-      ...(bounds.length === 0 ? {} : { quoteBounds: bounds }),
-      ...(kept.length === 0 ? {} : { keptBackslashes: kept }),
     };
   };
 
@@ -3249,8 +3206,6 @@ function readDoubleQuoted(
   exact: boolean;
   /** Where in `text` each escaped `\$` sits: text, not an expansion ({@link LexWord.literalDollars}). */
   literalDollars: number[];
-  /** Where in `text` a backslash the shell keeps was dropped ({@link LexWord.keptBackslashes}). */
-  keptBackslashes: number[];
 } | null {
   let text = "";
   const substitutions: string[] = [];
@@ -3258,21 +3213,17 @@ function readDoubleQuoted(
   // APRV-510, see `LexWord.exact`.
   let exact = true;
   const literalDollars: number[] = [];
-  const keptBackslashes: number[] = [];
   let index = start + 1;
 
   for (; index < command.length; index += 1) {
     const ch = command[index] as string;
-    if (ch === '"') return { text, end: index, substitutions, opaque, exact, literalDollars, keptBackslashes };
+    if (ch === '"') return { text, end: index, substitutions, opaque, exact, literalDollars };
     if (ch === "\\") {
       const next = command[index + 1];
       if (next === undefined) break;
       // The shell keeps the backslash before any other character; this lexer
       // drops it, so the text is no longer the shell's bytes.
-      if (!DOUBLE_QUOTE_ESCAPES.has(next)) {
-        exact = false;
-        keptBackslashes.push(text.length);
-      }
+      if (!DOUBLE_QUOTE_ESCAPES.has(next)) exact = false;
       if (next === "$") literalDollars.push(text.length);
       if (next !== "\n") text += next;
       index += 1;
@@ -3651,13 +3602,6 @@ interface RuleContext {
   assignments: readonly string[];
   /** What the caller knows about the machine (APRV-267). Never read from here. */
   context: ClassifierContext;
-  /**
-   * The lexed words of `args`, one for one: which `$` in each is one the shell
-   * reads as text ({@link LexWord.literalDollars}). Read where a script in an
-   * argument must tell a shell expansion from its own `$` (sed's last-line
-   * address; review-a's S1 on #721). Absent where no lexed words are known.
-   */
-  argWords?: readonly LexWord[];
 }
 
 /**
@@ -5846,9 +5790,7 @@ export function readWriteTargets(bin: string, args: readonly string[]): string[]
     case "uniq":
       return uniqOutput(args);
     case "sed":
-      // GNU sed's own reading too, each script once: `--expr=` and `-l`'s
-      // value (finding readers-run-code).
-      return [...new Set([...sedScripts(args), ...gnuSedProgram(args).scripts])].flatMap(sedWriteFiles);
+      return sedScripts(args).flatMap(sedWriteFiles);
     default:
       return [];
   }
@@ -7324,14 +7266,8 @@ function refineFind(ctx: RuleContext): Refinement {
   return { class: "read.shell", rule: "find-read" };
 }
 
-/**
- * `sed -i` edits in place; every other `sed` reads. A script that runs a
- * program, or one this classifier cannot read, is opaque first, in place or
- * not ({@link sedRunsProgram}).
- */
+/** `sed -i` edits in place; every other `sed` reads. */
 function refineSed(ctx: RuleContext): Refinement {
-  const runs = sedRunsProgram(ctx);
-  if (runs !== null) return { opaque: runs };
   const inPlace =
     hasFlag(ctx.args, ["--in-place"]) ||
     ctx.args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
@@ -7347,12 +7283,12 @@ function refineSed(ctx: RuleContext): Refinement {
 // Some commands this table reads take a word naming a PROGRAM they then run:
 // `sort --compress-program`, `rg --pre` and `--hostname-bin`, `git grep -O`,
 // `git ls-remote` / `git fetch --upload-pack`, `openssl dgst -engine` /
-// `-provider`, and GNU sed's `e` command and the `e` flag of `s`. Each ran its
-// program classed as a read. They take the answer `find -exec` and `xargs`
-// take (APRV-283): `opaque`, because what runs is not in the words this file
-// reads. No `--` is taken as the end of the options here: it may be the value
-// of the option before it (`sort -o -- --compress-program=x`), and reading on
-// only ever answers stricter.
+// `-provider`, and `npm config edit`. Each ran its program classed as a read.
+// They take the answer `find -exec` and `xargs` take (APRV-283): `opaque`,
+// because what runs is not in the words this file reads. No `--` is taken as
+// the end of the options here: it may be the value of the option before it
+// (`sort -o -- --compress-program=x`), and reading on only ever answers
+// stricter.
 
 /**
  * Is `arg` the long option `option`, whole or abbreviated to a prefix of three
@@ -7524,571 +7460,6 @@ function opensslLoadsModule(ctx: RuleContext): boolean {
     const equals = bare.indexOf("=");
     return OPENSSL_MODULE_OPTIONS.includes(equals === -1 ? bare : bare.slice(0, equals));
   });
-}
-
-/** What GNU sed's option parser takes from a `sed` argv. */
-interface GnuSedProgram {
-  /** Each script, in order: every `-e` value, else the first operand. */
-  scripts: string[];
-  /** Where each of `scripts` sits: its argument's index and the offset of the script in it. */
-  sources: { word: number; offset: number }[];
-  /** A script comes from a file (`-f`, `--file`, any prefix of it). */
-  fromFile: boolean;
-  /** `--posix` (any prefix of it). */
-  posix: boolean;
-}
-
-/**
- * The scripts GNU sed 4.x takes from its argv, read as its getopt_long reads
- * it: options anywhere until `--` (it permutes), long options by any prefix
- * of three characters or more (`--expr=`, `--fi=`), `-e`, `-f` and `-l` taking
- * the rest of a cluster or the next word, and `-i` the rest of a cluster as a
- * suffix. `-l`'s value is a line length and no script; {@link sedScripts}
- * read it as the first operand, which put the real script out of reach.
- */
-function gnuSedProgram(args: readonly string[]): GnuSedProgram {
-  const scripts: string[] = [];
-  const sources: { word: number; offset: number }[] = [];
-  let fromFile = false;
-  let posix = false;
-  let first: string | undefined;
-  let firstAt = -1;
-  let ended = false;
-  for (let at = 0; at < args.length; at += 1) {
-    const arg = args[at] as string;
-    if (ended || arg === "-" || !arg.startsWith("-")) {
-      if (first === undefined) {
-        first = arg;
-        firstAt = at;
-      }
-      continue;
-    }
-    if (arg === "--") {
-      ended = true;
-      continue;
-    }
-    if (arg.startsWith("--")) {
-      const equals = arg.indexOf("=");
-      const value = equals === -1 ? args[at + 1] : arg.slice(equals + 1);
-      if (namesLongOption(arg, "--file")) fromFile = true;
-      else if (namesLongOption(arg, "--expression")) {
-        if (value !== undefined) {
-          scripts.push(value);
-          sources.push(equals === -1 ? { word: at + 1, offset: 0 } : { word: at, offset: equals + 1 });
-        }
-      } else if (!namesLongOption(arg, "--line-length")) {
-        if (namesLongOption(arg, "--posix")) posix = true;
-        continue;
-      }
-      if (equals === -1) at += 1;
-      continue;
-    }
-    for (let index = 1; index < arg.length; index += 1) {
-      const letter = arg[index] as string;
-      if (letter === "i") break;
-      if (letter !== "e" && letter !== "f" && letter !== "l") continue;
-      const rest = arg.slice(index + 1);
-      const value = rest.length > 0 ? rest : args[at + 1];
-      const source = rest.length > 0 ? { word: at, offset: index + 1 } : { word: at + 1, offset: 0 };
-      if (rest.length === 0) at += 1;
-      if (letter === "e" && value !== undefined) {
-        scripts.push(value);
-        sources.push(source);
-      }
-      if (letter === "f") fromFile = true;
-      break;
-    }
-  }
-  if (scripts.length === 0 && !fromFile && first !== undefined) {
-    scripts.push(first);
-    sources.push({ word: firstAt, offset: 0 });
-  }
-  return { scripts, sources, fromFile, posix };
-}
-
-/**
- * Why this `sed` runs a program, or may, or `null` when it cannot. A script
- * from a file is not in the words; `--posix` and `POSIXLY_CORRECT` change how
- * GNU sed reads its options and its script; a script with a non-ASCII
- * character under an assignment may be read in a double-byte locale (Big5,
- * GBK), where a byte of that character takes the backslash after it. Every
- * other script is read by {@link sedScriptRuns}, one `-e` at a time.
- */
-function sedRunsProgram(ctx: RuleContext): string | null {
-  const program = gnuSedProgram(ctx.args);
-  if (program.fromFile) return "sed -f runs a script file this classifier does not read";
-  if (program.posix || assigns(ctx, (name) => name === "POSIXLY_CORRECT")) {
-    return "sed in POSIX mode reads its options and its script in a way this classifier does not follow";
-  }
-  for (const [index, script] of program.scripts.entries()) {
-    if (ctx.assigned && !isAscii(script)) {
-      return "sed under an assignment that may set a double-byte locale, with a script that is not ASCII";
-    }
-    const source = program.sources[index];
-    const pieces = sedScriptPieces(script, source === undefined ? undefined : ctx.argWords?.[source.word], source?.offset ?? 0);
-    if (pieces === null) {
-      return "sed: a shell expansion in the script this classifier cannot place as text or a number";
-    }
-    const readings = sedScriptReadings(pieces, ctx.context.lineAssigned);
-    if (typeof readings === "string") return readings;
-    for (const reading of readings) {
-      const runs = sedScriptRuns(reading.text, reading.placeholderAt);
-      if (runs !== null) return runs;
-    }
-  }
-  return null;
-}
-
-/** What each shell expansion in a sed script is read as: a number in an address, ordinary text elsewhere. */
-const SED_EXPANSION_PLACEHOLDER = "1";
-
-/** The most readings of one sed script {@link sedScriptReadings} tries: past it, refused. */
-const SED_SCRIPT_READINGS_MAX = 64;
-
-/**
- * One shell expansion in a sed script. `name`: the variable it reads, or
- * `null` (a special parameter, a substitution). `plain`: `$NAME` or
- * `${NAME}`, whose value is the variable's; any other allowlisted form is not
- * computed. `refused`: a form whose value this reader does not place
- * ({@link bracedExpansion}).
- */
-interface SedExpansion {
-  name: string | null;
-  plain?: boolean;
-  refused?: string;
-}
-type SedScriptPiece = string | SedExpansion;
-
-/**
- * A sed script as the shell hands it to sed, cut into its text and its shell
- * expansions (review-a's S1 on #721, as ruled), or `null` where an expansion
- * cannot be placed. {@link sedScriptReadings} reads it.
- *
- * The bytes are the shell's: a backslash the shell keeps inside double quotes
- * (`"s/a\/b/#/e"` hands sed `s/a\/b/#/e`, the e flag) is put back
- * ({@link LexWord.keptBackslashes}; review-a's M2 at 1c67adef); one the shell
- * removes (unquoted, or before `$`, a backtick, `"`, `\` or a newline inside
- * double quotes) is gone already, and single quotes keep every one.
- *
- * Expansions: `$name`, `${…}`, `$0`–`$9`, `$@`, `$*`, `$#`, `$?`, `$$`, `$!`,
- * `$-`, and the lexer's sentinel for `$(…)` and backticks. A name ends where
- * the quoting changes ({@link LexWord.quoteBounds}: `'1,'"$N"'p'` reads `N`,
- * not `Np`; review-a's S1 at 1c67adef). A `$` the shell leaves as it is is
- * sed's own: one the lexer marks as text (single-quoted, escaped:
- * {@link LexWord.literalDollars}), one just before a change of quoting
- * (`"$"p`), and one before a character that starts no expansion (`/foo$/`,
- * `s/x$/y/`) or at the end. With no lexed word, the script is read as
- * written, as before.
- *
- * A `${…}` body is read whole by {@link bracedExpansion}, up to the first
- * `}`; a body it does not allow, or one the quoting changes inside, is refused
- * (`"s/a/${A:-{}/e;#}/"`: bash ends at the first `}` and hands sed
- * `s/a/{/e;#}/`, the e flag). `$(` left in the text is `null`.
- */
-function sedScriptPieces(script: string, word: LexWord | undefined, offset: number): SedScriptPiece[] | null {
-  if (word === undefined) return [script];
-  const kept = new Set((word.keptBackslashes ?? []).filter((at) => at >= offset && at < offset + script.length));
-  if (!script.includes("$") && kept.size === 0) return [script];
-  // The script is this word's text from `offset` on; a reading that disagrees is two reads of the same bytes: strict.
-  if (word.text.slice(offset, offset + script.length) !== script) return null;
-  const literal = new Set(word.literalDollars ?? []);
-  const bounds = new Set(word.quoteBounds ?? []);
-  const pieces: SedScriptPiece[] = [];
-  let text = "";
-  let at = 0;
-  while (at < script.length) {
-    const char = script[at] as string;
-    if (kept.has(offset + at)) text += "\\";
-    if (char !== "$" || literal.has(offset + at) || bounds.has(offset + at + 1)) {
-      text += char;
-      at += 1;
-      continue;
-    }
-    const next = script[at + 1];
-    let after: number | null = null;
-    let expansion: SedExpansion = { name: null };
-    if (next === "{") {
-      after = bracedExpansionEnd(script, at);
-      if (after === null) return null;
-      for (let inside = at + 2; inside < after; inside += 1) if (bounds.has(offset + inside)) return null;
-      expansion = bracedExpansion(script.slice(at + 2, after - 1));
-    } else if (next !== undefined && /[A-Za-z_]/u.test(next)) {
-      after = at + 2;
-      while (after < script.length && !bounds.has(offset + after) && /[A-Za-z0-9_]/u.test(script[after] as string)) after += 1;
-      expansion = { name: script.slice(at + 1, after), plain: true };
-    } else if (next !== undefined && /[0-9@*#?$!-]/u.test(next)) {
-      after = at + 2;
-    } else if (next === "(") {
-      return null;
-    }
-    if (after === null) {
-      // A `$` before a character that starts no expansion, or at the end: sed's own.
-      text += char;
-      at += 1;
-      continue;
-    }
-    if (text !== "") pieces.push(text);
-    text = "";
-    pieces.push(expansion);
-    at = after;
-  }
-  if (text !== "") pieces.push(text);
-  return pieces;
-}
-
-/** Where the `${…}` at `at` ends: after its first `}` ({@link bracedExpansion} reads the body whole), or `null` without one. */
-function bracedExpansionEnd(script: string, at: number): number | null {
-  const close = script.indexOf("}", at + 2);
-  return close === -1 ? null : close + 1;
-}
-
-/** A name, as the shell spells one. */
-const SHELL_NAME = "[A-Za-z_][A-Za-z0-9_]*";
-
-/**
- * The braced forms a sed script's expansion may take besides `${NAME}`, each
- * a whole-body pattern, the name in the first group: a default or
- * alternative of digits or nothing (`${A:-3}`), a length (`${#A}`), a removal
- * of a suffix or prefix with no quote, brace, bracket, `$`, backslash,
- * backtick or space (`${A%.*}`), a substring by numbers (`${A:2:3}`), a case
- * change (`${A^^}`). A special parameter alone (`${1}`, `${@}`, `${#}`) has
- * no name.
- */
-const SED_PLACEHOLDER_EXPANSIONS: readonly RegExp[] = [
-  new RegExp(`^(${SHELL_NAME}):?[-=+][0-9]*$`, "u"),
-  new RegExp(`^#(${SHELL_NAME})$`, "u"),
-  new RegExp(`^(${SHELL_NAME})(?:%%?|##?)[A-Za-z0-9._*?/-]*$`, "u"),
-  new RegExp(`^(${SHELL_NAME}):[0-9]+(?::[0-9]+)?$`, "u"),
-  new RegExp(`^(${SHELL_NAME})(?:\\^\\^?|,,?)$`, "u"),
-];
-
-/**
- * What a `${…}` body reads ({@link SedExpansion}): `${NAME}` is plain; a body
- * one of {@link SED_PLACEHOLDER_EXPANSIONS} matches whole names its variable
- * and is not computed; a special parameter alone has no name; any other body
- * (indirection, an array, a replacement, a word other than digits, a nested
- * expansion) is refused.
- */
-function bracedExpansion(body: string): SedExpansion {
-  if (body === SUBSTITUTION_SENTINEL.slice(2, -1)) return { name: null };
-  if (new RegExp(`^${SHELL_NAME}$`, "u").test(body)) return { name: body, plain: true };
-  if (/^(?:[0-9]+|[@*#?$!-])$/u.test(body)) return { name: null };
-  for (const pattern of SED_PLACEHOLDER_EXPANSIONS) {
-    const match = pattern.exec(body);
-    if (match !== null) return { name: match[1] as string };
-  }
-  return { name: null, refused: "sed: a shell expansion form this classifier does not read" };
-}
-
-/** A value the shell would hand as it is written: no expansion, quote mark the lexer kept, or marker in it. */
-function isLiteralShellValue(value: string): boolean {
-  // `$`, a backtick, a NUL (the unread binding's mark) or a private-use marker character: not a literal. A hyphen is.
-  return value !== UNREAD_BINDING && !value.includes("\u0000") && !/[$`\uE000-\uF8FF]/u.test(value);
-}
-
-/**
- * The readings of one sed script {@link sedScriptRuns} reads. A name the line
- * assigns a literal (`A=e; sed "s/a/b/;${A}p"`; every literal, since the
- * order is not known; `$'…'` as the lexer decodes it) is read once per such
- * value and once as {@link SED_EXPANSION_PLACEHOLDER} (the value the
- * environment or a computed assignment may give), every expansion of the name
- * at once, across every combination of the names' values (review-a's S3 at
- * 1c67adef). An allowlisted form other than `$NAME`/`${NAME}` of such a name
- * is refused, not computed (`R=10-20; … ${R%-*}`). Any other expansion is
- * the placeholder: a computed value (`V=$(git describe)`, `A=$B`; the lead's
- * ruling L67522 on `A=$(…); … ${A#L}`) is not modelled, as for every other
- * reader (`rg "$P"`, review-a's N6). More than
- * {@link SED_SCRIPT_READINGS_MAX} combinations is refused.
- */
-function sedScriptReadings(
-  pieces: readonly SedScriptPiece[],
-  lineAssigned: ReadonlyMap<string, readonly string[]> | undefined,
-): { text: string; placeholderAt: ReadonlySet<number> }[] | string {
-  const names: string[] = [];
-  const options = new Map<string, readonly (string | undefined)[]>();
-  for (const piece of pieces) {
-    if (typeof piece === "string") continue;
-    if (piece.refused !== undefined) return piece.refused;
-    if (piece.name === null || options.has(piece.name)) continue;
-    const literal = [...new Set((lineAssigned?.get(piece.name) ?? []).filter(isLiteralShellValue))];
-    if (literal.length === 0) continue;
-    if (pieces.some((other) => typeof other !== "string" && other.name === piece.name && other.plain !== true)) {
-      return "sed: an expansion form over a value the line assigns, which this classifier does not compute";
-    }
-    names.push(piece.name);
-    options.set(piece.name, [undefined, ...literal]);
-  }
-  let combinations = 1;
-  for (const name of names) {
-    combinations *= (options.get(name) as readonly (string | undefined)[]).length;
-    if (combinations > SED_SCRIPT_READINGS_MAX) return "sed: the line assigns the script's names more values than this classifier reads";
-  }
-  const readings: { text: string; placeholderAt: ReadonlySet<number> }[] = [];
-  for (let combination = 0; combination < combinations; combination += 1) {
-    const chosen = new Map<string, string | undefined>();
-    let rest = combination;
-    for (const name of names) {
-      const list = options.get(name) as readonly (string | undefined)[];
-      chosen.set(name, list[rest % list.length]);
-      rest = Math.floor(rest / list.length);
-    }
-    let text = "";
-    const placeholderAt = new Set<number>();
-    for (const piece of pieces) {
-      if (typeof piece === "string") {
-        text += piece;
-        continue;
-      }
-      const value = piece.name === null ? undefined : chosen.get(piece.name);
-      if (value === undefined || piece.plain !== true) {
-        placeholderAt.add(text.length);
-        text += SED_EXPANSION_PLACEHOLDER;
-      } else {
-        text += value;
-      }
-    }
-    readings.push({ text, placeholderAt });
-  }
-  return readings;
-}
-
-/** Is every character of this text ASCII? */
-function isAscii(text: string): boolean {
-  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 0x7f) return false;
-  return true;
-}
-
-/** sed's blanks (`ISBLANK`) and spaces (`ISSPACE`). */
-function isSedBlank(char: string | undefined): boolean {
-  return char === " " || char === "\t";
-}
-function isSedSpace(char: string | undefined): boolean {
-  return isSedBlank(char) || char === "\n" || char === "\v" || char === "\f" || char === "\r";
-}
-function isSedDigit(char: string | undefined): boolean {
-  return char !== undefined && char >= "0" && char <= "9";
-}
-
-/** No placeholder positions: a literal script ({@link sedScriptRuns}). */
-const NO_PLACEHOLDERS: ReadonlySet<number> = new Set();
-
-/** The commands GNU sed reads to the end of the command and no further (`read_end_of_cmd`). */
-const SED_PLAIN_COMMANDS = "=dDFgGhHnNpPxz}";
-
-/**
- * Does this ONE sed script (one `-e`, or the operand) hold GNU sed's `e`
- * command or the `e` flag of `s`? The reason when it does, or when it does
- * not read to its end; `null` when it reads clean.
- *
- * It is GNU sed 4.x's `compile_program`, read for extents only: addresses
- * (`/re/I`, `\cREc`, `N`, `first~step`, `$`, `+N`, `~N`, `!`), then the
- * command, then exactly what that command consumes. A regex or replacement
- * ends at its delimiter, a backslash taking the next character, a newline
- * included (`match_slash`); `a`, `i` and `c` text ends at a newline no
- * backslash takes (`read_text`), after a leading `\` and the one character
- * it takes as it is; a label ends at a space or `;`; a file name and a
- * comment at the newline. So the letter `e` in a regex, a replacement, a
- * text, a label or a file name is never read as the command (`s/e/x/`,
- * `/e/d`). Anything GNU sed refuses to compile reads as unread: refused here
- * too, and it runs nothing there.
- *
- * Each script is read alone: GNU sed starts each `-e` at a command, and
- * carries only an `a\` that ends one into the next, as text. Reading that
- * next line as commands reads more of it, never less. Linear: every step
- * moves forward.
- */
-function sedScriptRuns(script: string, placeholderAt: ReadonlySet<number> = NO_PLACEHOLDERS): string | null {
-  const unread = "sed: a script this classifier cannot read to its end may hold the e command";
-  const end = script.length;
-  let at = 0;
-  const skipBlanks = (): void => {
-    while (at < end && isSedBlank(script[at])) at += 1;
-  };
-  const skipDigits = (): void => {
-    while (at < end && isSedDigit(script[at])) at += 1;
-  };
-  const skipLine = (): void => {
-    const newline = script.indexOf("\n", at);
-    at = newline === -1 ? end : newline + 1;
-  };
-  // `match_slash`: up to the delimiter; false at a newline or the end.
-  const delimited = (delimiter: string): boolean => {
-    while (at < end) {
-      const char = script[at] as string;
-      at += 1;
-      if (char === delimiter) return true;
-      if (char === "\n") return false;
-      if (char === "\\") {
-        if (at >= end) return false;
-        at += 1;
-      }
-    }
-    return false;
-  };
-  // A delimiter GNU sed takes: one ASCII character, not a newline or a backslash.
-  // Where an expansion was read as the digit placeholder, not a digit either:
-  // the placeholder could be the delimiter ({@link sedScriptPieces}).
-  const delimiter = (): string | null => {
-    const char = script[at];
-    if (char === undefined || char === "\n" || char === "\\" || char.charCodeAt(0) > 0x7f) return null;
-    if (placeholderAt.size > 0 && isSedDigit(char)) return null;
-    at += 1;
-    return char;
-  };
-  // `read_end_of_cmd`: blanks, then the end, `;`, a newline, `}` or `#`.
-  const endOfCommand = (): boolean => {
-    skipBlanks();
-    const char = script[at];
-    if (char === undefined || char === "}" || char === "#") return true;
-    if (char === "\n" || char === ";") {
-      at += 1;
-      return true;
-    }
-    return false;
-  };
-  // `compile_address`: true when one was read, false when none, null when it does not read.
-  const address = (): boolean | null => {
-    const char = script[at];
-    if (char === "/" || char === "\\") {
-      at += 1;
-      const close = char === "\\" ? delimiter() : "/";
-      if (close === null || !delimited(close)) return null;
-      for (;;) {
-        skipBlanks();
-        if (script[at] !== "I" && script[at] !== "M") return true;
-        at += 1;
-      }
-    }
-    if (isSedDigit(char)) {
-      skipDigits();
-      skipBlanks();
-      if (script[at] === "~") {
-        at += 1;
-        skipBlanks();
-        skipDigits();
-      }
-      return true;
-    }
-    if (char === "+" || char === "~") {
-      at += 1;
-      skipBlanks();
-      skipDigits();
-      return true;
-    }
-    if (char === "$") {
-      at += 1;
-      return true;
-    }
-    return false;
-  };
-  // `read_text`: to a newline no backslash takes.
-  const text = (): void => {
-    while (at < end) {
-      const char = script[at] as string;
-      at += 1;
-      if (char === "\n") return;
-      if (char === "\\" && at < end) at += 1;
-    }
-  };
-  // `read_label`: to a space or `;`, which the loop below skips.
-  const label = (): void => {
-    skipBlanks();
-    while (at < end && !isSedSpace(script[at]) && script[at] !== ";") at += 1;
-  };
-
-  for (;;) {
-    while (at < end && (script[at] === ";" || isSedSpace(script[at]))) at += 1;
-    if (at >= end) return null;
-    const addressed = address();
-    if (addressed === null) return unread;
-    if (addressed) {
-      skipBlanks();
-      if (script[at] === ",") {
-        at += 1;
-        skipBlanks();
-        if (address() !== true) return unread;
-        skipBlanks();
-      }
-    }
-    if (script[at] === "!") {
-      at += 1;
-      skipBlanks();
-      if (script[at] === "!") return unread;
-    }
-    const command = script[at];
-    at += 1;
-    if (command === undefined) return unread;
-    if (command === "e") return "sed's e command runs a command";
-    if (SED_PLAIN_COMMANDS.includes(command)) {
-      if (!endOfCommand()) return unread;
-      continue;
-    }
-    switch (command) {
-      case "{":
-        continue;
-      case "#":
-        if (addressed) return unread;
-        skipLine();
-        continue;
-      case "l":
-      case "L":
-      case "q":
-      case "Q":
-        skipBlanks();
-        skipDigits();
-        if (!endOfCommand()) return unread;
-        continue;
-      case "a":
-      case "i":
-      case "c":
-        skipBlanks();
-        if (at >= end) return unread;
-        // `a\`: the backslash and the one character after it, taken as they are.
-        if (script[at] === "\\") at = Math.min(end, at + 2);
-        text();
-        continue;
-      case ":":
-      case "b":
-      case "t":
-      case "T":
-      case "v":
-        label();
-        continue;
-      case "r":
-      case "R":
-      case "w":
-      case "W":
-        skipLine();
-        continue;
-      case "y": {
-        const close = delimiter();
-        if (close === null || !delimited(close) || !delimited(close) || !endOfCommand()) return unread;
-        continue;
-      }
-      case "s": {
-        const close = delimiter();
-        if (close === null || !delimited(close) || !delimited(close)) return unread;
-        // `mark_subst_opts`: the flags, to the end of the command.
-        for (;;) {
-          // A shell expansion where s takes its flags: its value is a flag (one letter, `e`, runs the pattern space).
-          if (placeholderAt.has(at)) return "sed: a shell expansion stands where s takes its flags, and its value may be the e flag";
-          const flag = script[at];
-          if (flag === undefined || flag === "}" || flag === "#") break;
-          at += 1;
-          if (flag === "e") return "the e flag of sed's s runs the pattern space as a command";
-          if (flag === "w") {
-            skipLine();
-            break;
-          }
-          if (flag === "\n" || flag === ";") break;
-          if (!("gpiImM".includes(flag) || isSedDigit(flag) || isSedBlank(flag))) return unread;
-        }
-        continue;
-      }
-      default:
-        return unread;
-    }
-  }
 }
 
 // ===========================================================================
@@ -16417,7 +15788,7 @@ function classifySegmentWithVerb(
     };
   }
 
-  const ctx: RuleContext = { bin: basename, args, positionals, sub, substituted, assigned, assignments, context, argWords: segment.words.slice(cursor + 1) };
+  const ctx: RuleContext = { bin: basename, args, positionals, sub, substituted, assigned, assignments, context };
   const refined = rule.refine === undefined ? null : rule.refine(ctx);
   if (rule.refine !== undefined && refined === null) {
     return { ok: false, code: "opaque", detail: `${basename} runs inline source` };
@@ -17551,15 +16922,6 @@ export interface CommandSegmentShape {
   args: string[];
   /** What the shell may still do to each of `args` (APRV-511 fix round 3). */
   argFlags: ArgExpansion[];
-  /**
-   * Each of `args` as the line spells it ({@link LexWord.raw}), or `null`: a
-   * synthetic line spells an unchanged word so, and the classifier reads it as
-   * the line's own reading does (review-a's M1 on #721 at 1c67adef). `null`
-   * also where the word holds an unquoted glob, brace or zsh pattern character:
-   * spelled raw, it would put a live pattern back into a line that no listing
-   * narrows, so it keeps the quoted (literal) spelling it had before.
-   */
-  argSpellings: (string | null)[];
   writes: string[];
   /** Paths read through `<` (APRV-445 recheck 3, SF3c). */
   reads: string[];
@@ -17657,7 +17019,6 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       bin: words[cursor] ?? null,
       args: words.slice(cursor + 1),
       argFlags: segment.words.slice(cursor + 1).map((word) => ({ splits: word.splits, expands: word.expands })),
-      argSpellings: segment.words.slice(cursor + 1).map((word) => (word.expands || word.zshGlob !== false ? null : (word.raw ?? null))),
       writes: segment.redirects
         .filter((redirect) => redirect.op !== "<")
         .map((redirect) => redirect.target.text)
