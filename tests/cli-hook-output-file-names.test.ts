@@ -83,6 +83,10 @@ symlinkSync("sub2/../../nogate/x.md", join(ws, "glink2"));
 symlinkSync(".git", join(ws, "lngit"));
 mkdirSync(join(ws, ".approval", "inner"), { recursive: true });
 symlinkSync(".approval/inner", join(ws, "sub3"));
+// A folder link into the agent's settings folder, and a link to that link
+// (plan's M1 at 10459164: `cd cl` lands the shell in `.claude/`).
+symlinkSync(".claude", join(ws, "cl"));
+symlinkSync("cl", join(ws, "cl2"));
 const WS = realpathSync(ws);
 
 /** The hook chain's classes, or `REF:<code>` for a refused line. */
@@ -293,12 +297,34 @@ test("a piece that is a link takes its real file's class (hook), an attached nam
     // ... where main's own answer has no ask (the link pass's own; planted fault n19).
     ["D=.claude; cd $D && sed -i -e s/a/b/ settings.json", "files.write.guarded"],
     ["cd -P .claude && sed -i -e s/a/b/ settings.json", "files.write.guarded"],
+    // A cd INTO a linked folder (plan's M1 at 10459164): the name lands where the kernel puts it.
+    ["cd cl && sed -i '' 'w settings.json' ../f", "policy.core"],
+    ["cd cl && sed -i '' 's/a/b/w settings.json' ../f", "policy.core"],
+    ["cd cl; sed -i '' '1w settings.local.json' ../f", "policy.core"],
+    ["(cd cl && sed -i '' 'w settings.json' ../f)", "policy.core"],
+    ["cd cl && sed -i.bak 'w settings.json' ../f", "policy.core"],
+    ["cd ./cl/ && sed -n 'w settings.json' ../f", "policy.core"],
+    ["cd ./cl/ && sed -I '' 'w settings.json' ../f", "policy.core"],
+    ["cd cl2 && sed -i '' 'w settings.json' ../f", "policy.core"],
+    ["cd ./sub3/ && sed -n 'w ../env' ../f", "policy.core"],
+    ["cd lngit && sed -i '' 'w config' ../f", "vcs.history.rewrite"],
   ];
   for (const [line, cls] of rows) {
     const got = classes(line);
     if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test("plan's three surviving mutants at 10459164: a glued lower-case name, the link cap, a glued home path", () => {
+  // mu01: letter case folded inside a glued piece (BSD wrote APPROVAL.md on this case-folding volume).
+  assert.ok(classes("sed -i '' 's/a/b/wapproval.md' f").includes("policy.core"));
+  assert.ok(classes("sed -i '' 's/x/y/;wagents.md' f").includes("policy.edit"));
+  // mu07: past the link pass's cap the line is the guarded ask, never an allow.
+  const many = Array.from({ length: 300 }, (_, at) => `s/a/a${String(at)}/`).join(";");
+  assert.ok(classes(`sed -i '' '${many};w lnk' f`).includes("files.write.guarded"));
+  // mu17: the hook's home anchors read inside a glued piece.
+  assert.ok(classes(`sed -i '' 's/a/b/w${HOME}/.zshrc' f`).includes("files.write.guarded"));
 });
 
 test("main's every-word reading of a read's script stays (the boundary: main's passes unchanged, the name rule beside)", () => {

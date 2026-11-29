@@ -6868,8 +6868,11 @@ export function refineNameLinks(
           guardedWhy.push(`\`${name}\` holds a \`..\` that passes a link and does not resolve`);
           continue;
         }
-        // Walked by the real path (a `..` after a linked folder): that path is judged, whatever it is.
-        if (diverged) take(shape, name, lexical);
+        // Walked by the real path (a `..` after a linked folder), or the folder
+        // the line stands in is itself reached through a link (`cd cl` with
+        // `cl -> .claude`: the text lands in `cl/`, the kernel in `.claude/`):
+        // the real landing is judged, whatever it is.
+        if (diverged || lexical !== resolvePathSegments(dir, spelled)) take(shape, name, lexical);
         const stat = lstatOf(lexical);
         if (stat === null) {
           const parent = realOf(dirname(lexical));
