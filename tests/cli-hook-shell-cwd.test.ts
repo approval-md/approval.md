@@ -448,3 +448,78 @@ test("M2: a rewrite or a push is read in the checkout the shell stands in, not l
   // An event cwd the hook cannot place lowers nothing.
   assert.equal(verdict("git commit --amend -m y", undefined, rgate), "deny:vcs.history.rewrite");
 });
+
+/** Inside the gate, by its spelled or its real path. */
+function insideGate(path: string): boolean {
+  return [dir, realpathSync(dir)].some((gate) => path === gate || path.startsWith(`${gate}/`));
+}
+
+test("symlinked stands: a relative delete, copy or write takes the strictest of its lexical and its physical reading", () => {
+  // Outside the gate, a link into it; inside, a link out of it; `..` through links where the lexical and the physical parents differ.
+  const intoClaude = join(home, "intoclaude");
+  symlinkSync(join(dir, ".claude"), intoClaude);
+  const outOfGate = join(dir, "out");
+  symlinkSync(other, outOfGate);
+  const claudeOut = join(dir, ".claude", "out");
+  symlinkSync(other, claudeOut);
+  const workflowsOut = join(dir, ".github", "workflows", "out");
+  symlinkSync(other, workflowsOut);
+  mkdirSync(join(home, ".ssh", "sub"), { recursive: true });
+  const intoSub = join(home, "via");
+  symlinkSync(join(home, ".ssh", "sub"), intoSub);
+  const sshOut = join(home, ".ssh", "out");
+  symlinkSync(other, sshOut);
+  const sshIn = join(home, ".ssh", "in");
+  symlinkSync(join(dir, "src"), sshIn);
+  const dest = join(other, "c");
+  // [shell, its word, the word's lexical spelling, its physical one]
+  const words: (readonly [shell: string, word: string, lexical: string, physical: string])[] = [
+    [intoClaude, "settings.json", join(intoClaude, "settings.json"), join(dir, ".claude", "settings.json")],
+    [intoClaude, "../APPROVAL.md", join(home, "APPROVAL.md"), join(dir, "APPROVAL.md")],
+    [outOfGate, "notes.txt", join(outOfGate, "notes.txt"), join(other, "notes.txt")],
+    [outOfGate, "../APPROVAL.md", join(dir, "APPROVAL.md"), join(home, "APPROVAL.md")],
+    [outOfGate, "../.claude/settings.json", join(dir, ".claude", "settings.json"), join(home, ".claude", "settings.json")],
+    // Only the lexical reading finds these: a copy's source is no landing, so the write pass does not judge it, and its text names no guarded folder.
+    [claudeOut, "../settings.json", join(dir, ".claude", "settings.json"), join(home, "settings.json")],
+    [workflowsOut, "../ci.yml", join(dir, ".github", "workflows", "ci.yml"), join(home, "ci.yml")],
+    [intoSub, "../id_ed25519", join(home, "id_ed25519"), join(home, ".ssh", "id_ed25519")],
+    [sshOut, "../id_ed25519", join(home, ".ssh", "id_ed25519"), join(home, "id_ed25519")],
+    [sshIn, "../id_ed25519", join(home, ".ssh", "id_ed25519"), join(dir, "id_ed25519")],
+  ];
+  const wrong: string[] = [];
+  for (const [shell, word, lexical, physical] of words) {
+    for (const [line, twin] of [
+      [`rm ${word}`, (path: string) => `rm ${path}`],
+      [`cp ${word} ${dest}`, (path: string) => `cp ${path} ${dest}`],
+      [`echo x > ${word}`, (path: string) => `echo x > ${path}`],
+    ] as const) {
+      for (const [shape, of, decide] of [
+        ["live", classesLive, verdictLive],
+        ["event cwd", classes, verdict],
+      ] as const) {
+        const have = of(line, shell);
+        const need = new Set<string>();
+        let denied = false;
+        for (const path of [lexical, physical]) {
+          const got = of(twin(path), shell);
+          if (typeof got === "string") continue;
+          // Scope is where the kernel lands, outside the gate: the physical path's. Inside the gate a delete's absolute
+          // spelling is out of scope by rm's own rule, its relative one the workspace delete it is; and a lexical
+          // spelling is no landing (`/var/tmp/a` lands in the scratch root `/private/var/tmp`). The guarded classes count from both.
+          const scoped = path === physical && !insideGate(path);
+          const counted = got.filter((cls) => PROTECTED.includes(cls) && (scoped || !cls.endsWith(".out_of_scope")));
+          for (const cls of counted) need.add(cls);
+          if (counted.length > 0 && decide(twin(path), shell).startsWith("deny:")) denied = true;
+        }
+        if (typeof have === "string") continue; // refused outright: stricter still
+        const missing = [...need].filter((cls) => !have.includes(cls));
+        if (missing.length > 0) wrong.push(`${shape}, shell ${shell.slice(home.length)}: ${line} lacks ${missing.join(",")} (${have.join(",")})`);
+        if (denied && !decide(line, shell).startsWith("deny:")) wrong.push(`${shape}, shell ${shell.slice(home.length)}: ${line} is not denied where a twin is`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+  // Scope is judged where the kernel lands, never from a lexical spelling: on macOS `/var/tmp` is the scratch root `/private/var/tmp`.
+  const scratch = classes("cd /var/tmp; rm -f approval-md-none.o", dir);
+  assert.ok(typeof scratch !== "string" && !scratch.includes("files.delete.out_of_scope"), String(scratch));
+});
