@@ -681,9 +681,11 @@ export function refineGitDirWrites(
     // redirection spelled the same (`sed -n 'w .g*t/x' f > .g*t/x`) is only
     // a shell word.
     const readsOnly = reads || segment.rule === "redirect-write";
-    const sedNames = bin === "sed" && readsOnly ? readWriteTargets(bin, shape.args).filter((word) => word.length > 0) : [];
+    // `sed -i` too (review-a's M2 on #721): its script's `w` files are written
+    // whatever the in-place edit makes the segment's class.
+    const sedNames = bin === "sed" ? readWriteTargets(bin, shape.args).filter((word) => word.length > 0) : [];
     const readOutputs = bin === null || bin === "sed" ? [] : readWriteTargets(bin, shape.args).filter(pathOrPattern);
-    const named = readsOnly ? readOutputs : bin === "git" ? gitWrites : writeWords(shape.args).filter(pathOrPattern);
+    const named = readsOnly ? readOutputs : bin === "git" ? gitWrites : [...writeWords(shape.args).filter(pathOrPattern), ...readOutputs];
     // A word repeated in the segment is placed once (`cp README.md d*/x
     // d*/x …`, the 4,000 words of #682's continuation cost line): the same
     // word from the same directories lands where it landed the first time,

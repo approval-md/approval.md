@@ -6242,11 +6242,25 @@ export function refineWriteLandings(
     // Each argv word the pass reads as written, spelled from the start where
     // that is guarded; a `key=value` word (`of=`, `--output=`) by its value.
     const alternatives = shape.args.map((arg): string[] => {
+      // A sed script word: its `w` file spelled in place, then the word whole (`sed -i` writes every operand).
+      if (basename(shape.bin as string) === "sed") {
+        const named = sedNameRespelled(arg, candidates, guarded, () => add([{ cls: WRITE_GUARDED_CLASS, rule: WRITE_UNREADABLE_RULE, path: arg }]));
+        if (named.length > 0) return [...named, ...(candidates.has(arg) ? guarded(arg) : [])];
+      }
       if (candidates.has(arg)) return guarded(arg);
       const keyed = /^(-{0,2}[A-Za-z][A-Za-z0-9_-]*=)(.+)$/u.exec(arg);
       if (keyed !== null && candidates.has(keyed[2] as string)) return guarded(keyed[2] as string).map((spelling) => `${keyed[1] as string}${spelling}`);
       return [];
     });
+    // A file the program names from its words without spelling it as one
+    // (build-2's sweep: `curl -O URL`'s last segment, `gunzip F.gz`'s `F`,
+    // `file -C`'s `.mgc`): no argv word carries it, so it is judged as the
+    // redirection onto it would be.
+    const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
+    for (const word of candidates) {
+      if (spelledWords.has(word)) continue;
+      for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
+    }
     // A fold, not `Math.max(...)`: a line may hold more argv words than a call takes arguments (a spread over
     // 160,000 words overflowed the stack, and the hook answered hook-io for a line main reads).
     const most = alternatives.reduce((longest, each) => Math.max(longest, each.length), 0);
@@ -6612,6 +6626,37 @@ const GLOB_TIME_LIMIT_MS = 250;
 
 /** The most words of one segment, each with several spellings, re-read one spelling at a time (a cost bound). */
 const RESOLVED_ARGV_LINES = 16;
+
+/** The most `w`/`W` letters of one sed word looked at for a file name to spell again (a cost bound; past it, guarded). */
+const SED_NAME_LETTERS = 16;
+
+/**
+ * A sed script word with its `w` file spelled from the line's start (build-2,
+ * review-a's M2 on #721): the name sits inside the word (`'w log/x'`, `'s/a/b/w
+ * log/x'`), the rest of its line after a `w` or `W`, as `readWriteTargets`
+ * reads it. Each guarded spelling of the first such name that is a candidate,
+ * in place; `[]` where there is none. A word with more letters to look at
+ * than {@link SED_NAME_LETTERS} calls `unread` (guarded) and gives `[]`.
+ */
+function sedNameRespelled(arg: string, candidates: ReadonlySet<string>, guarded: (word: string) => string[], unread: () => void): string[] {
+  let letters = 0;
+  for (let at = 0; at < arg.length; at += 1) {
+    if (arg[at] !== "w" && arg[at] !== "W") continue;
+    letters += 1;
+    if (letters > SED_NAME_LETTERS) {
+      unread();
+      return [];
+    }
+    const lineEnd = arg.indexOf("\n", at);
+    const end = lineEnd === -1 ? arg.length : lineEnd;
+    const rest = arg.slice(at + 1, end);
+    const name = rest.replace(/^[ \t]+/u, "");
+    if (name.length === 0 || !candidates.has(name)) continue;
+    const start = end - name.length;
+    return guarded(name).map((spelling) => `${arg.slice(0, start)}${spelling}${arg.slice(end)}`);
+  }
+  return [];
+}
 
 /** The most patterns of one segment listed on the disk (a cost bound: each is a directory read). */
 const PATTERN_LISTINGS = 64;

@@ -5775,17 +5775,57 @@ function isLongAttachedOption(word: string): boolean {
  * operand, `sed`'s `w` command and the `w` flag of `s` in a script given on
  * the line, and `tree -o <file>`. Every other command the table reads
  * (`cat`, `grep`, `head`, `cut`, `jq`, `diff`, `ls`, `wc` and the rest) names
- * no file it writes. A `sed -f` script file cannot be read here.
+ * no file it writes.
+ *
+ * Output-file options (build-2, the sweep after review-a's M2/M3 on #721):
+ * the programs the classifier lists whose own options name a file or a
+ * directory they write, read from this Mac's manual pages and `--help` and
+ * GNU's: `tar`'s archive on a create (`-f`, `--file`, GNU's `-g` /
+ * `--listed-incremental`), its `-C` / `--directory` on an extract and GNU's
+ * `--index-file` / `--volno-file` in any mode; `base64 -o` / `--output`;
+ * the file `gunzip` lands in (each operand less its suffix); `file -C`'s
+ * compiled `<magic>.mgc`; and `gh run|release download -D` / `--dir` and
+ * `gh release download -O` / `--output`. Every value is judged where it
+ * lands, with its true class, whatever class the segment took (a read, a
+ * workspace write, a commit). An output the text cannot place (a `sed -f`
+ * script, `gunzip -N`'s stored name, `tree -R`'s `00Tree.html` in every
+ * folder it walks) is {@link SUBSTITUTION_SENTINEL}, which the hook judges as
+ * the guarded write it judges `> $(…)` as.
  */
 export function readWriteTargets(bin: string, args: readonly string[]): string[] {
+  const named = ownOutputs(bin, args);
+  // A sed script read from a file (`-f`, `--file`) may write any file.
+  return bin === "sed" && args.some(namesSedScriptFile) ? [...named, SUBSTITUTION_SENTINEL] : named;
+}
+
+/** Does this sed word read a script from a file (`-f`, `-nf`, `--file`, `--fi=`)? */
+function namesSedScriptFile(arg: string): boolean {
+  return /^--fil?e?(=|$)/u.test(arg) || /^-[nEralsuz]*f/u.test(arg);
+}
+
+/** {@link readWriteTargets}' table, a sed script file aside. */
+function ownOutputs(bin: string, args: readonly string[]): string[] {
   switch (bin) {
+    case "tar":
+      return tarOutputs(args);
+    case "base64":
+      return optionOutputs(args, "o", "bi", ["--output"], ["--break", "--input"]);
+    case "gunzip":
+      return gunzipOutputs(args);
+    case "file":
+      return fileCompileOutputs(args);
+    case "gh":
+      return ghDownloadOutputs(args);
     case "sort":
       return optionOutputs(args, "o", "kStT", ["--output"], [
         "--key", "--field-separator", "--buffer-size", "--temporary-directory", "--batch-size",
         "--compress-program", "--random-source", "--files0-from", "--parallel",
       ]);
     case "tree":
-      return optionOutputs(args, "o", "LPIHT", [], ["--filelimit", "--charset", "--timefmt", "--sort"]);
+      return [
+        ...optionOutputs(args, "o", "LPIHT", [], ["--filelimit", "--charset", "--timefmt", "--sort"]),
+        ...(args.some((arg) => /^-[A-Za-z]*R/u.test(arg)) ? [SUBSTITUTION_SENTINEL] : []),
+      ];
     case "uniq":
       return uniqOutput(args);
     case "sed":
@@ -5793,6 +5833,95 @@ export function readWriteTargets(bin: string, args: readonly string[]): string[]
     default:
       return [];
   }
+}
+
+/** The value of each long option `args` spells by one of `names` or a prefix of one of at least `least` characters. */
+function longOptionValues(args: readonly string[], names: readonly string[], least: number): string[] {
+  const values: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (arg === "--") break;
+    if (!arg.startsWith("--")) continue;
+    const equals = arg.indexOf("=");
+    const name = equals === -1 ? arg : arg.slice(0, equals);
+    if (name.length < least || !names.some((option) => option.startsWith(name))) continue;
+    const value = equals === -1 ? args[at + 1] : arg.slice(equals + 1);
+    if (value !== undefined) values.push(value);
+    if (equals === -1) at += 1;
+  }
+  return values;
+}
+
+/** `tar`'s outputs: the archive a create writes, the folder an extract fills, GNU's index and volume files. */
+function tarOutputs(args: readonly string[]): string[] {
+  const letters = tarModeLetters(args);
+  const creating = ["c", "r", "u", "A"].some((letter) => letters.includes(letter)) || hasFlag(args, TAR_CREATE_FLAGS);
+  const extracting = letters.includes("x") || hasFlag(args, TAR_EXTRACT_FLAGS);
+  const named = (values: readonly (string | null)[]): string[] => values.filter((value): value is string => value !== null);
+  return [
+    ...(creating ? [...named(tarFlagValue(args, "f", ["--file"])), ...named(tarFlagValue(args, "g", ["--listed-incremental"]))] : []),
+    ...(extracting ? named(tarFlagValue(args, "C", ["--directory"])) : []),
+    ...longOptionValues(args, ["--index-file", "--volno-file"], 5),
+  ];
+}
+
+/**
+ * The files `gunzip` writes: each operand less a compressed suffix (`F.gz`,
+ * `F-gz`, `F.z`, `F.Z`, `F.bz2`… to `F`; `F.tgz` and `F.taz` to `F.tar`),
+ * less its last extension whatever it is (over-included), and less the
+ * `-S` / `--suffix` it names. With `-N` / `--name` the name stored in the
+ * file is restored, which the text cannot read. The stdout, test and list
+ * forms write nothing.
+ */
+function gunzipOutputs(args: readonly string[]): string[] {
+  if (hasShortFlag(args, ["c", "t", "l"]) || hasFlag(args, ["--stdout", "--to-stdout", "--test", "--list"])) return [];
+  const suffixes = [...optionOutputs(args, "S", "", ["--suffix"], []), "-gz", "_z", "-z"];
+  const restoring = hasShortFlag(args, ["N"]) || longOptionValues(args, ["--name"], 6).length > 0 || args.includes("--name");
+  const out: string[] = [];
+  let ended = false;
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (!ended && arg === "--") {
+      ended = true;
+      continue;
+    }
+    if (!ended && arg.startsWith("-") && arg !== "-") {
+      if (arg === "-S" || arg === "--suffix") at += 1;
+      continue;
+    }
+    if (arg === "-") continue;
+    const slash = arg.lastIndexOf("/");
+    const dot = arg.lastIndexOf(".");
+    if (dot > slash + 1) out.push(arg.slice(0, dot));
+    if (/\.t[ag]z$/iu.test(arg)) out.push(`${arg.slice(0, -3)}tar`);
+    for (const suffix of suffixes) if (suffix.length > 0 && arg.length > suffix.length && arg.endsWith(suffix)) out.push(arg.slice(0, -suffix.length));
+    if (restoring) out.push(`${arg.slice(0, slash + 1)}${SUBSTITUTION_SENTINEL}`);
+  }
+  return out;
+}
+
+/** `file -C` (`--compile`) writes `<magic>.mgc` into the working directory, for each `-m` file (`magic` by default). */
+function fileCompileOutputs(args: readonly string[]): string[] {
+  if (!args.some((arg) => arg === "--compile" || /^-[A-Za-z]*C/u.test(arg))) return [];
+  const magic = optionOutputs(args, "m", "eFfMP", ["--magic-file"], ["--exclude", "--separator", "--files-from", "--parameter"]);
+  const names = (magic.length === 0 ? ["magic"] : magic).flatMap((value) => value.split(":"));
+  return names.filter((name) => name.length > 0).map((name) => `${name.slice(name.lastIndexOf("/") + 1)}.mgc`);
+}
+
+/**
+ * The folders and files `gh run download` and `gh release download` write
+ * into: `-D` / `--dir`, and a release's `-O` / `--output`. pflag also reads
+ * `-D=x` as `x`.
+ */
+function ghDownloadOutputs(args: readonly string[]): string[] {
+  if (args[1] !== "download" || (args[0] !== "run" && args[0] !== "release")) return [];
+  const rest = args.slice(2);
+  const skipping = ["--name", "--pattern", "--repo", "--archive", "--skip-existing"];
+  const values = [
+    ...optionOutputs(rest, "D", "npRAO", ["--dir"], skipping),
+    ...(args[0] === "release" ? optionOutputs(rest, "O", "npRAD", ["--output"], skipping) : []),
+  ];
+  return values.flatMap((value) => (value.startsWith("=") ? [value, value.slice(1)] : [value]));
 }
 
 /**
@@ -5873,6 +6002,7 @@ function sedScripts(args: readonly string[]): string[] {
   const scripts: string[] = [];
   let fromFile = false;
   let first: string | undefined;
+  let inPlaceWord: string | undefined;
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (arg === "-e" || arg === "--expression" || /^-[nEralsuz]+e$/u.test(arg)) {
@@ -5886,13 +6016,20 @@ function sedScripts(args: readonly string[]): string[] {
     } else if (arg === "-f" || arg === "--file" || arg.startsWith("--file=") || /^-[nEralsuz]*f/u.test(arg)) {
       fromFile = true;
       if (arg === "-f" || arg === "--file") at += 1;
-    } else if (arg === "-I" || arg === "-i") {
-      continue;
+    } else if (arg === "-I" || arg === "-i" || /^-[nEralsuz]+[iI]$/u.test(arg)) {
+      // BSD sed's `-i` takes the next word as its suffix (`-i ""`, `-i .bak`)
+      // and GNU's takes none, so that word is read both ways: a suffix, and
+      // the script (review-a's M2 on #721).
+      const next = args[at + 1];
+      if (next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
+        inPlaceWord = next;
+        at += 1;
+      }
     } else if (!arg.startsWith("-") && first === undefined) {
       first = arg;
     }
   }
-  if (scripts.length === 0 && !fromFile && first !== undefined) scripts.push(first);
+  if (scripts.length === 0 && !fromFile) scripts.push(...[first, inPlaceWord].filter((word): word is string => word !== undefined));
   return scripts;
 }
 
@@ -10090,9 +10227,18 @@ export function fetchOutputs(
   /** Fix round 3 (S(open)): the word at `at`, in `slot`, may become an option. */
   const unknowable = (at: number, slot: "option" | "value"): boolean =>
     at < args.length && argvWordUnknowable(args[at] as string, flags[at] ?? LITERAL_ARG, slot);
+  // The operands (the URLs), and the options seen by name, for the file a
+  // URL itself names (build-2's sweep): `curl -O URL` and `wget URL` write
+  // the URL's last path segment.
+  const operands: string[] = [];
+  const seen = new Set<string>();
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
-    if (arg === "--") break;
+    if (arg === "--") {
+      operands.push(...args.slice(at + 1));
+      break;
+    }
+    if (!arg.startsWith("-") || arg === "-") operands.push(arg);
     if (unknowable(at, "option")) {
       unknown ??= arg;
       continue;
@@ -10106,6 +10252,7 @@ export function fetchOutputs(
         unknown ??= arg;
         continue;
       }
+      seen.add(Object.keys(longTable).find((known) => longTable[known] === option) ?? name);
       let value: string | undefined;
       if (option.value) {
         value = eq === -1 ? args[at + 1] : arg.slice(eq + 1);
@@ -10130,6 +10277,7 @@ export function fetchOutputs(
           // `-nv`, `-nc`, `-nd`, `-nH`, `-np`: wget reads every letter after
           // `n` as one of those; any other letter there is not a known form.
           if (!/^[vcdHp]+$/u.test(letters.slice(index + 1))) unknown ??= arg;
+          for (const each of letters.slice(index + 1)) seen.add(`-n${each}`);
           break;
         }
         const option = shortTable[letter];
@@ -10137,6 +10285,7 @@ export function fetchOutputs(
           unknown ??= arg;
           break;
         }
+        seen.add(`-${letter}`);
         if (option.value) {
           const rest = letters.slice(index + 1);
           let value: string | undefined = rest;
@@ -10166,7 +10315,59 @@ export function fetchOutputs(
     }
   }
   if (bin === "wget" && (!named || remote)) directories.push(directory ?? ".");
+  // The file a URL names (build-2's sweep): `curl -O` / `--remote-name(-all)`
+  // and a `wget` with no `-O` write the URL's last path segment into the
+  // folder (`curl -O https://e/APPROVAL.md` writes `./APPROVAL.md`; wget
+  // keeps an existing file and writes `.1` beside it, except with `-c`,
+  // `-N` or a recursion, so the name is judged). wget's `-x`, and a
+  // recursion without `-nd`, write the URL's path below the folder, with and
+  // without its host (`-nH`). A URL the text cannot read, or that curl may
+  // glob, is a file the text cannot name. A rule main has not: off in main's
+  // pass, and main's pass joins the line wherever one is read (the seam).
+  const landingDir = (directory as string | null) ?? ".";
+  if (!mainRulesOnly && ((bin === "curl" && remote) || (bin === "wget" && !named && !seen.has("spider")))) {
+    if (operands.length > 0) markGlobWriteFired();
+    const tree =
+      bin === "wget" &&
+      ["-x", "force-directories", "-r", "recursive", "-m", "mirror", "-p", "page-requisites"].some((name) => seen.has(name)) &&
+      !seen.has("-nd") &&
+      !seen.has("no-directories");
+    for (const operand of operands) {
+      for (const name of urlLandings(operand, tree, seen.has("cut-dirs"))) {
+        files.push(landingDir === "." ? name : `${landingDir.replace(/\/+$/u, "")}/${name}`);
+      }
+    }
+  }
   return { files: files.filter((file) => file !== "-"), directories, unknown, sources, sourceUnknown };
+}
+
+/**
+ * The names a download of `url` lands under, relative to its folder: the
+ * last path segment, as written and percent-decoded, and with `tree` the
+ * whole path, with its host and without. `[]` for a URL with no path (a
+ * default page, or curl's refusal). {@link SUBSTITUTION_SENTINEL} for one
+ * the text cannot read (a variable, a substitution, curl's `{…}` and
+ * `[…]` globs) or a `--cut-dirs` it cannot count.
+ */
+function urlLandings(url: string, tree: boolean, cut: boolean): string[] {
+  if (/[$`{}[\]]/u.test(url) || (tree && cut)) return [SUBSTITUTION_SENTINEL];
+  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.exec(url);
+  const rest = scheme === null ? url : url.slice(scheme[0].length);
+  const slash = rest.indexOf("/");
+  if (slash === -1) return [];
+  const path = rest.slice(slash + 1).split(/[?#]/u)[0] ?? "";
+  const spellings = (text: string): string[] => {
+    try {
+      const decoded = decodeURIComponent(text);
+      return decoded === text ? [text] : [text, decoded];
+    } catch {
+      return [text];
+    }
+  };
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const out = name.length === 0 ? [] : spellings(name);
+  if (tree && path.length > 0) for (const each of spellings(path)) out.push(each, `${rest.slice(0, slash)}/${each}`);
+  return out;
 }
 
 /**
@@ -15793,17 +15994,28 @@ function classifySegmentWithVerb(
     };
   }
 
-  // GLOB-WRITE: a read-class command that writes a file through its own words
-  // (`sort -o F`, `uniq in F`, sed's `w F`; {@link readWriteTargets}) writes
+  // GLOB-WRITE: a command that writes a file through its own words (`sort -o
+  // F`, `uniq in F`, sed's `w F`, `tar --file=F`; {@link readWriteTargets})
+  // or through git's (`git log --output=F`; {@link gitWriteTargets}) writes
   // that file, so a protected one, spelled plainly, by a pattern or by a
-  // `${…}` default, takes its class as a redirection onto it would.
-  if (cls.startsWith("read.") && !mainRulesOnly) {
-    const written = strictestProtectedWrite(readWriteTargets(basename, args), protectedPaths, inexact, false, glob);
-    if (written !== null) {
-      markGlobWriteFired();
-      return { ok: true, class: written.surface, rule: "protected-path", path: written.path, ...besideProtected(written.surface, [written]) };
-    }
+  // `${…}` default, takes its class as a redirection onto it would. Whatever
+  // the segment's class (build-2, review-a's M2 and M3 on #721): `sed -i`
+  // is a workspace write and `git stash show` a commit, and each still
+  // writes the file it names. A read answers with it here; any other class
+  // takes it beside its own protected scan below.
+  const outputs = mainRulesOnly || cls === GATE_SELF_CLASS ? [] : [...readWriteTargets(basename, args), ...(basename === "git" ? gitWriteTargets(args) : [])];
+  const outputWritten = outputs.length === 0 ? null : strictestProtectedWrite(outputs, protectedPaths, inexact, false, glob);
+  if (outputWritten !== null) markGlobWriteFired();
+  if (outputWritten !== null && cls.startsWith("read.")) {
+    return { ok: true, class: outputWritten.surface, rule: "protected-path", path: outputWritten.path, ...besideProtected(outputWritten.surface, [outputWritten]) };
   }
+  // A writer's `--option=value` (`eslint --output-file=F`, `tsc --outFile=F`,
+  // `tar --create --file=F`): the value is judged as the same word spelled
+  // after the option is (`--output-file F`, a positional), with the prose skip.
+  const joinedValues = mainRulesOnly || !cls.startsWith("files.write.") ? [] : args.filter((arg) => arg.startsWith("--") && arg.includes("=")).map((arg) => arg.slice(arg.indexOf("=") + 1));
+  const joinedWritten = joinedValues.length === 0 ? null : strictestProtectedWrite(joinedValues, protectedPaths, inexact, true, glob);
+  if (joinedWritten !== null) markGlobWriteFired();
+  const ownWritten = strongerProtected(outputWritten, joinedWritten);
 
   // A protected path anywhere in an effectful segment takes that path's class:
   // the command is editing the gate, whatever else it is doing. Every
@@ -15855,7 +16067,7 @@ function classifySegmentWithVerb(
       const plain = patterned.length === 0 ? null : strictestProtected(patterned, protectedPaths, true);
       const read = patterned.length === 0 ? null : strictestProtectedWrite(patterned, protectedPaths, writtenInexact, true, glob);
       const raised = read !== null && (plain === null || protectedRank(read.surface) < protectedRank(plain.surface));
-      const answer = raised ? (strongerProtected(outranking, read) ?? outranking) : outranking;
+      const answer = strongerProtected(raised ? (strongerProtected(outranking, read) ?? outranking) : outranking, ownWritten) ?? outranking;
       return {
         ok: true,
         class: answer.surface,
@@ -15929,7 +16141,7 @@ function classifySegmentWithVerb(
     // of 79150dc4, a).
     const namedOperand = strongerProtected(operandNamed, landedNamed === null ? null : { ...landedNamed, others: [] });
     const parentNamed = organParent.named;
-    const named = strongerProtected(namedOperand, parentNamed === null ? null : { ...parentNamed, others: [] });
+    const named = strongerProtected(strongerProtected(namedOperand, parentNamed === null ? null : { ...parentNamed, others: [] }), ownWritten);
     const touched = strongerProtected(named, besideRead === null ? strictestProtected(readTargets, protectedPaths) : besideRead.fed);
     if (touched !== null) {
       return {
@@ -16002,7 +16214,10 @@ function classifySegmentWithVerb(
     // ({@link sedLiteralGitWrite}), and as a shell word, since the shell
     // expands an unquoted script word before sed sees it (`-e
     // w.g{i,}t/config` reaches sed as `w.git/config`).
-    const sedLiteral = basename === "sed" && readBeforeRedirect;
+    // With `-i` too (review-a's M2): the in-place write is a workspace write,
+    // and its script's `w` files are still read as sed reads them. A rule
+    // main has not: off in main's pass, which joins the line where it hits.
+    const sedLiteral = basename === "sed" && (readBeforeRedirect || !mainRulesOnly);
     const named =
       basename === "git"
         ? gitWriteTargets(args)
@@ -16021,6 +16236,7 @@ function classifySegmentWithVerb(
           gitWriteRefinement([], readOutputs, context.shellDir, true, context.lineNamesGit === true))
         : null);
     if (gitWrite !== null) {
+      if (sedLiteral && !readBeforeRedirect) markGlobWriteFired();
       return { ok: true, ...gitWrite, ...(sandbox === null ? {} : { sandbox }) };
     }
   }
