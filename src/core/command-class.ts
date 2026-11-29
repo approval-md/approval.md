@@ -6231,6 +6231,13 @@ function sedScripts(args: readonly string[]): string[] {
   }
   if (scripts.length === 0 && !fromFile) scripts.push(...[first, inPlaceWord].filter((word): word is string => word !== undefined));
   else if (all && first !== undefined && !afterScriptOption) scripts.push(first);
+  // GNU's `-l N` (and `--line-length N`) takes the next word, BSD's `-l`
+  // none, so which word is the script depends on the program: with any `-l`
+  // form, every word that is no option may be a script (the coordinator's
+  // closed answer; they are files to {@link sedReading} as before).
+  if (all && args.some((arg) => (arg.startsWith("--") ? spellsLongOption(arg, "--line-length", 3) : sedGnuShort(arg)?.letter === "l"))) {
+    scripts.push(...args.filter((arg) => !arg.startsWith("-")));
+  }
   return scripts;
 }
 
