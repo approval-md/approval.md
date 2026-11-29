@@ -109,11 +109,20 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   ['sed -n "${A:-3}p" README.md', "read.shell sed-read"],
   // A braced expansion ends at its matching brace (planted fault g06).
   ['sed -n "${A:-${B}}p" README.md', "read.shell sed-read"],
-  ['sed "s/a/b/$N" README.md', "read.shell sed-read"],
   ['sed -n "p;${A}p" README.md', "read.shell sed-read"],
   ['sed "s/a/b/;${N}q" README.md', "read.shell sed-read"],
   // `{1}`: an address on `}`, which GNU sed refuses to compile, so it runs nothing; main reads it.
   ['sed "{$A}" README.md', "read.shell sed-read"],
+  // A value the line assigns or spells, read as the shell hands it: no e, so main's answer (fold item B).
+  ['V=1.2.3; sed -i "s/version = .*/version = $V/" README.md', "read.shell assignment | files.write.workspace sed-in-place"],
+  ['OLD=foo NEW=bar; sed "s/$OLD/$NEW/" README.md', "read.shell assignment | read.shell sed-read"],
+  // A computed value keeps the placeholder: what it could hold is not modelled.
+  ['V=$(git describe); sed "s/x/$V/" README.md', "read.shell assignment | read.shell sed-read"],
+  ['A=$B; sed -n "${A}p" README.md', "read.shell assignment | read.shell sed-read"],
+  // Operator forms on a name the line does not assign stay read.
+  ['sed -n "${#A}p" README.md', "read.shell sed-read"],
+  ['sed "s/x/${A%.*}/" README.md', "read.shell sed-read"],
+  ['sed "s/x/${A//x/y}/" README.md', "read.shell sed-read"],
   // The positions 7261cee1 read and 88bd908b refused.
   ['sed "s/a/$B/" README.md', "read.shell sed-read"],
   ['sed "s/$A/b/" README.md', "read.shell sed-read"],
@@ -162,6 +171,39 @@ const RESIDUE: readonly string[] = [
   'sed "s1${#A}1x1" README.md',
   // The shell keeps this `$` (it ends a double-quoted part) but the lexer's word text cannot tell it from `$p`.
   'sed -n "$"p README.md',
+  // Fold item C: an expansion where s takes its flags; its value is a flag, and `e` needs no delimiter.
+  'sed "s/a/b/$A" README.md',
+  'sed "s/a/b/g$F" README.md',
+  'sed "s/a/b/${N}" README.md',
+  'sed "s/a/b/$#" README.md',
+  'sed "s/a/b/$N" README.md',
+  // An operator form on a name the line assigns: refused rather than computed.
+  'A=foo.txt; sed "s/x/${A%.*}/" README.md',
+];
+
+/**
+ * Fold items A and B: each runs ./x in bash 5.2 with GNU sed 4.9 (marker, a local Debian container), and
+ * 9d73939e allowed each. A: bash ends `${A:-{}` at its first `}` and hands sed `s/a/{/e;#}/`. B: a value on
+ * the line (an assignment, every one of them, or a default form's word), `$'…'` decoded.
+ */
+const VISIBLE_VALUE_RUNS: readonly string[] = [
+  'sed "s/a/${A:-{}/e;#}/" README.md',
+  "A='1e ./x;#'; sed -n \"${A}p\" README.md",
+  "A=$'1e ./x\\n1'; sed -n \"${A}p\" README.md",
+  'sed -n "${A:-1e ./x;#}p" README.md',
+  'A=e; sed "s/x/x/$A" README.md',
+  'A=x; A=e; sed "s/a/b/;${A}p" README.md',
+];
+
+/** The npm config verb (fold): an option word of unknown arity before the subcommand or the verb may take the next word. */
+const NPM_SHIFTED: readonly string[] = [
+  "npm config --tag get edit",
+  "npm config --registry list edit",
+  "npm --registry help config edit",
+  "npm config -- get edit",
+  "pnpm config --tag get edit",
+  "yarn config --tag get edit",
+  "bun config --tag get edit",
 ];
 
 /** Lines whose answer is pinned: S1's numbers read again, `$` that is sed's own, the tools without a program word. */
@@ -171,7 +213,6 @@ const PINNED: readonly (readonly [string, string])[] = [
   ['sed -n "$?p" README.md', "read.shell sed-read"],
   ['sed -n "1,$$p" README.md', "read.shell sed-read"],
   ['sed -n "${#x}p" README.md', "read.shell sed-read"],
-  ['sed "s/a/b/$#" README.md', "read.shell sed-read"],
   // A `$` the shell leaves as it is.
   ["sed -n '$p' README.md", "read.shell sed-read"],
   ['sed -n "1,\\$p" README.md', "read.shell sed-read"],
@@ -193,6 +234,13 @@ const PINNED: readonly (readonly [string, string])[] = [
   ["npm help install", "read.shell npm-list"],
   ["npm ls", "read.shell npm-list"],
   ["pnpm config get registry", "read.shell npm-list"],
+  // Known flags before the verb, and any option after it (npm 11.19.1: an option after the verb never moved it).
+  ["npm config get --global prefix", "read.shell npm-list"],
+  ["npm config -g list", "read.shell npm-list"],
+  ["npm config --json list", "read.shell npm-list"],
+  ["npm -g config get prefix", "read.shell npm-list"],
+  ["npm config ls -l", "read.shell npm-list"],
+  ["npm config get --tag edit", "read.shell npm-list"],
 ];
 
 for (const command of RUNS) {
@@ -209,6 +257,12 @@ for (const [command, expected] of AS_MAIN) {
 
 for (const command of RUNS_WITH_EXPANSION) {
   test(`a sed script holding an expansion and an e command or flag, opaque: ${command}`, () => {
+    assert.equal(answer(command), "refused opaque", command);
+  });
+}
+
+for (const command of [...VISIBLE_VALUE_RUNS, ...NPM_SHIFTED]) {
+  test(`fold of the push read: refused, opaque: ${command}`, () => {
     assert.equal(answer(command), "refused opaque", command);
   });
 }
@@ -295,7 +349,7 @@ function hookVerdict(dir: string, command: string): string {
 test("the built hook refuses each line that runs a program, and allows S1's numbers and sed's own $", () => {
   const dir = gateRoot();
   const wrong: string[] = [];
-  for (const command of [...RUNS, ...RUNS_WITH_EXPANSION, ...RESIDUE]) {
+  for (const command of [...RUNS, ...RUNS_WITH_EXPANSION, ...RESIDUE, ...VISIBLE_VALUE_RUNS, ...NPM_SHIFTED]) {
     const verdict = hookVerdict(dir, command);
     if (verdict !== "deny hook-opaque") wrong.push(`${command}: ${verdict}`);
   }
@@ -346,4 +400,15 @@ test("cost: a sed script of many digit expansions and many sed-own $ reads linea
   assert.equal(heldByRatio("sed, 16,000 regex anchors $/", (count) => `sed -n "${"/a$/p;".repeat(count)}" README.md`, 16_000), "read.shell sed-read");
   assert.equal(heldByRatio("sed, 16,000 commands then an expansion where a command starts", (count) => `sed -n "${"/a/p;".repeat(count)}$B" README.md`, 16_000), "refused opaque");
   assert.ok(heldByRatio("sed, 16,000 expansions read as placeholders", (count) => `sed -n "${"${A}p;".repeat(count)}" README.md`, 16_000).endsWith("read.shell sed-read"));
+  // Fold item B: one reading per name and value (every `$A` takes the same value), not per expansion.
+  // (As with `$#` above, thousands of expansions in one word also take the credential reading's class: not this reading's.)
+  assert.ok(heldByRatio("sed, 16,000 expansions of names the line assigns", (count) => `A=1; B=2; sed -n "${"${A}p;${B}p;".repeat(count / 2)}" README.md`, 16_000).endsWith("read.shell sed-read"));
+});
+
+test("fold item B: past 64 readings of one script, refused rather than read", () => {
+  const values = Array.from({ length: 70 }, (_, index) => `A=${String(index + 1)}`).join("; ");
+  assert.equal(answer(`${values}; sed -n "\${A}p" README.md`), "refused opaque");
+  assert.match(reason(`${values}; sed -n "\${A}p" README.md`), /more values than this classifier reads/u);
+  const few = Array.from({ length: 10 }, (_, index) => `A=${String(index + 1)}`).join("; ");
+  assert.ok(answer(`${few}; sed -n "\${A}p" README.md`).endsWith("read.shell sed-read"));
 });
