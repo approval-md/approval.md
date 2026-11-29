@@ -10,15 +10,17 @@
  * write the configuration npm takes those programs from (`editor`,
  * `script-shell`, `browser`), read as `read.shell` too. Each is opaque now.
  *
- * S1, as ruled: a sed script holding a shell expansion is refused only where
- * the expansion could change what the script runs. A value the line cannot
- * read may hold the delimiter, a `;` or a newline, so it can end a regex or a
- * replacement and add `e`, `w` or `r` (`B='x/e;#'; sed "s/a/$B/" f` runs the
- * pattern space): refused wherever it sits, in the s command too, where the
- * PR read it as text. An expansion the shell can only fill with digits (`$#`,
- * `$?`, `$$`, `$!`, `${#name}`) is read as a number. A `$` the shell leaves
- * as it is (single-quoted, escaped, or before a character that starts no
- * expansion: `/foo$/`) is sed's own.
+ * S1, as ruled after the measurement: each shell expansion in a sed script is
+ * read as a placeholder that is neither a delimiter, `;`, `}`, a newline nor a
+ * command letter (a number in an address, text elsewhere). A script that so
+ * reads to its end with no e command and no s///e flag answers exactly as
+ * main does; one with them is refused, as a literal one is; one the reading
+ * cannot finish (the expansion is the script, stands where a command must
+ * start, or could be a digit delimiter) is refused, and that is the residue.
+ * What a hostile VALUE could do is not modelled here, as for every other
+ * reader (review-a's N6). A `$` the shell leaves as it is (single-quoted,
+ * escaped, or before a character that starts no expansion: `/foo$/`) is
+ * sed's own.
  *
  * S2: the three lines review-a's survivors asked for. N5: the reason a line
  * is refused for, pinned where the verdict alone did not tell the branches
@@ -88,25 +90,75 @@ const RUNS: readonly string[] = [
   "openssl dgst -provider-path ./d README.md",
 ];
 
-/** S1: a value the line cannot read, in a sed script: it may end a regex or a text and add e, w or r. */
-const EXPANDED: readonly string[] = [
-  'sed -n "${A},${B}p" README.md',
-  'sed -n "${n}p" README.md',
-  'A=3; sed -n "${A}p" README.md',
-  'sed -n "48097,${N}p" README.md',
-  'sed -n "$(grep -n x README.md | cut -d: -f1),+30p" README.md',
-  'sed "s/a/$B/" README.md',
-  'sed "s/$A/b/" README.md',
-  'sed "s/a/${B}/g" README.md',
-  'sed -n "/$A/p" README.md',
-  'sed "a $T" README.md',
-  'sed "w $F" README.md',
+/**
+ * S1 as ruled (coordinator, after the lead's words): each expansion in a sed script is read as a placeholder that is
+ * neither a delimiter, `;`, `}`, a newline nor a command letter; a script that so reads to its end with no e command
+ * and no s///e flag answers exactly as main does. Each line here, with main's (defb3f70) pure answer.
+ */
+const AS_MAIN: readonly (readonly [string, string])[] = [
+  // The forms 7261cee1 refused by accident (review-a's S1 shapes).
+  ['sed -n "${A},${B}p" README.md', "read.shell sed-read"],
+  ['sed -n "${n}p" README.md', "read.shell sed-read"],
+  ['A=3; sed -n "${A}p" README.md', "read.shell assignment | read.shell sed-read"],
+  ['sed -n "48097,${N}p" README.md', "read.shell sed-read"],
+  ['sed -n "$(grep -n x README.md | cut -d: -f1),+30p" README.md', "read.shell sed-read"],
+  ['sed -n "$1p" README.md', "read.shell sed-read"],
+  ['sed -n "$@p" README.md', "read.shell sed-read"],
+  ['sed -n "${A}~2p" README.md', "read.shell sed-read"],
+  ['sed "${LINE}d" README.md', "read.shell sed-read"],
+  ['sed -n "${A:-3}p" README.md', "read.shell sed-read"],
+  ['sed "s/a/b/$N" README.md', "read.shell sed-read"],
+  ['sed -n "p;${A}p" README.md', "read.shell sed-read"],
+  ['sed "s/a/b/;${N}q" README.md', "read.shell sed-read"],
+  // The positions 7261cee1 read and 88bd908b refused.
+  ['sed "s/a/$B/" README.md', "read.shell sed-read"],
+  ['sed "s/$A/b/" README.md', "read.shell sed-read"],
+  ['sed "s/a/${B}/g" README.md', "read.shell sed-read"],
+  ['sed "s/$OLD/$NEW/" README.md', "read.shell sed-read"],
+  ['sed "s/x/$(date)/" README.md', "read.shell sed-read"],
+  ['sed "s-a-$B-" README.md', "read.shell sed-read"],
+  ['sed -n "/$A/p" README.md', "read.shell sed-read"],
+  ['sed "a $T" README.md', "read.shell sed-read"],
+  ['sed "1i $HEADER" README.md', "read.shell sed-read"],
+  ['sed "b $L" README.md', "read.shell sed-read"],
+  ['sed "y/$A/xyz/" README.md', "read.shell sed-read"],
+  // w and r with an expansion take main's own reading of the target (the hook adds its write pass, as on main).
+  ['sed "w $F" README.md', "read.shell sed-read"],
+  ['sed "r $F" README.md', "read.shell sed-read"],
+  ['D=.git; sed -n "w $D/config" README.md', "read.shell assignment | vcs.history.rewrite git-dir-write"],
+  // A literal guarded w target beside an expansion keeps its class (M2 not made worse).
+  ['sed -n "s/$A/b/w APPROVAL.md" README.md', "policy.core protected-path | read.shell sed-read"],
+];
+
+/** An expansion beside an e command or an s///e flag: refused, as a literal script with them is. */
+const RUNS_WITH_EXPANSION: readonly string[] = [
+  'sed "${N}e ./x" README.md',
+  'sed "s/$A/b/e" README.md',
+  'sed "s/a/$B/e" README.md',
+  'sed -n "${A}e" README.md',
+  'sed "1e $CMD" README.md',
+  'sed -e "s/x/y/" -e "${N}e ./x" README.md',
+  'sed "${A}{e ./x\n}" README.md',
+];
+
+/**
+ * The residue: an expansion that is the script, stands where a command must start, or could be the delimiter.
+ * Refused; main reads each as `read.shell sed-read`.
+ */
+const RESIDUE: readonly string[] = [
+  'sed "$S" README.md',
+  'sed -n "$A" README.md',
+  'sed -n "$Ap" README.md',
   'sed -e "s/x/y/" -e "$S" README.md',
-  'sed -n "$1p" README.md',
-  'sed -n "$@p" README.md',
-  // Digits spliced where the delimiter is a digit: the value's digits can end the regex (planted fault f06).
+  'sed "p;$A" README.md',
+  'sed "{$A}" README.md',
+  'sed "s${D}a${D}b${D}" README.md',
+  // Digits at a digit delimiter: the placeholder could be the delimiter (planted fault f06).
+  'sed "s1$A1x1" README.md',
   'sed "s1$#1x1" README.md',
   'sed "s1${#A}1x1" README.md',
+  // The shell keeps this `$` (it ends a double-quoted part) but the lexer's word text cannot tell it from `$p`.
+  'sed -n "$"p README.md',
 ];
 
 /** Lines whose answer is pinned: S1's numbers read again, `$` that is sed's own, the tools without a program word. */
@@ -146,8 +198,20 @@ for (const command of RUNS) {
   });
 }
 
-for (const command of EXPANDED) {
-  test(`a sed script holding a value the line cannot read, opaque: ${command}`, () => {
+for (const [command, expected] of AS_MAIN) {
+  test(`a sed script holding an expansion and no e answers as main: ${command}`, () => {
+    assert.equal(answer(command), expected, command);
+  });
+}
+
+for (const command of RUNS_WITH_EXPANSION) {
+  test(`a sed script holding an expansion and an e command or flag, opaque: ${command}`, () => {
+    assert.equal(answer(command), "refused opaque", command);
+  });
+}
+
+for (const command of RESIDUE) {
+  test(`a sed script the placeholder reading cannot read, opaque: ${command}`, () => {
     assert.equal(answer(command), "refused opaque", command);
   });
 }
@@ -162,7 +226,10 @@ test("N5 and S1: each refusal says which reading refused it", () => {
   assert.match(reason("sed 's/a/b/e' README.md"), /the e flag of sed's s/u);
   assert.match(reason("sed '1e ./x' README.md"), /sed's e command runs a command/u);
   assert.match(reason("sed 'k' README.md"), /cannot read to its end/u);
-  assert.match(reason('sed "s/a/$B/" README.md'), /shell expansion/u);
+  assert.match(reason('sed "s/$A/b/e" README.md'), /the e flag of sed's s/u);
+  assert.match(reason('sed "${N}e ./x" README.md'), /sed's e command runs a command/u);
+  assert.match(reason('sed "$S" README.md'), /cannot read to its end/u);
+  assert.match(reason('sed "s1$A1x1" README.md'), /shell expansion/u);
   assert.match(reason("git ls-remote --exec=./x origin"), /--upload-pack|--exec/u);
   assert.match(reason("npm config edit --editor=./x"), /config edit runs the editor/u);
   assert.match(reason("npm config set editor ./x"), /config set writes the configuration/u);
@@ -225,12 +292,13 @@ function hookVerdict(dir: string, command: string): string {
 test("the built hook refuses each line that runs a program, and allows S1's numbers and sed's own $", () => {
   const dir = gateRoot();
   const wrong: string[] = [];
-  for (const command of [...RUNS, ...EXPANDED]) {
+  for (const command of [...RUNS, ...RUNS_WITH_EXPANSION, ...RESIDUE]) {
     const verdict = hookVerdict(dir, command);
     if (verdict !== "deny hook-opaque") wrong.push(`${command}: ${verdict}`);
   }
-  for (const [command, expected] of PINNED) {
-    if (!expected.startsWith("read.")) continue;
+  for (const [command, expected] of [...PINNED, ...AS_MAIN]) {
+    // Reads only: a w or r target takes the hook's write pass, as on main.
+    if (!expected.split(" | ").every((part) => part.startsWith("read.")) || /"[wr] /u.test(command)) continue;
     const verdict = hookVerdict(dir, command);
     if (verdict !== "allow") wrong.push(`${command}: ${verdict}, expected allow`);
   }
@@ -271,5 +339,6 @@ test("cost: a sed script of many digit expansions and many sed-own $ reads linea
   // (Thousands of `$#` in one word also take the credential reading's class for a word it cannot read: not this reading's.)
   assert.ok(heldByRatio("sed, 16,000 $# addresses", (count) => `sed -n "${"$#p;".repeat(count)}" README.md`, 16_000).endsWith("read.shell sed-read"));
   assert.equal(heldByRatio("sed, 16,000 regex anchors $/", (count) => `sed -n "${"/a$/p;".repeat(count)}" README.md`, 16_000), "read.shell sed-read");
-  assert.equal(heldByRatio("sed, 16,000 values the line cannot read", (count) => `sed -n "${"/a/p;".repeat(count)}$B" README.md`, 16_000), "refused opaque");
+  assert.equal(heldByRatio("sed, 16,000 commands then an expansion where a command starts", (count) => `sed -n "${"/a/p;".repeat(count)}$B" README.md`, 16_000), "refused opaque");
+  assert.ok(heldByRatio("sed, 16,000 expansions read as placeholders", (count) => `sed -n "${"${A}p;".repeat(count)}" README.md`, 16_000).endsWith("read.shell sed-read"));
 });
