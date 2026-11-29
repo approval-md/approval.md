@@ -59,7 +59,6 @@ import {
   isSeqDisplay,
 } from "./sysinfo-argv.js";
 import { HARNESS_LAUNCH_PREFIX } from "./policy-match.js";
-import { NPM_OPTION_ARITY, PNPM_OPTION_ARITY, YARN_OPTION_ARITY } from "./reader-option-arity.js";
 import {
   READ_OUT_OF_SCOPE_CLASS,
   isUnreadableTarget,
@@ -7286,14 +7285,10 @@ function refineSed(ctx: RuleContext): Refinement {
 // `git ls-remote` / `git fetch --upload-pack`, `openssl dgst -engine` /
 // `-provider`, and `npm config edit`. Each ran its program classed as a read.
 // They take the answer `find -exec` and `xargs` take (APRV-283): `opaque`,
-// because what runs is not in the words this file reads.
-//
-// Which words are options is read the way each program reads them (plan's S2
-// on the cut, L67599): the value of an option that takes one is no option
-// (`git grep -e -O2` searches for `-O2`; `sort -t --compress-program=x` takes
-// the word as its separator), and no word after `--` is one (`rg -- --pre`
-// searches for `--pre`). `--` is the end only where it is no option's value:
-// `sort -o -- --compress-program=x` writes to the file `--` and runs `x`.
+// because what runs is not in the words this file reads. No `--` is taken as
+// the end of the options here: it may be the value of the option before it
+// (`sort -o -- --compress-program=x`), and reading on only ever answers
+// stricter.
 
 /**
  * Is `arg` the long option `option`, whole or abbreviated to a prefix of three
@@ -7314,174 +7309,6 @@ function assigns(ctx: RuleContext, test: (name: string) => boolean): boolean {
   return ctx.assignments.some((word) => test(assignedName(word)));
 }
 
-/**
- * How a reader takes its options' values. A value joined to its option is in
- * the same word (`-e-O2`, `--regexp=--pre`, `-k1`); a separate one is the next
- * word, whatever it looks like: getopt, git's parse-options and rg each take
- * it so (git 2.50.1 `git grep -e -O2 .`, rg 15.2.0 `rg -e --pre=./x f`, sort
- * `-t --compress-program=./x f` ran no marker). Only the options listed here
- * have their value skipped; any other word is read as an option, so a word this
- * table does not know answers stricter, never lighter.
- */
-interface OptionGrammar {
-  /** The short options that take a value: in a cluster, the first of them takes the rest of the word, or the next word. */
-  readonly valueLetters: string;
-  /** The long options that take a value, spelled whole. */
-  readonly valueNames: ReadonlySet<string>;
-  /**
-   * Does the program take a long option by a prefix (GNU getopt_long, git's
-   * parse-options)? Then a word that begins any value option's name may take
-   * the next word, `--` included: GNU sort 9.7 ran the marker for
-   * `sort --ou -- --compress-program=./x`, git 2.50.1 for `git grep --max-d 1
-   * -O./x`. rg 15.2.0 refuses a prefix (`--regex`), so its names are whole.
-   */
-  readonly prefixes: boolean;
-  /** git: the first word that is no option ends them (`git grep pat -O./x` takes `-O./x` as a revision, rc 128). */
-  readonly stopAtOperand: boolean;
-  /** Words with no dash the reader takes as options, so they do not end them (git grep's `(` and `)`). */
-  readonly bareOptions: readonly string[];
-  /** Words besides `--` after which no word is an option (git's `--end-of-options`). */
-  readonly ends: readonly string[];
-}
-
-/** sort's options that take a value: GNU coreutils 9.7 `gsort --help` and macOS sort 2.3 `man sort` (each measured to take the next word). */
-const SORT_GRAMMAR: OptionGrammar = {
-  valueLetters: "koStT",
-  valueNames: new Set([
-    "--batch-size",
-    "--buffer-size",
-    "--compress-program",
-    "--field-separator",
-    "--files0-from",
-    "--key",
-    "--output",
-    "--parallel",
-    "--random-source",
-    "--sort",
-    "--temporary-directory",
-  ]),
-  prefixes: true,
-  stopAtOperand: false,
-  bareOptions: [],
-  ends: [],
-};
-
-/** rg's options that take a value: rg 15.2.0 `rg --help` (each `-x VALUE` / `--x=VALUE`). */
-const RG_GRAMMAR: OptionGrammar = {
-  valueLetters: "efEmjgdtTABCMr",
-  valueNames: new Set([
-    "--regexp",
-    "--file",
-    "--pre",
-    "--pre-glob",
-    "--dfa-size-limit",
-    "--encoding",
-    "--engine",
-    "--max-count",
-    "--regex-size-limit",
-    "--threads",
-    "--glob",
-    "--iglob",
-    "--ignore-file",
-    "--max-depth",
-    "--max-filesize",
-    "--type",
-    "--type-not",
-    "--type-add",
-    "--type-clear",
-    "--after-context",
-    "--before-context",
-    "--color",
-    "--colors",
-    "--context",
-    "--context-separator",
-    "--field-context-separator",
-    "--field-match-separator",
-    "--hostname-bin",
-    "--hyperlink-format",
-    "--max-columns",
-    "--path-separator",
-    "--replace",
-    "--sort",
-    "--sortr",
-    "--generate",
-  ]),
-  prefixes: false,
-  stopAtOperand: false,
-  bareOptions: [],
-  ends: [],
-};
-
-/**
- * `git grep`'s options that take a value, from `git grep -h`, git 2.50.1:
- * `-A`, `-B`, `-C`, `-e`, `-f`, `-m` and their long names. `-O[<pager>]` and
- * `--color[=<when>]` take one only when it is joined. `(` and `)` are options
- * (git 2.50.1 ran the `-O` pager in `git grep ( -e a ) -O./x`).
- */
-const GIT_GREP_GRAMMAR: OptionGrammar = {
-  valueLetters: "ABCefm",
-  valueNames: new Set(["--after-context", "--before-context", "--context", "--max-count", "--max-depth", "--threads"]),
-  prefixes: true,
-  stopAtOperand: true,
-  bareOptions: ["(", ")"],
-  ends: ["--end-of-options"],
-};
-
-/**
- * Does this long option take the next word as its value: `"yes"` for a value
- * option spelled whole, `"either"` for a word that begins one's name where the
- * program takes a prefix (it may also be, or begin, an option that takes none,
- * so both readings are kept), `"no"` otherwise (and for `--x=value`).
- */
-function longTakesValue(arg: string, grammar: OptionGrammar): "yes" | "either" | "no" {
-  if (arg.includes("=")) return "no";
-  if (grammar.valueNames.has(arg)) return "yes";
-  if (grammar.prefixes) for (const name of grammar.valueNames) if (name.startsWith(arg)) return "either";
-  // Where the program stops at its first operand (git grep), an option the
-  // table does not hold as a value option may still take the next word, which
-  // would otherwise end the scan before a later `-O`: read both ways.
-  return grammar.stopAtOperand ? "either" : "no";
-}
-
-/**
- * The words of `args` from `from` on that the reader takes as options under
- * ANY reading, each option's value skipped. A word that may or may not take
- * the next word is read both ways, so the readings are the indices they reach:
- * one pass over the words, whatever the number of such words.
- */
-function optionWords(args: readonly string[], from: number, grammar: OptionGrammar): string[] {
-  const words: string[] = [];
-  const reached = new Uint8Array(args.length + 2);
-  reached[from] = 1;
-  for (let at = from; at < args.length; at += 1) {
-    if (reached[at] !== 1) continue;
-    const arg = args[at] as string;
-    if (arg === "--" || grammar.ends.includes(arg)) continue;
-    if (grammar.bareOptions.includes(arg)) {
-      reached[at + 1] = 1;
-      continue;
-    }
-    if (!isFlag(arg)) {
-      if (!grammar.stopAtOperand) reached[at + 1] = 1;
-      continue;
-    }
-    words.push(arg);
-    let takes: "yes" | "either" | "no" = "no";
-    if (arg.startsWith("--")) {
-      takes = longTakesValue(arg, grammar);
-    } else {
-      for (let index = 1; index < arg.length; index += 1) {
-        if (!grammar.valueLetters.includes(arg[index] as string)) continue;
-        if (index === arg.length - 1) takes = "yes";
-        break;
-      }
-    }
-    if (takes !== "yes") reached[at + 1] = 1;
-    if (takes !== "no") reached[at + 2] = 1;
-  }
-  return words;
-}
-
 const READ_SHELL_ROW: Refinement = { class: "read.shell", rule: "read-shell" };
 
 /**
@@ -7489,19 +7316,17 @@ const READ_SHELL_ROW: Refinement = { class: "read.shell", rule: "read-shell" };
  * program it runs: sort runs `--compress-program` once it spills to temporary
  * files, rg runs `--pre` on every file it searches and `--hostname-bin` to
  * fill a hyperlink, and `RIPGREP_CONFIG_PATH` names a file rg reads more flags
- * from, either of those among them. Both take an option anywhere before `--`
- * (GNU sort permutes; `rg pat f --pre ./x` ran `./x`).
+ * from, either of those among them.
  */
 function refineReadShell(ctx: RuleContext): Refinement {
-  if (ctx.bin === "sort" && optionWords(ctx.args, 0, SORT_GRAMMAR).some((arg) => namesLongOption(arg, "--compress-program"))) {
+  if (ctx.bin === "sort" && ctx.args.some((arg) => namesLongOption(arg, "--compress-program"))) {
     return { opaque: "sort --compress-program runs the program it names" };
   }
   if (ctx.bin === "rg") {
     if (assigns(ctx, (name) => name === "RIPGREP_CONFIG_PATH")) {
       return { opaque: "rg reads more flags, --pre among them, from the file RIPGREP_CONFIG_PATH names" };
     }
-    const options = optionWords(ctx.args, 0, RG_GRAMMAR);
-    if (options.some((arg) => namesLongOption(arg, "--pre") || namesLongOption(arg, "--hostname-bin"))) {
+    if (ctx.args.some((arg) => namesLongOption(arg, "--pre") || namesLongOption(arg, "--hostname-bin"))) {
       return { opaque: "rg --pre and --hostname-bin run the program they name" };
     }
   }
@@ -7510,6 +7335,13 @@ function refineReadShell(ctx: RuleContext): Refinement {
 
 const GIT_READ_ROW: Refinement = { class: "read.shell", rule: "git-read" };
 
+/**
+ * `git grep`'s short options that take a value: in a cluster, the rest of the
+ * word (or the next word) is that value, so an `O` after one is not `-O`
+ * (`-eFOO` searches for `FOO`). From `git grep -h`, git 2.50.1.
+ */
+const GIT_GREP_VALUED_LETTERS = "ABCefm";
+
 /** Is this word `git grep -O` (in a cluster too) or a spelling of `--open-files-in-pager`? */
 function isGitGrepPagerOption(arg: string): boolean {
   if (namesLongOption(arg, "--open-files-in-pager")) return true;
@@ -7517,20 +7349,9 @@ function isGitGrepPagerOption(arg: string): boolean {
   for (let at = 1; at < arg.length; at += 1) {
     const letter = arg[at] as string;
     if (letter === "O") return true;
-    if (GIT_GREP_GRAMMAR.valueLetters.includes(letter)) return false;
+    if (GIT_GREP_VALUED_LETTERS.includes(letter)) return false;
   }
   return false;
-}
-
-/**
- * `git grep`'s option words. The words before `grep` are git's own global
- * options: by the time this row reads them, each takes no value
- * ({@link gitGlobalRefusal} refused the rest), so `grep` is the first word
- * that is no option. Were it not, every word is read as an option.
- */
-function gitGrepOptionWords(args: readonly string[]): readonly string[] {
-  const at = args.findIndex((arg) => !isFlag(arg));
-  return at !== -1 && args[at] === "grep" ? optionWords(args, at + 1, GIT_GREP_GRAMMAR) : args;
 }
 
 /**
@@ -7539,7 +7360,7 @@ function gitGrepOptionWords(args: readonly string[]): readonly string[] {
  * pager, on the matched files.
  */
 function refineGitRead(ctx: RuleContext): Refinement {
-  if (ctx.sub === "grep" && gitGrepOptionWords(ctx.args).some(isGitGrepPagerOption)) {
+  if (ctx.sub === "grep" && ctx.args.some(isGitGrepPagerOption)) {
     return { opaque: "git grep -O runs the pager it names, or the configured one, on the files it matched" };
   }
   return GIT_READ_ROW;
@@ -7550,12 +7371,17 @@ function refineGitRead(ctx: RuleContext): Refinement {
  * (for a local repository, as a shell command)? `--upload-pack` and its
  * prefixes for both, and for `ls-remote` its hidden alias `--exec` and its
  * prefixes (review-a's M1 on #721: git 2.50.1 ran a marker through `--exec=P`,
- * `--exec P` and `--exe=P`; `git fetch --exec` is refused by git). `ls-remote`
- * has no `-u`: git 2.50.1 refuses it (`unknown switch u`, rc 129).
+ * `--exec P` and `--exe=P`; `git fetch --exec` is refused by git) and `-u`
+ * in any cluster: a word of `ls-remote`'s short options holding a `u`
+ * anywhere is read as one.
  */
 function namesUploadPack(ctx: RuleContext): boolean {
   if (ctx.sub !== "fetch" && ctx.sub !== "ls-remote") return false;
-  return ctx.args.some((arg) => namesLongOption(arg, "--upload-pack") || (ctx.sub === "ls-remote" && namesLongOption(arg, "--exec")));
+  return ctx.args.some(
+    (arg) =>
+      namesLongOption(arg, "--upload-pack") ||
+      (ctx.sub === "ls-remote" && (namesLongOption(arg, "--exec") || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("u")))),
+  );
 }
 
 const NPM_LIST_ROW: Refinement = { class: "read.shell", rule: "npm-list" };
@@ -7563,250 +7389,56 @@ const NPM_LIST_ROW: Refinement = { class: "read.shell", rule: "npm-list" };
 /** `npm config`'s verbs that only read the configuration. */
 const NPM_CONFIG_READS: readonly string[] = ["get", "list", "ls"];
 
-/**
- * How a package manager reads its option words (src/core/reader-option-arity.ts
- * holds the tables and their sources). `nopt` (npm, pnpm): a name is compared
- * without its dashes, a shorthand or a run of single-letter shorthands
- * (`-gl`) expands first, and a run of two dashes or more ends the options.
- * Otherwise (yarn, bun) a word is compared as spelled and only `--` ends them.
- */
-interface PackageManagerGrammar {
-  readonly nopt: boolean;
-  /**
-   * May a reading reach no subcommand at all? npm prints its usage, pnpm and
-   * bun their help (measured: no marker ran); yarn 1.22.22 runs `install`,
-   * which ran the package's preinstall script.
-   */
-  readonly bareRunsDefault: boolean;
-  /** The list words this manager runs as its own command; any other (`yarn ls`, `bun ls`) runs the package script of that name. */
-  readonly lists: readonly string[];
-  readonly none: ReadonlySet<string>;
-  readonly either: ReadonlySet<string>;
-  readonly value: ReadonlySet<string>;
-  readonly shortNone: ReadonlySet<string>;
-  readonly shortNext: ReadonlySet<string>;
-}
-
-const EMPTY_NAMES: ReadonlySet<string> = new Set();
-
-const PACKAGE_MANAGER_GRAMMARS: Readonly<Record<string, PackageManagerGrammar>> = {
-  npm: {
-    nopt: true,
-    bareRunsDefault: false,
-    lists: ["ls", "list"],
-    none: new Set(NPM_OPTION_ARITY.none),
-    either: new Set(NPM_OPTION_ARITY.either),
-    value: new Set(NPM_OPTION_ARITY.value),
-    shortNone: new Set(NPM_OPTION_ARITY.shortNone),
-    shortNext: new Set(NPM_OPTION_ARITY.shortNext),
-  },
-  pnpm: {
-    nopt: true,
-    bareRunsDefault: false,
-    lists: ["ls", "list"],
-    none: new Set(PNPM_OPTION_ARITY.none),
-    either: new Set(PNPM_OPTION_ARITY.either),
-    value: new Set(PNPM_OPTION_ARITY.value),
-    shortNone: new Set(PNPM_OPTION_ARITY.shortNone),
-    shortNext: new Set(PNPM_OPTION_ARITY.shortNext),
-  },
-  yarn: {
-    nopt: false,
-    bareRunsDefault: true,
-    lists: ["list"],
-    none: new Set(YARN_OPTION_ARITY.none),
-    either: EMPTY_NAMES,
-    value: new Set(YARN_OPTION_ARITY.value),
-    shortNone: EMPTY_NAMES,
-    shortNext: EMPTY_NAMES,
-  },
-};
-
-/** bun: no table, so every option word is read both ways. */
-const UNKNOWN_PACKAGE_MANAGER: PackageManagerGrammar = {
-  nopt: false,
-  bareRunsDefault: false,
-  lists: ["list"],
-  none: EMPTY_NAMES,
-  either: EMPTY_NAMES,
-  value: EMPTY_NAMES,
-  shortNone: EMPTY_NAMES,
-  shortNext: EMPTY_NAMES,
-};
-
-/** How many words an option takes: none, the next, the next or not (`either`, or a name not in the table). */
-type OptionArity = "none" | "value" | "either";
-
-function packageManagerArity(grammar: PackageManagerGrammar, name: string): OptionArity {
-  if (grammar.none.has(name)) return "none";
-  if (grammar.value.has(name)) return "value";
-  if (grammar.either.has(name)) return "either";
-  if (!grammar.nopt) return "either";
-  if (grammar.shortNone.has(name)) return "none";
-  if (grammar.shortNext.has(name)) return "value";
-  if (name.length > 1 && [...name].every((letter) => grammar.shortNone.has(letter))) return "none";
-  if (name.startsWith("no-") && grammar.none.has(name.slice(3))) return "none";
-  return "either";
-}
-
-/** One reading of the next word a package manager takes as a positional. */
-interface PositionalReading {
-  /** The word, or `null` when the line ends first. */
-  readonly word: string | null;
-  /** Where the words after it start. */
-  readonly next: number;
-  /** After `--`: no later word is an option. */
-  readonly ended: boolean;
-}
-
-/** More readings than this of one positional and the line is refused rather than read on. */
-const POSITIONAL_READINGS_CAP = 32;
-
-/** What an option word at `at` may do: how many words it takes, and the positional its `=value` may leave. */
-function optionSteps(grammar: PackageManagerGrammar, args: readonly string[], at: number): readonly { skip: number; positional?: string }[] {
-  const arg = args[at] as string;
-  const equals = arg.indexOf("=");
-  const spelled = equals === -1 ? arg : arg.slice(0, equals);
-  const arity = packageManagerArity(grammar, grammar.nopt ? spelled.replace(/^-+/u, "") : spelled);
-  if (equals !== -1) {
-    const given = arg.slice(equals + 1);
-    if (arity === "value" || (arity === "none" && (given === "true" || given === "false"))) return [{ skip: 1 }];
-    // nopt leaves the `=value` of a Boolean a positional: `npm config --json=edit get`
-    // ran the editor (npm 11.19.1), and `--color=config edit` too.
-    return [{ skip: 1 }, { skip: 1, positional: given }];
-  }
-  const next = args[at + 1];
-  if (next === undefined) return [{ skip: 1 }];
-  if (arity === "none") return next === "true" || next === "false" || next === "null" ? [{ skip: 1 }, { skip: 2 }] : [{ skip: 1 }];
-  if (arity === "value" && !isFlag(next)) return [{ skip: 2 }];
-  return [{ skip: 1 }, { skip: 2 }];
-}
+/** npm's option words that take no value (nopt Boolean: a following `true` or `false` is taken, which no read verb is). */
+const NPM_FLAG_OPTIONS: readonly string[] = ["-g", "--global", "--json", "-l", "--long", "-p", "--parseable"];
 
 /**
- * Does this word end the options? Under nopt (npm, pnpm), a run of two dashes
- * or more. yarn's and bun's `--` before the subcommand was measured to mean no
- * such thing (`bun -- ls` ran the package script `ls`, `yarn -- list` ran
- * install), so {@link positionalReadings} refuses it there.
+ * Where the next positional npm reads sits, from `from` on: `--opt=value`
+ * and a known flag are skipped; any other option word (its arity unknown, so
+ * it may take the next word), `--`, or a cluster is `null`. The end of the
+ * words is `args.length`.
  */
-function isPackageManagerEnd(grammar: PackageManagerGrammar, arg: string): boolean {
-  return grammar.nopt ? /^-{2,}$/u.test(arg) : arg === "--";
-}
-
-/**
- * For each word, the readings of the next positional from there on, read
- * right to left so each word is read once: a word that is no option is it; an
- * option adds the readings its steps reach. `null` when there are more than
- * {@link POSITIONAL_READINGS_CAP}.
- */
-function positionalReadings(grammar: PackageManagerGrammar, args: readonly string[]): (readonly PositionalReading[] | null)[] {
-  const count = args.length;
-  const table: (readonly PositionalReading[] | null)[] = Array.from({ length: count + 1 }, () => null);
-  table[count] = [{ word: null, next: count, ended: false }];
-  for (let at = count - 1; at >= 0; at -= 1) {
+function npmPositionalAt(args: readonly string[], from: number): number | null {
+  for (let at = from; at < args.length; at += 1) {
     const arg = args[at] as string;
-    if (isPackageManagerEnd(grammar, arg)) {
-      table[at] = [at + 1 < count ? { word: args[at + 1] as string, next: at + 2, ended: true } : { word: null, next: count, ended: true }];
-      continue;
-    }
-    if (!isFlag(arg)) {
-      table[at] = [{ word: arg, next: at + 1, ended: false }];
-      continue;
-    }
-    let merged: PositionalReading[] | null = [];
-    for (const step of optionSteps(grammar, args, at)) {
-      const readings: readonly PositionalReading[] | null =
-        step.positional === undefined ? (table[Math.min(at + step.skip, count)] ?? null) : [{ word: step.positional, next: at + 1, ended: false }];
-      if (readings === null) {
-        merged = null;
-        break;
-      }
-      for (const reading of readings) {
-        if (!merged.some((seen) => seen.word === reading.word && seen.next === reading.next && seen.ended === reading.ended)) merged.push(reading);
-      }
-      if (merged.length > POSITIONAL_READINGS_CAP) {
-        merged = null;
-        break;
-      }
-    }
-    table[at] = merged;
+    if (!arg.startsWith("-") || arg === "-") return at;
+    if (arg.startsWith("--") && arg.length > 2 && arg.includes("=")) continue;
+    if (NPM_FLAG_OPTIONS.includes(arg)) continue;
+    return null;
   }
-  return table;
-}
-
-/** The readings of the positional after `reading`. */
-function readingsAfter(table: readonly (readonly PositionalReading[] | null)[], args: readonly string[], reading: PositionalReading): readonly PositionalReading[] | null {
-  if (reading.word === null) return [];
-  if (!reading.ended) return table[reading.next] ?? null;
-  return [reading.next < args.length ? { word: args[reading.next] as string, next: reading.next + 1, ended: true } : { word: null, next: args.length, ended: true }];
+  return args.length;
 }
 
 /**
- * Is `arg` npm's option `option` as nopt reads it: any run of dashes, the name
- * whole or a prefix of two letters or more (nopt expands an abbreviation), with
- * or without an `=` value? Reading a prefix shared with another option as this
- * one only answers stricter.
- */
-function namesNpmOption(arg: string, option: string): boolean {
-  if (!isFlag(arg)) return false;
-  const bare = arg.replace(/^-+/u, "");
-  const equals = bare.indexOf("=");
-  const name = equals === -1 ? bare : bare.slice(0, equals);
-  return name.length >= 2 && option.startsWith(name);
-}
-
-/**
- * The package managers' read row, unless some reading of the line runs a
- * program, or writes the configuration npm takes one from (the sweep after
- * review-a's M1 on #721, and plan's S1 on the cut, L67599). Which word is the
- * subcommand, and `config`'s verb, hangs on how many words each option before
- * it takes (`npm config --tag get edit` and `npm --tag ls exec ./x` ran the
- * program on npm 11.19.1: `--tag` took `get`, then `ls`): each option word is
- * read by its table, and one whose arity is not known both ways. Every word a
- * reading makes the subcommand must be `ls` or `list`, `config` whose every
- * verb only reads (`edit` runs the editor `--editor=<prog>` names, any verb but
- * get, list and ls writes the file npm reads `editor`, `browser` and
- * `script-shell` from), or `help` without `--viewer` or `--browser` (any run
- * of dashes, any prefix nopt expands: `-viewer=browser` was the viewer on npm
- * 11.19.1). With the browser viewer npm hands the page to a browser program.
- * Kept by npm's definition of `browser` (type String among others, "the browser
- * that is called by npm commands to open websites") and `lib/utils/open-url.js`,
- * which gives a named browser to the spawn as its command; on npm 11.19.1 nopt
- * reads any word given to `browser` as `true` (its Boolean type comes before
- * String), so no marker ran from the line, a `.npmrc` or `npm_config_browser`,
- * and what runs is the system opener (`open`; `xdg-open`, which runs `$BROWSER`
- * on Linux).
+ * The package managers' read row, unless the line runs a program npm takes
+ * from its configuration, or writes that configuration (the sweep after
+ * review-a's M1 on #721): `npm config edit` runs the editor (`--editor=<prog>`
+ * names it on the line; npm 11.19.1 ran a marker so), `npm help` with the
+ * browser viewer runs the browser (`--browser=<prog>`), and `npm config set`
+ * or `delete` (any verb but get, list and ls) writes the file npm reads
+ * `editor`, `browser` and `script-shell` from, the last of which every later
+ * `npm run` runs.
  */
 function refineNpmList(ctx: RuleContext): Refinement {
-  const grammar = PACKAGE_MANAGER_GRAMMARS[ctx.bin] ?? UNKNOWN_PACKAGE_MANAGER;
-  const table = positionalReadings(grammar, ctx.args);
-  const subs = table[0] ?? null;
-  if (subs === null) return { opaque: `${ctx.bin}: the options before the subcommand can be read too many ways to know it` };
-  for (const sub of subs) {
-    if (sub.ended && !grammar.nopt) return { opaque: `${ctx.bin}: a -- before the subcommand is no end of its options (bun -- ls ran the package script ls)` };
-    if (sub.word === null) {
-      if (grammar.bareRunsDefault) return { opaque: `${ctx.bin}: an option may take the subcommand as its value, and ${ctx.bin} with none runs install` };
-      continue;
+  // The subcommand, and `config`'s verb, are the first words npm itself takes
+  // as positionals: an option word before them whose arity this reader does not
+  // know may take the next word as its value (`npm config --tag get edit` and
+  // `npm --registry help config edit` ran the editor; npm 11.19.1).
+  const subAt = npmPositionalAt(ctx.args, 0);
+  if (subAt === null || ctx.args[subAt] !== ctx.sub) {
+    return { opaque: `${ctx.bin}: an option before the subcommand may take the next word as its value, so the subcommand is not known` };
+  }
+  if (ctx.sub === "config") {
+    const verbAt = npmPositionalAt(ctx.args, subAt + 1);
+    if (verbAt === null) return { opaque: `${ctx.bin} config: an option before the verb may take the next word as its value, so the verb is not known` };
+    const verb = ctx.args[verbAt];
+    if (verb === "edit") return { opaque: `${ctx.bin} config edit runs the editor, which --editor or the configuration names` };
+    if (verb !== undefined && !NPM_CONFIG_READS.includes(verb)) {
+      return { opaque: `${ctx.bin} config ${verb} writes the configuration ${ctx.bin} takes the programs it runs from (editor, browser, script-shell)` };
     }
-    if (grammar.lists.includes(sub.word)) continue;
-    if (sub.word === "ls" || sub.word === "list") return { opaque: `${ctx.bin} ${sub.word} runs the package script of that name, if there is one` };
-    if (sub.word === "config") {
-      const verbs = readingsAfter(table, ctx.args, sub);
-      if (verbs === null) return { opaque: `${ctx.bin} config: the options before the verb can be read too many ways to know it` };
-      for (const verb of verbs) {
-        if (verb.ended && !grammar.nopt) return { opaque: `${ctx.bin} config: a -- before the verb is no measured end of its options` };
-        if (verb.word === null || NPM_CONFIG_READS.includes(verb.word)) continue;
-        if (verb.word === "edit") return { opaque: `${ctx.bin} config edit runs the editor, which --editor or the configuration names` };
-        return { opaque: `${ctx.bin} config ${verb.word} writes the configuration ${ctx.bin} takes the programs it runs from (editor, browser, script-shell)` };
-      }
-      continue;
-    }
-    if (sub.word === "help") {
-      if (ctx.args.some((arg) => namesNpmOption(arg, "viewer") || namesNpmOption(arg, "browser"))) {
-        return { opaque: `${ctx.bin} help with the browser viewer hands the page to a browser program (npm's browser setting, or the system opener)` };
-      }
-      continue;
-    }
-    return { opaque: `${ctx.bin}: an option before the subcommand may take the next word as its value, so the subcommand may be ${sub.word}` };
+  }
+  if (ctx.sub === "help" && ctx.args.some((arg) => namesLongOption(arg, "--viewer") || namesLongOption(arg, "--browser"))) {
+    return { opaque: `${ctx.bin} help --viewer or --browser runs the browser it names, or the configured one` };
   }
   return NPM_LIST_ROW;
 }

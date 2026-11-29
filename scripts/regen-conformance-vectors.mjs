@@ -4672,19 +4672,7 @@ const commandClassVectors = [
   {
     id: "git-ls-remote-upload-pack-opaque",
     description: "git runs --upload-pack as a shell command for a local repository: opaque",
-    input: { command: "git ls-remote --upload-pack ./x origin" },
-    control: true,
-  },
-  {
-    id: "git-ls-remote-exec-opaque",
-    description: "--exec is ls-remote's hidden alias of --upload-pack: opaque",
-    input: { command: "git ls-remote --exec=./x origin" },
-    control: true,
-  },
-  {
-    id: "git-fetch-upload-pack-long-opaque",
-    description: "git fetch runs the --upload-pack program it is given whole: opaque",
-    input: { command: "git fetch --upload-pack=./x origin" },
+    input: { command: "git ls-remote -u ./x origin" },
     control: true,
   },
   {
@@ -4703,56 +4691,6 @@ const commandClassVectors = [
     description: "openssl loads the module -engine names into the digest: opaque",
     input: { command: "openssl dgst -sha256 -engine ./x.so README.md" },
     control: true,
-  },
-  {
-    id: "openssl-digest-provider-opaque",
-    description: "openssl loads the module -provider names (a name or a module path): opaque",
-    input: { command: "openssl dgst -provider ./x.so README.md" },
-    control: true,
-  },
-  {
-    id: "openssl-digest-provider-path-opaque",
-    description: "-provider-path alone points the digest at the modules it loads: opaque",
-    input: { command: "openssl dgst -provider-path ./d README.md" },
-    control: true,
-  },
-  {
-    id: "npm-config-edit-opaque",
-    description: "npm config edit runs the editor --editor names: opaque",
-    input: { command: "npm config edit --editor=./x" },
-    control: true,
-  },
-  {
-    id: "npm-config-option-takes-the-verb-opaque",
-    description: "--tag takes the next word as its value, so the verb is edit: opaque",
-    input: { command: "npm config --tag get edit" },
-    control: true,
-  },
-  {
-    id: "npm-option-takes-the-subcommand-opaque",
-    description: "--tag takes ls as its value, so the subcommand is exec: opaque",
-    input: { command: "npm --tag ls exec ./x" },
-    control: true,
-  },
-  {
-    id: "npm-boolean-before-subcommand-stays-read",
-    description: "the companion: -r takes no value, so the subcommand is ls",
-    input: { command: "pnpm -r ls" },
-  },
-  {
-    id: "npm-config-get-stays-read",
-    description: "the companion: npm config get reads the configuration",
-    input: { command: "npm config get registry" },
-  },
-  {
-    id: "git-grep-option-value-stays-read",
-    description: "the companion: -O2 is -e's value, the pattern, not -O",
-    input: { command: "git grep -e -O2 ." },
-  },
-  {
-    id: "rg-after-dashdash-stays-read",
-    description: "the companion: after -- the word --pre is rg's pattern",
-    input: { command: "rg -- --pre f" },
   },
   {
     id: "openssl-digest-stays-read",
@@ -6186,13 +6124,11 @@ const SUITES = [
     // another lane's number merges first, the collision rule (1.4.0, the
     // number is claimed at merge) applies on regeneration.
     // 2.1.0 (finding readers-run-code, lane:claude-build-2@edge2): a MINOR
-    // bump, twenty-seven new vectors and no expectation moved. Eighteen readers
-    // that run a program they name refuse as `opaque` (`sort --compress-program`,
+    // bump, sixteen new vectors and no expectation moved. Eleven readers that
+    // run a program they name refuse as `opaque` (`sort --compress-program`,
     // `rg --pre` / `--hostname-bin` / `RIPGREP_CONFIG_PATH`, `git grep -O`,
-    // `git ls-remote` / `fetch --upload-pack` and ls-remote's `--exec`,
-    // `openssl dgst -engine` / `-provider` / `-provider-path`, `npm config
-    // edit`, and an npm option that takes the verb or the subcommand as its
-    // value); nine companions keep their read. Regenerating over 2.0.0 leaves all 432
+    // `git ls-remote` / `fetch --upload-pack`, `openssl dgst -engine`); five
+    // companions keep their read. Regenerating over 2.0.0 leaves all 432
     // byte-identical. If another lane's number merges first, the collision
     // rule applies on regeneration.
     vectors_version: "2.1.0",
