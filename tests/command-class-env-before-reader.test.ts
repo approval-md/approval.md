@@ -314,6 +314,72 @@ for (const [command, expected] of KEPT) {
 }
 
 /**
+ * The lead's L67711 rows, quoted in #722's READY. (1) npm reads its
+ * configuration from `npm_config_*` in any case (`NPM_CONFIG_VIEWER`,
+ * `Npm_Config_Viewer`), and `viewer`, `browser`, `editor` and `script_shell`
+ * name a program: in front of an npm, pnpm, yarn or bun read, or set bare
+ * earlier on the line, the line is refused. (2) A steering name set or exported
+ * in an earlier segment reaches every later reader: the bare assignment by the
+ * line scan, `export` / `declare -x` / `typeset -x` / `set -a` by having no rule,
+ * `env NAME=v` / `env -S` as opaque, and a subshell, group, function or `if`
+ * around it fails closed.
+ */
+const L67711_REFUSED: readonly (readonly [command: string, code: string])[] = [
+  ["npm_config_viewer=browser npm help x", "unclassified"],
+  ["npm_config_browser=./x npm help x", "unclassified"],
+  ["NPM_CONFIG_VIEWER=browser npm help x", "unclassified"],
+  ["Npm_Config_Viewer=browser npm help x", "unclassified"],
+  ["npm_config_editor=./e npm config get x", "unclassified"],
+  ["npm_config_script_shell=./s npm ls", "unclassified"],
+  ["npm_config_viewer=browser pnpm help x", "unclassified"],
+  ["npm_config_viewer=browser yarn help", "unclassified"],
+  ["npm_config_viewer=browser; npm help x", "unclassified"],
+  ["Npm_Config_Viewer=browser; npm help x", "unclassified"],
+  ["NPM_CONFIG_BROWSER=./x; npm help x", "unclassified"],
+  ["nPm_CoNfIg_ViEwEr=browser && npm help x", "unclassified"],
+  ["export RIPGREP_CONFIG_PATH=./c; rg x f", "unclassified"],
+  ["export OPENSSL_CONF=./c && openssl dgst f", "unclassified"],
+  ["export npm_config_viewer=browser; npm help x", "unclassified"],
+  ["export GH_PAGER=./x; gh pr diff", "unclassified"],
+  ["export PAGER=./x; git log", "unclassified"],
+  ["declare -x GH_PAGER=./x; gh pr diff", "unclassified"],
+  ["typeset -x GH_PAGER=./x; gh pr diff", "unclassified"],
+  ["set -a; RIPGREP_CONFIG_PATH=./c; rg x f", "unclassified"],
+  ["RIPGREP_CONFIG_PATH=./c; export RIPGREP_CONFIG_PATH; rg x f", "unclassified"],
+  ["RIPGREP_CONFIG_PATH=./c; rg x f", "unclassified"],
+  ["OPENSSL_CONF=./c; openssl dgst f", "unclassified"],
+  ["GH_PAGER=./x; gh pr diff", "unclassified"],
+  ["PATH=.; cat f", "unclassified"],
+  ["cat f; PATH=.; cat g", "unclassified"],
+  ["(PATH=.); cat f", "unclassified"],
+  ["{ PATH=.; }; cat f", "unclassified"],
+  ["f() { PATH=.; }; f; cat f", "unclassified"],
+  ["if true; then PATH=.; fi; cat f", "unclassified"],
+  ["env RIPGREP_CONFIG_PATH=./c rg x f", "opaque"],
+  ["env -S 'RIPGREP_CONFIG_PATH=./c rg' x f", "opaque"],
+];
+
+for (const [command, code] of L67711_REFUSED) {
+  test(`L67711: refused: ${command}`, () => {
+    assert.equal(answer(command), `refused ${code}`, command);
+  });
+}
+
+/** Their controls keep their read: no assignment, an unexported ordinary name, an admitted one. */
+const L67711_KEPT: readonly (readonly [command: string, expected: string])[] = [
+  ["npm help x", "read.shell npm-list"],
+  ["FOO=bar; cat f", "read.shell assignment | read.shell read-shell"],
+  ["NO_COLOR=1; gh pr view 1", "read.shell assignment | read.vcs.remote gh-read"],
+  ["npm_configx=1; npm help x", "read.shell assignment | read.shell npm-list"],
+];
+
+for (const [command, expected] of L67711_KEPT) {
+  test(`L67711: unmoved: ${command}`, () => {
+    assert.equal(answer(command), expected, command);
+  });
+}
+
+/**
  * The refusal's text (lead ruling on APRV-540: the deny says why and what to
  * do, since `FOO=x ls` will surprise people). It opens as git's does, says
  * why, for a steering name what it steers, and what to do; the hook adds its
