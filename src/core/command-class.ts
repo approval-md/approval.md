@@ -15008,7 +15008,8 @@ function classifySegmentWithVerb(
       (commandWord.exact || (!commandWord.splits && commandWord.substitutions.length === 0 && !/[$`~\\]/u.test(bin))) &&
       context.programAt(bin, context.shellDir === undefined ? SHELL_DIR_START : context.shellDir)
     );
-  const basename = scriptPath ? bin : (pathSegments(bin).slice(-1)[0] ?? bin);
+  const spelledName = pathSegments(bin).slice(-1)[0] ?? bin;
+  const basename = scriptPath ? bin : spelledName;
   const args = words.slice(cursor + 1);
 
   // `env` with nothing to run prints the whole environment, secrets included,
@@ -15020,9 +15021,13 @@ function classifySegmentWithVerb(
     return { ok: true, class: CREDENTIAL_CLASS, rule: "env-dump" };
   }
 
-  const opaqueReason = OPAQUE_BINS[basename];
+  // A script named like a program main refuses as opaque (`./env cat f`,
+  // `<gate>/bin/python3 -c …`) keeps that refusal: it is refused either way,
+  // and main's reason is the one a reader recognises.
+  const opaqueName = OPAQUE_BINS[basename] !== undefined ? basename : scriptPath ? spelledName : basename;
+  const opaqueReason = OPAQUE_BINS[opaqueName];
   if (opaqueReason !== undefined) {
-    return { ok: false, code: "opaque", detail: `${basename} ${opaqueReason}` };
+    return { ok: false, code: "opaque", detail: `${opaqueName} ${opaqueReason}` };
   }
 
   // APRV-510. The `exec.code` shape, read only when the caller opened the
@@ -15048,9 +15053,10 @@ function classifySegmentWithVerb(
       ? execCodeShape(basename, args, execWords)
       : null;
 
-  const inlineFlags = INLINE_SOURCE_BINS[basename];
+  const inlineName = INLINE_SOURCE_BINS[basename] !== undefined ? basename : scriptPath ? spelledName : basename;
+  const inlineFlags = INLINE_SOURCE_BINS[inlineName];
   if (inlineFlags !== undefined && hasFlag(args, inlineFlags) && execShape === null) {
-    return { ok: false, code: "opaque", detail: `${basename} runs inline source` };
+    return { ok: false, code: "opaque", detail: `${inlineName} runs inline source` };
   }
 
   const positionals = args.filter((arg) => !isFlag(arg));

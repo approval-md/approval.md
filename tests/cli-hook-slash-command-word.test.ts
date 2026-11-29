@@ -169,6 +169,9 @@ const UNMOVED: readonly (readonly [string, string])[] = [
   // A link named cat in the workspace whose real file is /bin/cat runs /bin/cat.
   ["./sys/cat f", "allow"],
   ["env ./cat f", "deny hook-opaque"],
+  // A script named like a program main refuses as opaque keeps that refusal.
+  ["./env cat f", "deny hook-opaque"],
+  ["./python3 -c 'print(1)'", "deny hook-opaque"],
   ["command ./cat f", SCRIPT_REFUSED],
   ["./gradlew build", SCRIPT_REFUSED],
   ["./scripts/run.sh", SCRIPT_REFUSED],
@@ -208,7 +211,7 @@ test("system programs, bare names and unlisted scripts keep main's answer", () =
 test("under abstain, a workspace script named like a listed program is refused, never left to the harness", () => {
   const dir = gateRoot("gate3", true);
   assert.equal(hookVerdict(dir, "./cat f"), SCRIPT_REFUSED);
-  assert.equal(hookVerdict(dir, "./env"), SCRIPT_REFUSED);
+  assert.equal(hookVerdict(dir, "./env"), "deny hook-opaque");
   assert.equal(hookVerdict(dir, "cat f"), "allow");
 });
 
