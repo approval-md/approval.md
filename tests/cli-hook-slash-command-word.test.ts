@@ -486,6 +486,132 @@ test("systemProgramAt: a workspace or gate root inside a system directory stays 
 });
 
 /**
+ * Homebrew's keg links (the lead's ANSWER L67655 (b)): `opt/<formula>` is
+ * Homebrew's own link to `../Cellar/<formula>/<version>`, so a word spelled
+ * `opt/<formula>/bin/<name>` takes the same real-file test as one in `bin`.
+ * Security reviews 3 and 4 hold for this spelling too.
+ */
+test("systemProgramAt: a Homebrew keg link, opt/<formula>/bin/<name>, by the same real-file test as bin", () => {
+  const sys = scratchSystem("sys-keg");
+  const opt = join(sys.root, "opt");
+  const home = join(scratch, "keg-home");
+  script(join(sys.cellar, "node", "24.2.0", "bin", "node"));
+  link("../../../lib/node_modules/npm/bin/npm-cli.js", join(sys.cellar, "node", "24.2.0", "bin", "npm"));
+  link("../Cellar/node/24.2.0", join(opt, "node"));
+  link("../Cellar/node/24.2.0", join(opt, "node@24"));
+  // Review 3's shapes: a keg link outside the Cellar, into HOME, into lib/node_modules.
+  script(join(sys.root, "elsewhere", "bin", "node"));
+  link("../elsewhere", join(opt, "outside"));
+  script(join(home, "bin", "node"));
+  link(home, join(opt, "inhome"));
+  script(join(sys.root, "lib", "node_modules", "pkg", "bin", "node"));
+  link("../lib/node_modules/pkg", join(opt, "inlib"));
+  // A formula's libexec, and a second level under opt.
+  script(join(sys.cellar, "tool", "1", "libexec", "node"));
+  link("../Cellar/tool/1", join(opt, "tool"));
+  const at = systemProgramAt([], { dirs: [sys.bin], cellars: [sys.cellar], kegs: [realpathSync(opt)], ownRoots: [home] });
+  const keg = realpathSync(opt);
+  assert.deepEqual(
+    Object.fromEntries(
+      ["node/bin/node", "node@24/bin/node", "node/bin/npm", "outside/bin/node", "inhome/bin/node", "inlib/bin/node", "tool/libexec/node", "node/bin/../bin/node", "node/./bin/node", "n?de/bin/node", "node/24.2.0/bin/node", "bin/node"].map((rel) => [rel, at(`${keg}/${rel}`)]),
+    ),
+    {
+      // The keg link into the Cellar formula's bin, any formula name.
+      "node/bin/node": true,
+      "node@24/bin/node": true,
+      // npm in a node keg is a link into lib/node_modules: a script.
+      "node/bin/npm": false,
+      // Review 3: a keg link leading outside the Cellar, into HOME, into lib/node_modules.
+      "outside/bin/node": false,
+      "inhome/bin/node": false,
+      "inlib/bin/node": false,
+      // Only `<formula>/bin/<name>`.
+      "tool/libexec/node": false,
+      // Review 4: not in normal form; finding 5: a pattern.
+      "node/bin/../bin/node": false,
+      "node/./bin/node": false,
+      "n?de/bin/node": false,
+      // Exactly one formula part.
+      "node/24.2.0/bin/node": false,
+      "bin/node": false,
+    },
+  );
+});
+
+/**
+ * Linux's layouts (CI on ubuntu-26.04, run 46273854431): merged /usr (`/bin` a
+ * link to `usr/bin`), Ubuntu 26.04's uutils (`/usr/bin/cat` a link to
+ * `/usr/lib/cargo/bin/coreutils/cat`, one multi-call file under many names),
+ * Debian's alternatives (`awk` through `/etc/alternatives/awk` to `mawk`) and
+ * busybox (`/bin/ls` to `/bin/busybox`). A word spelled in a root program
+ * directory is its program when every directory, link and file on the way
+ * to its real file is root's alone (finding 7: not the end alone). Whose an
+ * entry is, is handed in, since a test cannot make root's files; the real
+ * test (uid 0, no group or other write) runs only on a real system.
+ */
+test("systemProgramAt: Linux's merged /usr, uutils, alternatives and busybox, by a real file only root holds", () => {
+  const root = join(scratch, "linux");
+  // merged /usr: bin is a link to usr/bin.
+  mkdirSync(join(root, "usr", "bin"), { recursive: true });
+  symlinkSync("usr/bin", join(root, "bin"));
+  script(join(root, "usr", "bin", "grep"));
+  // uutils: one multi-call file, linked into usr/bin under each name.
+  script(join(root, "usr", "lib", "cargo", "bin", "coreutils", "cat"));
+  link("../lib/cargo/bin/coreutils/cat", join(root, "usr", "bin", "cat"));
+  // alternatives: usr/bin/awk -> etc/alternatives/awk -> usr/bin/mawk.
+  script(join(root, "usr", "bin", "mawk"));
+  link("../../usr/bin/mawk", join(root, "etc", "alternatives", "awk"));
+  link("../../etc/alternatives/awk", join(root, "usr", "bin", "awk"));
+  // busybox: usr/bin/ls -> busybox.
+  script(join(root, "usr", "bin", "busybox"));
+  link("busybox", join(root, "usr", "bin", "ls"));
+  // Security review 3 on Linux: a root-bin link to a file a user may write.
+  script(join(root, "home", "u", "cat"));
+  link("../../home/u/cat", join(root, "usr", "bin", "sort"));
+  // A user-writable bin (Homebrew's or /usr/local/bin) linking to a root-held file of another name.
+  link("../usr/bin/mawk", join(root, "local", "head"));
+  // Finding 7: a root-bin link whose chain crosses a link in a user-writable
+  // directory, which a user could retarget at any root-held file.
+  link("../../../usr/bin/mawk", join(root, "home", "u", "alt", "vi"));
+  link("../../home/u/alt/vi", join(root, "usr", "bin", "vi"));
+  // Finding 7: a link a user owns, inside a root directory.
+  link("mawk", join(root, "usr", "bin", "nawk"));
+  const real = realpathSync(root);
+  const userWritable = join(real, "home");
+  const at = systemProgramAt([], {
+    dirs: [join(real, "bin"), join(real, "usr", "bin"), join(real, "local")],
+    rootDirs: [join(real, "bin"), join(real, "usr", "bin")],
+    cellars: [],
+    ownRoots: [],
+    // Everything is root's but the home folder and the one user-owned link.
+    rootOnly: (path) => path !== userWritable && !path.startsWith(`${userWritable}/`) && path !== join(real, "usr", "bin", "nawk"),
+  });
+  assert.deepEqual(
+    Object.fromEntries(["bin/grep", "usr/bin/grep", "bin/cat", "usr/bin/cat", "usr/bin/awk", "bin/ls", "usr/bin/sort", "usr/bin/vi", "usr/bin/nawk", "local/head", "bin/../bin/cat", "usr/bin/c?t"].map((rel) => [rel, at(`${real}/${rel}`)])),
+    {
+      // merged /usr: the spelled /bin, the real /usr/bin.
+      "bin/grep": true,
+      "usr/bin/grep": true,
+      // uutils, alternatives, busybox: a real file root alone holds.
+      "bin/cat": true,
+      "usr/bin/cat": true,
+      "usr/bin/awk": true,
+      "bin/ls": true,
+      // Review 3: a root-bin link to a file a user may write is a script.
+      "usr/bin/sort": false,
+      // Finding 7: a chain through a user's link, or a user-owned link, is a script.
+      "usr/bin/vi": false,
+      "usr/bin/nawk": false,
+      // A user-writable bin is never read by whose its target is.
+      "local/head": false,
+      // Review 4 and finding 5 still hold.
+      "bin/../bin/cat": false,
+      "usr/bin/c?t": false,
+    },
+  );
+});
+
+/**
  * Cost: one real-path lookup per slash command word, kept once per spelling
  * for the call. 2,000 segments of twelve system programs spelled absolute
  * against the same 2,000 spelled bare: the ratio row, and a bound of ten times

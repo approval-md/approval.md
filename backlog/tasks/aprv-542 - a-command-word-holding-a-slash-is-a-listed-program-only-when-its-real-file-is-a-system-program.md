@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-29 12:09'
-updated_date: '2026-11-29 14:44'
+updated_date: '2026-11-29 16:17'
 labels:
   - classifier
   - security
@@ -55,4 +55,10 @@ node_modules/.bin (the lead's ruling and bar, a separate commit): a RELATIVE com
 Security review of 9f693619, findings 5 and 6 (one commit on top). 5: a relative command word must be exact before the node_modules/.bin form is read, and no part may hold a glob, brace or zsh pattern character (* ? [ ] { } ^ #); such a word is a script. Absolute words were already never looked up when they hold a pattern (/bin/c[a]t is a script on main and here; /bin/[ is no pattern and keeps its answer). 6: packageToolOutcome merged the runner answer with the bare name class but dropped the bare answer exec.code binding; under exec.code.custody: attested, node_modules/.bin/node -e and kin were allowed where main refused. Now an answer of the exec.code row or class, a program binding, or a sandbox marker the two answers do not share makes the word the script it is (a refusal), never a merge; patternAlso and parentAlso now ride beside as classes too.
 
 Sandbox wrapper (lead ruling on #731): sandboxWrapper read approval, sandbox-exec and node by their last path part, so a workspace ./approval sandbox -- npm test, or node_modules/.bin/approval sandbox -- ..., met APPROVAL_HOOK_REQUIRE_SANDBOX=1 and ran the workspace file with the inner command class. Now the wrapper word goes through commandWordProgram: it is the wrapper only when named (a bare name or an absolute system program); any other slash word is the script it is, refused with or without the variable. The pure classifier and gitPushSegmentClass read the word as main does. Open: the node form trusts its script argument (cli.js in the cwd, or any .../dist/src/cli/main.js), on main and here.
+
+Linux (CI run 46273854431, ubuntu-26.04, 5 failures): Ubuntu 26.04 ships uutils, so /usr/bin/cat, sort, ls, [, printf lead to /usr/lib/cargo/bin/coreutils/<name>, outside every system bin; rule 3 refused them and /bin/cat, /usr/bin/sort, /usr/bin/printf answered as scripts. Rule 3 now also accepts a word spelled directly in /bin, /sbin, /usr/bin or /usr/sbin whose real file and every directory above it are owned by root and writable by no group or other user (uutils, alternatives, dash, busybox); the spelled name answers, as on main. /usr/local/bin and /opt/homebrew/bin are not root directories here. Reproduced and verified in an ubuntu:26.04 container as uid 1001.
+
+Homebrew keg links (lead ANSWER L67655 (b), folded into the Linux commit): a word spelled exactly /opt/homebrew/opt/<formula>/bin/<name> (or /usr/local/opt/...) takes the same real-file test as /opt/homebrew/bin: a same-name file (or the alias row) in a Cellar <formula>/<version>/bin. On this Mac opt/node/bin/node is named; opt/node/bin/npm and npx lead into lib/node_modules and stay scripts.
+
+Finding 7 (review of 1684cdbb, MEDIUM): the root-held test checked only the end of the link chain. Now rootHeldChain walks the spelling from / component by component as the kernel does: every directory entered, every link followed and the final regular file must be owned by uid 0 and (links aside) writable by no group or other user, and none may be an excluded root; the walk must land on the same real path. Applies only to words spelled directly in /bin, /sbin, /usr/bin, /usr/sbin. On this Mac the only listed name that moves is /usr/bin/tar (a link to bsdtar), back to main answer.
 <!-- SECTION:NOTES:END -->

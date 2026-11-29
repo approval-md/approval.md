@@ -85,6 +85,7 @@ import {
   statSync,
   writeSync,
   type Dirent,
+  type Stats,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -2340,6 +2341,98 @@ const SYSTEM_PROGRAM_DIRS: readonly string[] = ["/bin", "/sbin", "/usr/bin", "/u
 const SYSTEM_PROGRAM_CELLARS: readonly string[] = ["/opt/homebrew/Cellar", "/usr/local/Cellar"];
 
 /**
+ * Homebrew's keg links, under each prefix {@link SYSTEM_PROGRAM_DIRS} names:
+ * `/opt/homebrew/opt/<formula>` is Homebrew's own link to
+ * `../Cellar/<formula>/<version>`, so `/opt/homebrew/opt/node/bin/node` is the
+ * same file `/opt/homebrew/bin/node` reaches (the lead's ANSWER L67655 (b)). A
+ * word spelled exactly `<keg dir>/<formula>/bin/<name>` takes the same
+ * real-file test as a word in `/opt/homebrew/bin`: a regular file of the same
+ * name (or the alias row) in a Cellar `<formula>/<version>/bin/`, never one
+ * under `lib/`, `lib/node_modules` or `share/`. The spelled directory is
+ * reached through a link in the user-writable prefix, the same trust as
+ * `/opt/homebrew/bin`'s own links.
+ */
+const SYSTEM_PROGRAM_KEGS: readonly string[] = ["/opt/homebrew/opt", "/usr/local/opt"];
+
+/**
+ * The root's own program directories. A word spelled directly in one of them
+ * is also its program when its real file lies anywhere ONLY root can write:
+ * the file and every directory above it owned by uid 0 and writable by no
+ * group and no other user, and so is every link and directory on the way
+ * there ({@link rootHeldChain}). That is how Linux installs
+ * programs a same-name file in a bin does not cover: Ubuntu 26.04's uutils
+ * (`/usr/bin/cat` leads to `/usr/lib/cargo/bin/coreutils/cat`), Debian's
+ * alternatives (`awk` to `/usr/bin/mawk`, `sh` to `dash`), busybox (`/bin/cat`
+ * to `/bin/busybox`). The tables read the SPELLED name, as main does and as a
+ * bare name reaching the same link through PATH does. Security review 3 is
+ * kept: a session that is not root can place neither the link nor its file,
+ * and `/usr/local/bin` and `/opt/homebrew/bin` are absent, because a user may
+ * write there (Homebrew).
+ */
+const ROOT_PROGRAM_DIRS: readonly string[] = ["/bin", "/sbin", "/usr/bin", "/usr/sbin"];
+
+/** The group- and other-write bits. */
+const WRITABLE_BY_OTHERS = 0o022;
+
+/** Links followed before {@link rootHeldChain} gives up (the kernel's own bound is 40). */
+const ROOT_CHAIN_HOPS = 40;
+
+/** Is this entry root's alone: owned by uid 0, and (unless a link) writable by no group or other user? */
+function rootOnly(_path: string, stat: Stats): boolean {
+  return stat.uid === 0 && (stat.isSymbolicLink() || (stat.mode & WRITABLE_BY_OTHERS) === 0);
+}
+
+/**
+ * The file `word` runs, found by walking its spelling component by component
+ * from `/` the way the kernel does, when EVERY entry crossed is root's alone
+ * ({@link rootOnly}): each directory entered, each link followed (and so the
+ * directory holding it), and the final regular file; and none is the agent's
+ * own (`own`). Otherwise `null`. Security review of 1684cdbb (finding 7): an
+ * end-only test let a root-installed link reach its file through a link or
+ * directory a user could retarget. Any error answers `null`.
+ */
+function rootHeldChain(
+  word: string,
+  own: (path: string) => boolean,
+  isRootOnly: (path: string, stat: Stats) => boolean = rootOnly,
+): string | null {
+  try {
+    if (!isRootOnly("/", lstatSync("/"))) return null;
+    const pending = word.split("/").filter((part) => part.length > 0);
+    let at = "/";
+    let hops = 0;
+    while (pending.length > 0) {
+      const part = pending.shift() as string;
+      if (part === ".") continue;
+      if (part === "..") {
+        at = dirname(at);
+        continue;
+      }
+      const next = at === "/" ? `/${part}` : `${at}/${part}`;
+      if (own(next)) return null;
+      const stat = lstatSync(next);
+      if (!isRootOnly(next, stat)) return null;
+      if (stat.isSymbolicLink()) {
+        hops += 1;
+        if (hops > ROOT_CHAIN_HOPS) return null;
+        const target = readlinkSync(next);
+        if (target.startsWith("/")) at = "/";
+        pending.unshift(...target.split("/").filter((piece) => piece.length > 0));
+        continue;
+      }
+      if (stat.isDirectory()) {
+        at = next;
+        continue;
+      }
+      return stat.isFile() && pending.length === 0 ? next : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A spelled name whose installed link leads to a file of another name, and the
  * real shapes allowed for it (security review 3: one explicit row per alias).
  * `python3`: Homebrew's `/opt/homebrew/bin/python3` leads to
@@ -2413,6 +2506,18 @@ export interface SystemProgramOptions {
   dirs?: readonly string[];
   /** Homebrew's Cellars; {@link SYSTEM_PROGRAM_CELLARS} when unset. */
   cellars?: readonly string[];
+  /** Homebrew's keg-link directories ({@link SYSTEM_PROGRAM_KEGS}); none when `dirs` is handed in and this is not. */
+  kegs?: readonly string[];
+  /**
+   * The root's program directories ({@link ROOT_PROGRAM_DIRS}); none when
+   * `dirs` is handed in and this is not.
+   */
+  rootDirs?: readonly string[];
+  /**
+   * Tests only: whether an entry is root's alone, in place of {@link rootOnly}
+   * (a scratch tree cannot hold root's files; the real test runs on a real system).
+   */
+  rootOnly?: (path: string, stat: Stats) => boolean;
   /**
    * Tests only: the excluded roots, in place of {@link programExcludedRoots}
    * (which always holds HOME and the temp folder, where every scratch tree a
@@ -2450,6 +2555,8 @@ export function systemProgramAt(cwds: readonly string[], options: SystemProgramO
   let spelledDirs: readonly string[] | null = null;
   let realDirs: readonly string[] | null = null;
   let cellars: readonly string[] | null = null;
+  let rootDirs: readonly string[] | null = null;
+  let kegs: readonly string[] | null = null;
   const own = (path: string): boolean => {
     excluded ??=
       options.ownRoots === undefined
@@ -2482,9 +2589,14 @@ export function systemProgramAt(cwds: readonly string[], options: SystemProgramO
     if (known !== undefined) return known;
     let answer = false;
     spelledDirs ??= [...new Set((options.dirs ?? SYSTEM_PROGRAM_DIRS).map((dir) => resolvePathSegments(dir)))];
-    if (spelledDirs.includes(dirname(word)) && !own(word)) {
+    rootDirs ??= (options.rootDirs ?? (options.dirs === undefined ? ROOT_PROGRAM_DIRS : [])).map((dir) => resolvePathSegments(dir));
+    kegs ??= (options.kegs ?? (options.dirs === undefined ? SYSTEM_PROGRAM_KEGS : [])).map((dir) => resolvePathSegments(dir));
+    // `<keg dir>/<formula>/bin/<name>`: exactly one formula part (rule 1 already refused `.`, `..` and patterns).
+    const inKeg = basename(dirname(word)) === "bin" && kegs.includes(dirname(dirname(dirname(word))));
+    if ((spelledDirs.includes(dirname(word)) || inKeg) && !own(word)) {
       const real = physicalPath(word);
-      if (real !== null && !own(real) && isProgram(real, basename(word))) {
+      const rootHeld = (): boolean => rootHeldChain(word, own, options.rootOnly ?? rootOnly) === real;
+      if (real !== null && !own(real) && (isProgram(real, basename(word)) || (rootDirs.includes(dirname(word)) && rootHeld()))) {
         try {
           answer = statSync(real).isFile();
         } catch {
