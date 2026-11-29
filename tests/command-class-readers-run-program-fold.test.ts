@@ -107,6 +107,8 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   ['sed -n "${A}~2p" README.md', "read.shell sed-read"],
   ['sed "${LINE}d" README.md', "read.shell sed-read"],
   ['sed -n "${A:-3}p" README.md', "read.shell sed-read"],
+  // A braced expansion ends at its matching brace (planted fault g06).
+  ['sed -n "${A:-${B}}p" README.md', "read.shell sed-read"],
   ['sed "s/a/b/$N" README.md', "read.shell sed-read"],
   ['sed -n "p;${A}p" README.md', "read.shell sed-read"],
   ['sed "s/a/b/;${N}q" README.md', "read.shell sed-read"],
