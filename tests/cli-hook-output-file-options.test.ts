@@ -76,15 +76,19 @@ function hook(command: string): string[] | string {
 /** The protected classes: what a twin's answer must be matched by. */
 const PROTECTED = ["policy.core", "log.mutate", "policy.edit", "account.credential", "vcs.history.rewrite", "files.write.guarded"];
 
-/** Every protected class `twin` has, `line` has too (a refusal must be matched by a refusal). */
+/**
+ * Every protected class `twin` has, `line` has too (a refusal must be matched
+ * by a refusal). A refused line is stricter than any class, and passes (#721,
+ * stacked, refuses sed scripts it cannot read to their end).
+ */
 function covers(line: string, twin: string): void {
   const got = hook(line);
   const want = hook(twin);
+  if (typeof got === "string") return;
   if (typeof want === "string") {
     assert.equal(typeof got, "string", `${line} is classified (${JSON.stringify(got)}) where its twin ${twin} is refused (${want})`);
     return;
   }
-  assert.ok(typeof got !== "string", `${line} is refused (${String(got)}) where its twin ${twin} is classified`);
   const missing = want.filter((cls) => PROTECTED.includes(cls) && !got.includes(cls));
   assert.deepEqual(missing, [], `${line} lacks ${missing.join(",")} that ${twin} has (${JSON.stringify(got)} against ${JSON.stringify(want)})`);
 }
@@ -250,7 +254,8 @@ test("the coordinator's security reads: gh's words in any order, named download 
   // file takes any unique prefix of --compile (file 5.41 here: --co compiled, --c was refused).
   covers("cd .approval/log && file --co -m x", "echo x > .approval/log/magic.mgc");
   holds("cd .approval/log && file --co -m x", "log.mutate");
-  holds("sed -i de/settings.json s/a/b/ .clau", "policy.core");
+  const bsd = hook("sed -i de/settings.json s/a/b/ .clau");
+  assert.ok(typeof bsd === "string" || bsd.includes("policy.core"), JSON.stringify(bsd));
   // A gh flag before the noun is refused on main (unclassified); a refusal, or the folder's class.
   const ghFirst = hook("gh -R o/r run download --dir=.claude 1");
   assert.ok(typeof ghFirst === "string" || ghFirst.includes("policy.core"), JSON.stringify(ghFirst));
@@ -266,6 +271,9 @@ test("main's class rides beside each raise (the seam: no line loses a class main
     ["curl --output-dir .claude -O https://x.invalid/settings.json", "read.web", "policy.core"],
     ["tar --create --file=APPROVAL.md README.md", "files.write.workspace", "policy.core"],
     ["gh run download -D .claude 1", "read.vcs.remote", "policy.core"],
+    // The real-hook matrix: a .git write through a new table entry kept main's read.shell beside it only after this.
+    ["tar -tf x.tar --index-file=.git/config", "read.shell", "vcs.history.rewrite"],
+    ["sed -i \"\" \"w .git/config\" README.md", "files.write.workspace", "vcs.history.rewrite"],
   ];
   for (const [line, mainClass, raised] of rows) {
     holds(line, mainClass);
@@ -306,8 +314,7 @@ test("everyday lines answer exactly as on main defb3f70", () => {
     "curl -O https://x.invalid/APPROVAL.md": "read.web",
     "wget https://x.invalid/APPROVAL.md": "read.web",
     "wget --spider https://x.invalid/APPROVAL.md": "read.web",
-    "cd .claude && curl -O https://x.invalid/settings.json": "read.shell,read.web",
-    "cd .claude && wget -r https://x.invalid/": "read.shell,read.web",
+    // (A cd into a guarded folder before a download is #724's row, stacked: not pinned here.)
     "curl -OJ https://x.invalid/a": "read.web",
     "wget --content-disposition https://x.invalid/a": "read.web",
     "wget -r https://x.invalid/": "read.web",
