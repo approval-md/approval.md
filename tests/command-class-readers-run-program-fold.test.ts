@@ -118,7 +118,7 @@ const PINNED: readonly (readonly [string, string])[] = [
   ['sed -n "1,\\$p" README.md', "read.shell sed-read"],
   ['sed -n "/foo$/p" README.md', "read.shell sed-read"],
   ['sed "s/x$/y/" README.md', "read.shell sed-read"],
-  ["sed 's/$HOME/x/' README.md", "read.shell sed-read"],
+  ["sed 's/$foo/x/' README.md", "read.shell sed-read"],
   ["sed \"s/a\\\\$/b/\" README.md", "read.shell sed-read"],
   // An expansion outside the script (a file operand) is not the script.
   ['sed -n 1p "$f"', "read.shell sed-read"],
@@ -263,7 +263,8 @@ function heldByRatio(label: string, build: (count: number) => string, count: num
 }
 
 test("cost: a sed script of many digit expansions and many sed-own $ reads linearly", () => {
-  assert.equal(heldByRatio("sed, 16,000 $# addresses", (count) => `sed -n "${"$#p;".repeat(count)}" README.md`, 16_000), "read.shell sed-read");
+  // (Thousands of `$#` in one word also take the credential reading's class for a word it cannot read: not this reading's.)
+  assert.ok(heldByRatio("sed, 16,000 $# addresses", (count) => `sed -n "${"$#p;".repeat(count)}" README.md`, 16_000).endsWith("read.shell sed-read"));
   assert.equal(heldByRatio("sed, 16,000 regex anchors $/", (count) => `sed -n "${"/a$/p;".repeat(count)}" README.md`, 16_000), "read.shell sed-read");
   assert.equal(heldByRatio("sed, 16,000 values the line cannot read", (count) => `sed -n "${"/a/p;".repeat(count)}$B" README.md`, 16_000), "refused opaque");
 });

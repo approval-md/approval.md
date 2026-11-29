@@ -3602,6 +3602,13 @@ interface RuleContext {
   assignments: readonly string[];
   /** What the caller knows about the machine (APRV-267). Never read from here. */
   context: ClassifierContext;
+  /**
+   * The lexed words of `args`, one for one: which `$` in each is one the shell
+   * reads as text ({@link LexWord.literalDollars}). Read where a script in an
+   * argument must tell a shell expansion from its own `$` (sed's last-line
+   * address; review-a's S1 on #721). Absent where no lexed words are known.
+   */
+  argWords?: readonly LexWord[];
 }
 
 /**
@@ -7444,6 +7451,8 @@ function opensslLoadsModule(ctx: RuleContext): boolean {
 interface GnuSedProgram {
   /** Each script, in order: every `-e` value, else the first operand. */
   scripts: string[];
+  /** Where each of `scripts` sits: its argument's index and the offset of the script in it. */
+  sources: { word: number; offset: number }[];
   /** A script comes from a file (`-f`, `--file`, any prefix of it). */
   fromFile: boolean;
   /** `--posix` (any prefix of it). */
@@ -7460,14 +7469,19 @@ interface GnuSedProgram {
  */
 function gnuSedProgram(args: readonly string[]): GnuSedProgram {
   const scripts: string[] = [];
+  const sources: { word: number; offset: number }[] = [];
   let fromFile = false;
   let posix = false;
   let first: string | undefined;
+  let firstAt = -1;
   let ended = false;
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (ended || arg === "-" || !arg.startsWith("-")) {
-      if (first === undefined) first = arg;
+      if (first === undefined) {
+        first = arg;
+        firstAt = at;
+      }
       continue;
     }
     if (arg === "--") {
@@ -7479,7 +7493,10 @@ function gnuSedProgram(args: readonly string[]): GnuSedProgram {
       const value = equals === -1 ? args[at + 1] : arg.slice(equals + 1);
       if (namesLongOption(arg, "--file")) fromFile = true;
       else if (namesLongOption(arg, "--expression")) {
-        if (value !== undefined) scripts.push(value);
+        if (value !== undefined) {
+          scripts.push(value);
+          sources.push(equals === -1 ? { word: at + 1, offset: 0 } : { word: at, offset: equals + 1 });
+        }
       } else if (!namesLongOption(arg, "--line-length")) {
         if (namesLongOption(arg, "--posix")) posix = true;
         continue;
@@ -7493,14 +7510,21 @@ function gnuSedProgram(args: readonly string[]): GnuSedProgram {
       if (letter !== "e" && letter !== "f" && letter !== "l") continue;
       const rest = arg.slice(index + 1);
       const value = rest.length > 0 ? rest : args[at + 1];
+      const source = rest.length > 0 ? { word: at, offset: index + 1 } : { word: at + 1, offset: 0 };
       if (rest.length === 0) at += 1;
-      if (letter === "e" && value !== undefined) scripts.push(value);
+      if (letter === "e" && value !== undefined) {
+        scripts.push(value);
+        sources.push(source);
+      }
       if (letter === "f") fromFile = true;
       break;
     }
   }
-  if (scripts.length === 0 && !fromFile && first !== undefined) scripts.push(first);
-  return { scripts, fromFile, posix };
+  if (scripts.length === 0 && !fromFile && first !== undefined) {
+    scripts.push(first);
+    sources.push({ word: firstAt, offset: 0 });
+  }
+  return { scripts, sources, fromFile, posix };
 }
 
 /**
@@ -7517,14 +7541,85 @@ function sedRunsProgram(ctx: RuleContext): string | null {
   if (program.posix || assigns(ctx, (name) => name === "POSIXLY_CORRECT")) {
     return "sed in POSIX mode reads its options and its script in a way this classifier does not follow";
   }
-  for (const script of program.scripts) {
+  for (const [index, script] of program.scripts.entries()) {
     if (ctx.assigned && !isAscii(script)) {
       return "sed under an assignment that may set a double-byte locale, with a script that is not ASCII";
     }
-    const runs = sedScriptRuns(script);
+    const source = program.sources[index];
+    const read = sedScriptAsTheShellHandsIt(script, source === undefined ? undefined : ctx.argWords?.[source.word], source?.offset ?? 0);
+    if (read === null) {
+      return "sed: a shell expansion in the script may hold the delimiter, a ; or a newline, and so add an e, w or r command";
+    }
+    const runs = sedScriptRuns(read.text, read.digits);
     if (runs !== null) return runs;
   }
   return null;
+}
+
+/**
+ * A sed script as the shell hands it to sed, as far as the text can tell
+ * (review-a's S1 on #721, as ruled L67453): `null` where the script holds an
+ * expansion of a value the line cannot read, and the script with each
+ * expansion the shell can fill only with digits read as `0` otherwise.
+ *
+ * Why a value the text cannot read refuses wherever it sits: it may hold the
+ * delimiter, a `;`, a `}` or a newline. In an address (`"${n}p"`) it may be
+ * `1e ./x` and a newline; in an `s` regex or replacement (`"s/a/$B/"`) it
+ * may close the replacement and add the `e` flag (`B='x/e;#'`); in an `a`,
+ * `i` or `c` text, a label, a `w` or `r` file name or a comment, a newline
+ * ends it and starts a command. A command's output (`$(…)`, a backtick) is
+ * such a value. What the line assigns is not read here: the classifier does
+ * not know the order of the line's assignments and uses (`sed -n "${A}p" f;
+ * A=3`), so the value may be the environment's.
+ *
+ * What the shell fills with digits alone (`$#`, `$?`, `$$`, `$!`,
+ * `${#name}`, `${#}`) cannot add a command: it is read as the number `0`
+ * ({@link sedScriptRuns} refuses a digit or `-` as a delimiter then). A `$`
+ * the shell leaves as it is is sed's own: one the lexer marks as text
+ * (single-quoted, escaped: {@link LexWord.literalDollars}), and one before a
+ * character that starts no expansion (`/foo$/`, `s/x$/y/`) or at the end.
+ * With no lexed word, the script is read as written, as before.
+ */
+function sedScriptAsTheShellHandsIt(script: string, word: LexWord | undefined, offset: number): { text: string; digits: boolean } | null {
+  if (word === undefined) return { text: script, digits: false };
+  if (!script.includes("$") && !script.includes(SUBSTITUTION_SENTINEL)) return { text: script, digits: false };
+  // The script is this word's text from `offset` on; a reading that disagrees is two reads of the same bytes: strict.
+  if (word.text.slice(offset, offset + script.length) !== script) return null;
+  const literal = new Set(word.literalDollars ?? []);
+  let text = "";
+  let digits = false;
+  let at = 0;
+  while (at < script.length) {
+    const char = script[at] as string;
+    if (char === SUBSTITUTION_SENTINEL) return null;
+    if (char !== "$" || literal.has(offset + at)) {
+      text += char;
+      at += 1;
+      continue;
+    }
+    const next = script[at + 1];
+    if (next === "#" || next === "?" || next === "$" || next === "!") {
+      text += "0";
+      digits = true;
+      at += 2;
+      continue;
+    }
+    if (next === "{") {
+      const close = script.indexOf("}", at + 2);
+      if (close === -1) return null;
+      const inner = script.slice(at + 2, close);
+      if (!/^#(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[#?$!@*])?$/u.test(inner)) return null;
+      text += "0";
+      digits = true;
+      at = close + 1;
+      continue;
+    }
+    // A name, a positional or special parameter, or any other way to start an expansion: a value the text cannot read.
+    if (next !== undefined && /[A-Za-z0-9_@*\-(]/u.test(next)) return null;
+    text += char;
+    at += 1;
+  }
+  return { text, digits };
 }
 
 /** Is every character of this text ASCII? */
@@ -7569,7 +7664,7 @@ const SED_PLAIN_COMMANDS = "=dDFgGhHnNpPxz}";
  * next line as commands reads more of it, never less. Linear: every step
  * moves forward.
  */
-function sedScriptRuns(script: string): string | null {
+function sedScriptRuns(script: string, digitsSpliced = false): string | null {
   const unread = "sed: a script this classifier cannot read to its end may hold the e command";
   const end = script.length;
   let at = 0;
@@ -7598,9 +7693,12 @@ function sedScriptRuns(script: string): string | null {
     return false;
   };
   // A delimiter GNU sed takes: one ASCII character, not a newline or a backslash.
+  // Where a digit expansion was read as `0`, not a digit or `-` either: the
+  // shell's number could hold it ({@link sedScriptAsTheShellHandsIt}).
   const delimiter = (): string | null => {
     const char = script[at];
     if (char === undefined || char === "\n" || char === "\\" || char.charCodeAt(0) > 0x7f) return null;
+    if (digitsSpliced && (isSedDigit(char) || char === "-")) return null;
     at += 1;
     return char;
   };
@@ -16084,7 +16182,7 @@ function classifySegmentWithVerb(
     };
   }
 
-  const ctx: RuleContext = { bin: basename, args, positionals, sub, substituted, assigned, assignments, context };
+  const ctx: RuleContext = { bin: basename, args, positionals, sub, substituted, assigned, assignments, context, argWords: segment.words.slice(cursor + 1) };
   const refined = rule.refine === undefined ? null : rule.refine(ctx);
   if (rule.refine !== undefined && refined === null) {
     return { ok: false, code: "opaque", detail: `${basename} runs inline source` };
