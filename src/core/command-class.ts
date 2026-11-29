@@ -7591,7 +7591,9 @@ function sedScriptAsTheShellHandsIt(script: string, word: LexWord | undefined, o
   let at = 0;
   while (at < script.length) {
     const char = script[at] as string;
-    if (char === SUBSTITUTION_SENTINEL) return null;
+    // A `$(…)` or backtick the lexer left as the sentinel (several characters, so compared at `at`, not to one char).
+    // The braced-name branch below would refuse it too; this names it.
+    if (!literal.has(offset + at) && script.startsWith(SUBSTITUTION_SENTINEL, at)) return null;
     if (char !== "$" || literal.has(offset + at)) {
       text += char;
       at += 1;
