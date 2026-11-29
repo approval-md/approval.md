@@ -158,6 +158,18 @@ test("in-place files: BSD's words after its options end, `-` words too, read ali
   ]);
 });
 
+test("GNU's -l takes the rest of its word (BSD's -l takes none): both readings of a cluster", () => {
+  holdAll([
+    // GNU: -l 5e, then the first word that is no option is the script.
+    ['sed -l5e -n "w APPROVAL.md" README.md', "policy.core"],
+    ['sed -n -l5e "w APPROVAL.md"', "policy.core"],
+    // BSD (this Mac writes the w file): -l, then -e and its script.
+    ['sed -e p -le "w APPROVAL.md" README.md', "policy.core"],
+    // GNU: -l i is no in-place word, so .md stays the last suffix.
+    ["sed -i.md -li s/a/b/ APPROVAL", "policy.core"],
+  ]);
+});
+
 test("S2: the hook's sed respell reads a path-qualified sed (m5)", () => {
   holdAll([
     ['cd .claude && /usr/bin/sed -i "" "w settings.json" ../README.md', "policy.core"],
@@ -182,6 +194,7 @@ test("everyday sed lines answer as on main defb3f70, the in-place clusters as th
     "sed -e 's/a/b/' -e 's/c/d/' README.md": "read.shell",
     "sed 's/a/b/' README.md notes.md": "read.shell",
     "sed -i '' 's/old/new/' README.md": "files.write.workspace",
+    'sed -i "" s/a/b/ notes.md': "files.write.workspace",
     "sed -i.bak 's/old/new/' README.md": "files.write.workspace",
     "sed -E -i '' 's/a/b/' README.md": "files.write.workspace",
     "sed -i -e 's/a/b/' README.md": "files.write.workspace",
