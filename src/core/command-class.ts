@@ -7404,6 +7404,26 @@ const NPM_LIST_ROW: Refinement = { class: "read.shell", rule: "npm-list" };
 /** `npm config`'s verbs that only read the configuration. */
 const NPM_CONFIG_READS: readonly string[] = ["get", "list", "ls"];
 
+/** npm's option words that take no value (nopt Boolean: a following `true` or `false` is taken, which no read verb is). */
+const NPM_FLAG_OPTIONS: readonly string[] = ["-g", "--global", "--json", "-l", "--long", "-p", "--parseable"];
+
+/**
+ * Where the next positional npm reads sits, from `from` on: `--opt=value`
+ * and a known flag are skipped; any other option word (its arity unknown, so
+ * it may take the next word), `--`, or a cluster is `null`. The end of the
+ * words is `args.length`.
+ */
+function npmPositionalAt(args: readonly string[], from: number): number | null {
+  for (let at = from; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (!arg.startsWith("-") || arg === "-") return at;
+    if (arg.startsWith("--") && arg.length > 2 && arg.includes("=")) continue;
+    if (NPM_FLAG_OPTIONS.includes(arg)) continue;
+    return null;
+  }
+  return args.length;
+}
+
 /**
  * The package managers' read row, unless the line runs a program npm takes
  * from its configuration, or writes that configuration (the sweep after
@@ -7415,8 +7435,18 @@ const NPM_CONFIG_READS: readonly string[] = ["get", "list", "ls"];
  * `npm run` runs.
  */
 function refineNpmList(ctx: RuleContext): Refinement {
+  // The subcommand, and `config`'s verb, are the first words npm itself takes
+  // as positionals: an option word before them whose arity this reader does not
+  // know may take the next word as its value (`npm config --tag get edit` and
+  // `npm --registry help config edit` ran the editor; npm 11.19.1).
+  const subAt = npmPositionalAt(ctx.args, 0);
+  if (subAt === null || ctx.args[subAt] !== ctx.sub) {
+    return { opaque: `${ctx.bin}: an option before the subcommand may take the next word as its value, so the subcommand is not known` };
+  }
   if (ctx.sub === "config") {
-    const verb = ctx.positionals[1];
+    const verbAt = npmPositionalAt(ctx.args, subAt + 1);
+    if (verbAt === null) return { opaque: `${ctx.bin} config: an option before the verb may take the next word as its value, so the verb is not known` };
+    const verb = ctx.args[verbAt];
     if (verb === "edit") return { opaque: `${ctx.bin} config edit runs the editor, which --editor or the configuration names` };
     if (verb !== undefined && !NPM_CONFIG_READS.includes(verb)) {
       return { opaque: `${ctx.bin} config ${verb} writes the configuration ${ctx.bin} takes the programs it runs from (editor, browser, script-shell)` };
@@ -7546,12 +7576,16 @@ function sedRunsProgram(ctx: RuleContext): string | null {
       return "sed under an assignment that may set a double-byte locale, with a script that is not ASCII";
     }
     const source = program.sources[index];
-    const read = sedScriptAsTheShellHandsIt(script, source === undefined ? undefined : ctx.argWords?.[source.word], source?.offset ?? 0);
-    if (read === null) {
+    const pieces = sedScriptPieces(script, source === undefined ? undefined : ctx.argWords?.[source.word], source?.offset ?? 0);
+    if (pieces === null) {
       return "sed: a shell expansion in the script this classifier cannot place as text or a number";
     }
-    const runs = sedScriptRuns(read.text, read.placeholders);
-    if (runs !== null) return runs;
+    const readings = sedScriptReadings(pieces, ctx.context.lineAssigned);
+    if (typeof readings === "string") return readings;
+    for (const reading of readings) {
+      const runs = sedScriptRuns(reading.text, reading.placeholderAt);
+      if (runs !== null) return runs;
+    }
   }
   return null;
 }
@@ -7559,42 +7593,51 @@ function sedRunsProgram(ctx: RuleContext): string | null {
 /** What each shell expansion in a sed script is read as: a number in an address, ordinary text elsewhere. */
 const SED_EXPANSION_PLACEHOLDER = "1";
 
+/** The most readings of one sed script {@link sedScriptReadings} tries: past it, refused. */
+const SED_SCRIPT_READINGS_MAX = 64;
+
 /**
- * A sed script as the shell hands it to sed, with each shell expansion read
- * as {@link SED_EXPANSION_PLACEHOLDER} (review-a's S1 on #721, as finally
- * ruled after the measurement): a placeholder that is neither a delimiter, a
- * `;`, a `}`, a newline nor a command letter. A digit is that: in an address
- * it is the number the author evidently meant (`"${n}p"`, `"${A},${B}p"`),
- * and in a regex, a replacement, a text, a label, a file name or a flag it is
- * ordinary text. {@link sedScriptRuns} then reads the script as it reads a
- * literal one: an `e` command or an `s///e` flag refuses (`"${N}e ./x"`,
- * `"s/$A/b/e"`), a script that does not read to its end refuses (the
- * expansion is the script, `"$S"`, or stands where a command must start,
- * `"p;$A"`), and a digit delimiter beside a placeholder refuses, because the
- * placeholder could be it (`"s1$A1x1"`). Every other script answers as main
- * does, w and r targets included: those are read from the words as written,
- * by main's own code.
- *
- * What a hostile VALUE could do (`A=$'1e ./x\n1'` in `"${A}p"`) is not
- * modelled, as for every other reader (`rg "$P"`, review-a's N6).
- *
- * Expansions: `$name`, `${…}` (to its matching brace), `$0`–`$9`, `$@`,
- * `$*`, `$#`, `$?`, `$$`, `$!`, `$-`, and the lexer's sentinel for `$(…)`
- * and backticks (a braced name). A `$` the shell leaves as it is is sed's
- * own: one the lexer marks as text (single-quoted, escaped:
- * {@link LexWord.literalDollars}), and one before a character that starts no
- * expansion (`/foo$/`, `s/x$/y/`) or at the end. Anything else after a `$`
- * (`$(` left in the text) is `null`: refused. With no lexed word, the script
- * is read as written, as before.
+ * One shell expansion in a sed script. `name`: the variable a plain `$NAME`
+ * or `${NAME}` (or a default form) reads, else `null`. `word`: a default or
+ * alternative form's word (`${A:-w}`, `${A-w}`, `${A:=w}`, `${A=w}`,
+ * `${A:+w}`, `${A+w}`). `alternative`: the `+` forms, whose value is the word
+ * or nothing, never the variable's. `operator`: any other operator on a name
+ * (`${A%.*}`, `${A//x/y}`), whose value the name's own value shapes.
  */
-function sedScriptAsTheShellHandsIt(script: string, word: LexWord | undefined, offset: number): { text: string; placeholders: boolean } | null {
-  if (word === undefined) return { text: script, placeholders: false };
-  if (!script.includes("$")) return { text: script, placeholders: false };
+interface SedExpansion {
+  name: string | null;
+  word?: string;
+  alternative?: boolean;
+  operator?: boolean;
+}
+type SedScriptPiece = string | SedExpansion;
+
+/**
+ * A sed script as the shell hands it to sed, cut into its text and its shell
+ * expansions (review-a's S1 on #721, as finally ruled after the measurement),
+ * or `null` where an expansion cannot be placed. {@link sedScriptReadings}
+ * reads it.
+ *
+ * Expansions: `$name`, `${…}`, `$0`–`$9`, `$@`, `$*`, `$#`, `$?`, `$$`, `$!`,
+ * `$-`, and the lexer's sentinel for `$(…)` and backticks. A `$` the shell
+ * leaves as it is is sed's own: one the lexer marks as text (single-quoted,
+ * escaped: {@link LexWord.literalDollars}), and one before a character that
+ * starts no expansion (`/foo$/`, `s/x$/y/`) or at the end. With no lexed
+ * word, the script is read as written, as before.
+ *
+ * A `${…}` ends where bash ends it only while its body holds nothing bash
+ * reads differently from a brace count: so a body with a `{` that does not
+ * open a nested `${`, a quote, a backslash, a backtick or a newline is
+ * `null` (`"s/a/${A:-{}/e;#}/"`: bash ends at the first `}` and hands sed
+ * `s/a/{/e;#}/`, the e flag). So is `$(` left in the text.
+ */
+function sedScriptPieces(script: string, word: LexWord | undefined, offset: number): SedScriptPiece[] | null {
+  if (word === undefined || !script.includes("$")) return [script];
   // The script is this word's text from `offset` on; a reading that disagrees is two reads of the same bytes: strict.
   if (word.text.slice(offset, offset + script.length) !== script) return null;
   const literal = new Set(word.literalDollars ?? []);
+  const pieces: SedScriptPiece[] = [];
   let text = "";
-  let placeholders = false;
   let at = 0;
   while (at < script.length) {
     const char = script[at] as string;
@@ -7605,19 +7648,15 @@ function sedScriptAsTheShellHandsIt(script: string, word: LexWord | undefined, o
     }
     const next = script[at + 1];
     let after: number | null = null;
+    let expansion: SedExpansion = { name: null };
     if (next === "{") {
-      let depth = 0;
-      for (let scan = at + 1; scan < script.length; scan += 1) {
-        if (script[scan] === "{") depth += 1;
-        else if (script[scan] === "}" && --depth === 0) {
-          after = scan + 1;
-          break;
-        }
-      }
+      after = bracedExpansionEnd(script, at);
       if (after === null) return null;
+      expansion = bracedExpansion(script.slice(at + 2, after - 1));
     } else if (next !== undefined && /[A-Za-z_]/u.test(next)) {
       after = at + 2;
       while (after < script.length && /[A-Za-z0-9_]/u.test(script[after] as string)) after += 1;
+      expansion = { name: script.slice(at + 1, after) };
     } else if (next !== undefined && /[0-9@*#?$!-]/u.test(next)) {
       after = at + 2;
     } else if (next === "(") {
@@ -7629,11 +7668,130 @@ function sedScriptAsTheShellHandsIt(script: string, word: LexWord | undefined, o
       at += 1;
       continue;
     }
-    text += SED_EXPANSION_PLACEHOLDER;
-    placeholders = true;
+    if (text !== "") pieces.push(text);
+    text = "";
+    pieces.push(expansion);
     at = after;
   }
-  return { text, placeholders };
+  if (text !== "") pieces.push(text);
+  return pieces;
+}
+
+/** Where the `${…}` at `at` ends (the index after its `}`), or `null` where bash may end it elsewhere ({@link sedScriptPieces}). */
+function bracedExpansionEnd(script: string, at: number): number | null {
+  let depth = 1;
+  for (let scan = at + 2; scan < script.length; scan += 1) {
+    const char = script[scan] as string;
+    if (char === "$" && script[scan + 1] === "{") {
+      depth += 1;
+      scan += 1;
+    } else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return scan + 1;
+    } else if (char === "{" || char === "'" || char === '"' || char === "\\" || char === "`" || char === "\n") {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** What a `${…}` body reads ({@link SedExpansion}). */
+function bracedExpansion(body: string): SedExpansion {
+  if (body === SUBSTITUTION_SENTINEL.slice(2, -1)) return { name: null };
+  const plain = /^([A-Za-z_][A-Za-z0-9_]*)(?:(:?)([-=+])([\s\S]*))?$/u.exec(body);
+  if (plain !== null) {
+    const name = plain[1] as string;
+    if (plain[3] === undefined) return { name };
+    return { name, word: plain[4] as string, alternative: plain[3] === "+" };
+  }
+  const operated = /^([A-Za-z_][A-Za-z0-9_]*)[^A-Za-z0-9_]/u.exec(body);
+  if (operated !== null) return { name: operated[1] as string, operator: true };
+  return { name: null };
+}
+
+/** A value the shell would hand as it is written: no expansion, quote mark the lexer kept, or marker in it. */
+function isLiteralShellValue(value: string): boolean {
+  return value !== UNREAD_BINDING && !/[$`\u0000\uE000-\uF8FF]/u.test(value);
+}
+
+/**
+ * The readings of one sed script {@link sedScriptRuns} reads: each expansion
+ * as {@link SED_EXPANSION_PLACEHOLDER}; then, where a value is visible on the
+ * line, once per such value. A value is visible where the line assigns the
+ * name a literal (`A=e; sed "s/a/b/$A"`; every literal assigned to it, since
+ * the order is not known) or a default or alternative form spells its word
+ * (`"${A:-1e ./x;#}p"`). The shell hands every `$A` the same value, so a
+ * value is read for every expansion of its name at once, the other names as
+ * placeholders, and then all names together (the k-th value of each). A computed
+ * value (`V=$(git describe)`, `A=$B`) keeps the placeholder: what it could
+ * hold is not modelled, as for every other reader (`rg "$P"`, review-a's N6).
+ * An operator form on a name the line assigns a literal (`A=x; … ${A%.*}`)
+ * is refused rather than computed. More than {@link SED_SCRIPT_READINGS_MAX}
+ * readings is refused.
+ */
+function sedScriptReadings(
+  pieces: readonly SedScriptPiece[],
+  lineAssigned: ReadonlyMap<string, readonly string[]> | undefined,
+): { text: string; placeholderAt: ReadonlySet<number> }[] | string {
+  // The shell hands every `$A` on the line the same value: the values are per name (an alternative form's word, per form).
+  const keys: (string | null)[] = [];
+  const candidates = new Map<string, string[]>();
+  const add = (key: string, value: string): void => {
+    const list = candidates.get(key) ?? [];
+    if (!list.includes(value)) list.push(value);
+    candidates.set(key, list);
+  };
+  for (const [index, piece] of pieces.entries()) {
+    if (typeof piece === "string" || piece.name === null) {
+      keys.push(null);
+      continue;
+    }
+    const assigned = (lineAssigned?.get(piece.name) ?? []).filter(isLiteralShellValue);
+    if (piece.operator === true) {
+      if (assigned.length > 0) return "sed: an expansion that changes a value the line assigns, which this classifier does not compute";
+      keys.push(null);
+      continue;
+    }
+    const key = piece.alternative === true ? `+${String(index)}` : piece.name;
+    keys.push(key);
+    if (piece.alternative !== true) for (const value of assigned) add(key, value);
+    if (piece.word !== undefined && isLiteralShellValue(piece.word)) add(key, piece.word);
+  }
+  const widest = Math.max(0, ...[...candidates.values()].map((list) => list.length));
+  const singles = [...candidates.values()].reduce((sum, list) => sum + list.length, 0);
+  if (1 + singles + widest > SED_SCRIPT_READINGS_MAX) {
+    return "sed: the line assigns the script's names more values than this classifier reads";
+  }
+  const reading = (choose: (key: string) => string | undefined): { text: string; placeholderAt: ReadonlySet<number> } => {
+    let text = "";
+    const placeholderAt = new Set<number>();
+    for (const [index, piece] of pieces.entries()) {
+      if (typeof piece === "string") {
+        text += piece;
+        continue;
+      }
+      const key = keys[index];
+      const value = key === null || key === undefined ? undefined : choose(key);
+      if (value === undefined) {
+        placeholderAt.add(text.length);
+        text += SED_EXPANSION_PLACEHOLDER;
+      } else {
+        text += value;
+      }
+    }
+    return { text, placeholderAt };
+  };
+  const readings = [reading(() => undefined)];
+  for (const [key, list] of candidates) {
+    for (const value of list) readings.push(reading((other) => (other === key ? value : undefined)));
+  }
+  for (let k = 1; k <= widest && candidates.size > 1; k += 1) {
+    readings.push(reading((key) => {
+      const list = candidates.get(key);
+      return list === undefined || list.length === 0 ? undefined : list[Math.min(k, list.length) - 1];
+    }));
+  }
+  return readings;
 }
 
 /** Is every character of this text ASCII? */
@@ -7652,6 +7810,9 @@ function isSedSpace(char: string | undefined): boolean {
 function isSedDigit(char: string | undefined): boolean {
   return char !== undefined && char >= "0" && char <= "9";
 }
+
+/** No placeholder positions: a literal script ({@link sedScriptRuns}). */
+const NO_PLACEHOLDERS: ReadonlySet<number> = new Set();
 
 /** The commands GNU sed reads to the end of the command and no further (`read_end_of_cmd`). */
 const SED_PLAIN_COMMANDS = "=dDFgGhHnNpPxz}";
@@ -7678,7 +7839,7 @@ const SED_PLAIN_COMMANDS = "=dDFgGhHnNpPxz}";
  * next line as commands reads more of it, never less. Linear: every step
  * moves forward.
  */
-function sedScriptRuns(script: string, placeholdersSpliced = false): string | null {
+function sedScriptRuns(script: string, placeholderAt: ReadonlySet<number> = NO_PLACEHOLDERS): string | null {
   const unread = "sed: a script this classifier cannot read to its end may hold the e command";
   const end = script.length;
   let at = 0;
@@ -7708,11 +7869,11 @@ function sedScriptRuns(script: string, placeholdersSpliced = false): string | nu
   };
   // A delimiter GNU sed takes: one ASCII character, not a newline or a backslash.
   // Where an expansion was read as the digit placeholder, not a digit either:
-  // the placeholder could be the delimiter ({@link sedScriptAsTheShellHandsIt}).
+  // the placeholder could be the delimiter ({@link sedScriptPieces}).
   const delimiter = (): string | null => {
     const char = script[at];
     if (char === undefined || char === "\n" || char === "\\" || char.charCodeAt(0) > 0x7f) return null;
-    if (placeholdersSpliced && isSedDigit(char)) return null;
+    if (placeholderAt.size > 0 && isSedDigit(char)) return null;
     at += 1;
     return char;
   };
@@ -7851,6 +8012,8 @@ function sedScriptRuns(script: string, placeholdersSpliced = false): string | nu
         if (close === null || !delimited(close) || !delimited(close)) return unread;
         // `mark_subst_opts`: the flags, to the end of the command.
         for (;;) {
+          // A shell expansion where s takes its flags: its value is a flag (one letter, `e`, runs the pattern space).
+          if (placeholderAt.has(at)) return "sed: a shell expansion stands where s takes its flags, and its value may be the e flag";
           const flag = script[at];
           if (flag === undefined || flag === "}" || flag === "#") break;
           at += 1;
