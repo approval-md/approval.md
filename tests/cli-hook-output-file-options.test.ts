@@ -216,6 +216,35 @@ test("the sweep: an output named by an option or a landing is judged with its tr
   holds("gh run download -D .claude 1", "policy.core");
 });
 
+test("the coordinator's security reads: negated booleans, --url, gh's words in any order, names the server chooses", () => {
+  const rows: readonly (readonly [line: string, file: string])[] = [
+    // `--no-spider` turns the spider off: wget downloads and writes (wget 1.25 on this Mac wrote the file).
+    ["wget --no-spider https://x.invalid/APPROVAL.md", "APPROVAL.md"],
+    ["wget --spider --no-spider https://x.invalid/APPROVAL.md", "APPROVAL.md"],
+    ["wget -x --no-force-directories -nH https://x.invalid/x/APPROVAL.md", "APPROVAL.md"],
+    // `--url` hands curl its URL as an option value (curl 8.7.1 with -O wrote the URL's name).
+    ["curl -O --url https://x.invalid/APPROVAL.md", "APPROVAL.md"],
+    ["curl --url=https://x.invalid/a/APPROVAL.md --remote-name", "APPROVAL.md"],
+    // gh's noun and action are not at fixed places.
+    ["gh run -R o/r download --dir .claude 1", ".claude/settings.json"],
+    ["gh release -R o/r download --output=APPROVAL.md v1", "APPROVAL.md"],
+    // A name the server chooses lands in the folder: a guarded folder takes its class.
+    ["cd .claude && curl -OJ https://x.invalid/a", ".claude/settings.json"],
+    ["curl -OJ --output-dir .claude https://x.invalid/a", ".claude/settings.json"],
+    ["cd .claude && wget -r https://x.invalid/", ".claude/settings.json"],
+    ["cd .claude && wget --content-disposition https://x.invalid/a", ".claude/settings.json"],
+    ["cd .claude && wget --trust-server-names https://x.invalid/a", ".claude/settings.json"],
+    ["wget -i urls.txt -P .claude", ".claude/settings.json"],
+  ];
+  for (const [line, file] of rows) covers(line, `echo x > ${file}`);
+  holds("wget --no-spider https://x.invalid/APPROVAL.md", "policy.core");
+  holds("curl -O --url https://x.invalid/APPROVAL.md", "policy.core");
+  // A gh flag before the noun is refused on main (unclassified); a refusal, or the folder's class.
+  const ghFirst = hook("gh -R o/r run download --dir=.claude 1");
+  assert.ok(typeof ghFirst === "string" || ghFirst.includes("policy.core"), JSON.stringify(ghFirst));
+  holds("gh run -R o/r download --dir=.claude 1", "policy.core");
+});
+
 test("everyday lines answer exactly as on main defb3f70", () => {
   // Read from main's build in this fixture (a scratch checkout under a scratch HOME).
   const before: Readonly<Record<string, string>> = {
@@ -245,6 +274,11 @@ test("everyday lines answer exactly as on main defb3f70", () => {
     "tsc --outDir=dist": "files.write.workspace",
     "gh run download -D out 1": "read.vcs.remote",
     "gh run download 1": "read.vcs.remote",
+    "curl -OJ https://x.invalid/a": "read.web",
+    "wget --content-disposition https://x.invalid/a": "read.web",
+    "wget -r https://x.invalid/": "read.web",
+    "wget --spider https://x.invalid/APPROVAL.md": "read.web",
+    "wget -i urls.txt": "read.web",
   };
   const changed: string[] = [];
   for (const [line, classes] of Object.entries(before)) {
