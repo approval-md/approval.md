@@ -581,13 +581,20 @@ test("a copy or move into a target directory, however its flag is spelled, answe
 });
 
 /**
+ * The test's own TMPDIR for the case rows' hooks, inside its own HOME by real path (COMMON-DELTA section 28), so
+ * their answers do not depend on the runner's TMPDIR (plan's S1 on 851a1723).
+ */
+const caseTmp = join(home, "tmp");
+mkdirSync(caseTmp, { recursive: true });
+
+/**
  * The hook's verdict with the three directories apart: the process in `proc`, the event's `cwd`, and `--dir`
  * (plan's VERDICT L67762 on #730: each spelled in either letter case, or either Unicode form).
  */
 function verdictAt(command: string, proc: string, cwd: string, gate: string): string {
   calls += 1;
   const event = { hook_event_name: "PreToolUse", session_id: "shell-cwd-case", tool_use_id: `scc-${String(process.pid)}-${String(calls)}`, tool_name: "Bash", tool_input: { command }, transcript_path: "/dev/null", permission_mode: "default", cwd };
-  const run = spawnSync(process.execPath, [CLI_ENTRY, "hook", "claude-code", "--as", "agent:cc", "--dir", gate], { cwd: proc, env, encoding: "utf8", input: JSON.stringify(event) });
+  const run = spawnSync(process.execPath, [CLI_ENTRY, "hook", "claude-code", "--as", "agent:cc", "--dir", gate], { cwd: proc, env: { ...env, TMPDIR: caseTmp }, encoding: "utf8", input: JSON.stringify(event) });
   if (run.stdout.trim() === "" && run.status === 0) return "allow";
   const out = JSON.parse(run.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
   const decision = out.hookSpecificOutput?.permissionDecision ?? "?";
@@ -601,6 +608,10 @@ function sameOnDisk(spelled: string, path: string): boolean {
   return existsSync(spelled) && realpathSync.native(spelled) === realpathSync.native(path);
 }
 
+/** Why the case rows do not run on a volume that folds neither letter case nor Unicode form (Linux's ext4, CI). */
+const M1_SKIP_REASON =
+  "this volume folds neither letter case nor Unicode form (asked of the volume by realpath): another spelling is another directory, asserted above, so there is no second spelling of the gate to judge";
+
 /** A gate root at `root`, with the guarded files the case rows write. */
 function makeGate(root: string): void {
   for (const path of [".claude/settings.json", ".approval/log/x", "README.md"]) {
@@ -613,19 +624,28 @@ function makeGate(root: string): void {
   assert.equal(attested.status, 0, attested.stderr);
 }
 
-test("M1 (plan's L67762): --dir, the process cwd and the event cwd in either letter case or Unicode form answer as one gate where the volume folds them", () => {
-  const caseGate = join(base, "Case", "Gate");
+test("M1 (plan's L67762): --dir, the process cwd and the event cwd in either letter case or Unicode form answer as one gate where the volume folds them", (t) => {
+  // The gates sit inside the test's own HOME, by real path (COMMON-DELTA section 28): a gate under a user's
+  // home but outside HOME reads as another user's home, and every write there is guarded (plan's S1 on
+  // 851a1723: 13 of 14 under a TMPDIR inside /Users).
+  const caseGate = join(home, "Case", "Gate");
   makeGate(caseGate);
-  const nfc = join(base, "Uni", "gâte");
+  const nfc = join(home, "Uni", "gâte");
   makeGate(nfc);
   const spellings: (readonly [label: string, disk: string, other: string])[] = [];
   // Another letter case of two components, as this Mac's `Private` is typed `private`.
-  const lower = join(base, "case", "gate");
+  const lower = join(home, "case", "gate");
   if (sameOnDisk(lower, caseGate)) spellings.push(["case", caseGate, lower]);
   else assert.equal(existsSync(lower) && realpathSync.native(lower) === realpathSync.native(caseGate), false, "a volume that does not fold case answers another spelling as another place");
   // The decomposed form of the same name (NFD), where the volume normalises it.
-  const nfd = join(base, "Uni", "gâte");
+  const nfd = join(home, "Uni", "gâte");
   if (sameOnDisk(nfd, nfc)) spellings.push(["unicode", nfc, nfd]);
+  else assert.equal(existsSync(nfd) && realpathSync.native(nfd) === realpathSync.native(nfc), false, "a volume that does not normalise Unicode answers the other form as another place");
+  if (spellings.length === 0) {
+    t.skip(M1_SKIP_REASON);
+    return;
+  }
+  if (spellings.length === 1) t.diagnostic(`only the ${spellings[0]?.[0] ?? ""} spelling folds on this volume; the other is another place, asserted above`);
   const rows: (readonly [folder: string, line: string, want: string])[] = [
     [".claude", "echo x > settings.json", "deny:policy.core"],
     [".claude", "printf '{}' > settings.json", "deny:policy.core"],
