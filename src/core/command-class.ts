@@ -6499,15 +6499,33 @@ export function guardedNameCandidates(
   return { paths: scan.paths, pieces: scan.pieces, over: scan.over };
 }
 
+/**
+ * The file names one piece may hold where sed takes a name attached to its
+ * letter (`wx`, `s/a/b/wx`, `1{wx}`: this Mac's sed writes `x` for each),
+ * without a parse: the piece, the piece less one leading `w` or `W`, and the
+ * text after the last `/w`, `}w` (or `W`). At most three, for the hook's link
+ * check and the placement from a `cd`; a guarded NAME needs none of them (it
+ * is found by substring).
+ */
+export function pieceNames(piece: string): string[] {
+  const out = [piece];
+  if (/^[wW]./u.test(piece)) out.push(piece.slice(1));
+  const last = Math.max(piece.lastIndexOf("/w"), piece.lastIndexOf("/W"), piece.lastIndexOf("}w"), piece.lastIndexOf("}W"));
+  if (last !== -1 && last + 2 < piece.length) out.push(piece.slice(last + 2));
+  return [...new Set(out)];
+}
+
 /** {@link guardedNameScan}'s paths placed from the line's own `cd`, beside them as written; none past a `cd` the text cannot follow. */
 function guardedNamePlaced(paths: readonly string[], shellDir: ShellDir | null | undefined): string[] {
   const standing = shellDir === null || shellDir === undefined || shellDir.segments.length === 0 ? null : shellDir.segments;
   if (standing === null) return [...paths];
   const out = [...paths];
   for (const path of paths) {
-    if (path.startsWith("/") || path.startsWith("~") || path.startsWith("$")) continue;
-    const joined = joinShellPath(standing, path.split("/"));
-    out.push(joined[0] === "/" ? `/${joined.slice(1).join("/")}` : joined.join("/"));
+    for (const name of pieceNames(path)) {
+      if (name.startsWith("/") || name.startsWith("~") || name.startsWith("$")) continue;
+      const joined = joinShellPath(standing, name.split("/"));
+      out.push(joined[0] === "/" ? `/${joined.slice(1).join("/")}` : joined.join("/"));
+    }
   }
   return out;
 }

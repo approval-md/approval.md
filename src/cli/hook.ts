@@ -114,6 +114,7 @@ import {
   gitWriteTargets,
   guardedNameCandidates,
   ownWriteTargets,
+  pieceNames,
   readWriteTargets,
   commandSegmentWords,
   CODE_EXECUTING_RULES,
@@ -6644,22 +6645,35 @@ export function refineWriteLandings(
   return { result: { ok: true, segments: all, classes }, notes };
 }
 
-/** The most piece-and-directory pairs of one line the link pass looks at ({@link refineNameLinks}); past it, the line is guarded. */
+/** The most name-and-directory pairs of one line the link pass looks at ({@link refineNameLinks}); past it, the line is guarded. */
 const NAME_LINK_PIECES = 256;
 
+/** The most links of one chain the link pass reads ({@link refineNameLinks}); past it, guarded. */
+const NAME_LINK_HOPS = 8;
+
 /**
- * #729's link close (lead ruling L67637): a piece of a sed or git-output
- * segment's name-rule words ({@link guardedNameCandidates}: split at blanks and
- * semicolons) through which the kernel reaches another file than its
- * spelling names takes that file's protected class (`ln -s APPROVAL.md lnk;
- * sed -n 'w lnk' f`). Symbolic links only: a hard link has no spelling of its
- * own to read. Only pieces that exist as a link (the piece, or the folder it
- * would be made in) are judged, from each directory the shell may stand in
- * (the hook's, then each literal `cd`'s, as {@link refineWriteLandings}
- * follows them; past a `cd` it cannot follow, a piece is left open, as a
- * computed name is). A piece holding an expansion or a pattern is not read.
- * At most {@link NAME_LINK_PIECES} pairs a line: past it the line is also
- * `files.write.guarded`, never the lighter answer. It only adds.
+ * #729's link close (lead ruling L67637; the coordinator's reads of the new
+ * shape): a name in a sed or git-output segment's name-rule words through
+ * which the kernel reaches another file than its spelling names takes that
+ * file's protected class (`ln -s APPROVAL.md lnk; sed -n 'w lnk' f`).
+ * - The names: each piece of the words ({@link guardedNameCandidates}: split
+ *   at blanks and semicolons) and, without a parse, the name sed may take
+ *   attached to its letter ({@link pieceNames}: `wx`, `s/a/b/wx`).
+ * - A name that exists: its real path where that differs from its spelling
+ *   (the name, or a folder in it, is a link). A name that is itself a link:
+ *   also each target its chain spells, read with `readlink` and placed from
+ *   the link's folder, whether or not it exists (a dangling link to
+ *   `.claude/new.json`), at most {@link NAME_LINK_HOPS} links. A link that
+ *   cannot be read: the line is `files.write.guarded`.
+ * - A name that does not exist: the folder it would be made in, by its real
+ *   path.
+ * - From each directory the shell may stand in (the hook's, then each
+ *   literal `cd`'s). Past a `cd` the pass cannot follow, a segment with any
+ *   relative name is `files.write.guarded` (unchecked is never the answer).
+ * Symbolic links only: a hard link has no spelling of its own to read. A
+ * name holding an expansion or a pattern is not read (N6). At most
+ * {@link NAME_LINK_PIECES} name-directory pairs a line: past it the line is
+ * also `files.write.guarded`, never the lighter answer. It only adds.
  */
 export function refineNameLinks(
   result: CommandClassification,
@@ -6690,10 +6704,18 @@ export function refineNameLinks(
   };
   const found: ClassifiedSegment[] = [];
   const notes: string[] = [];
+  const guardedWhy: string[] = [];
+  const take = (shape: CommandSegmentShape, name: string, reached: string): void => {
+    for (const cls of protectedPathClasses(reached, protectedPaths)) {
+      if (found.some((each) => each.class === cls)) continue;
+      found.push({ text: shape.text, class: cls, rule: WRITE_RESOLVED_RULE, path: name });
+      notes.push(`${WRITE_RESOLVED_RULE}: \`${name}\` in \`${shape.text.slice(0, 80)}\` reaches ${reached}, which is ${cls}`);
+    }
+  };
   let dirs: string[] | null = [...new Set(cwds.filter((each) => isAbsolute(each)))];
   let pairs = 0;
-  let capped = false;
   for (const shape of shapes) {
+    if (guardedWhy.length > 0) break;
     const bin = shape.bin === null ? null : basename(shape.bin);
     if (bin === null) continue;
     if (bin === "cd" || bin === "pushd" || bin === "chdir") {
@@ -6713,42 +6735,75 @@ export function refineNameLinks(
       dirs = moved.length > 16 ? null : moved;
       continue;
     }
-    if (dirs === null || (bin !== "sed" && bin !== "git")) continue;
-    const pieces = guardedNameCandidates(bin, shape.args, [], protectedPaths).pieces.filter((piece) => !/[$`*?[]/u.test(piece) && !piece.includes(SUBSTITUTION_SENTINEL));
-    for (const piece of pieces) {
+    if (bin !== "sed" && bin !== "git") continue;
+    const names = [
+      ...new Set(
+        guardedNameCandidates(bin, shape.args, [], protectedPaths)
+          .pieces.filter((piece) => !/[$`*?[]/u.test(piece) && !piece.includes(SUBSTITUTION_SENTINEL))
+          .flatMap(pieceNames),
+      ),
+    ];
+    if (dirs === null) {
+      const relative = names.find((name) => !name.startsWith("/") && !name.startsWith("~") && /[^-]/u.test(name));
+      if (relative !== undefined) guardedWhy.push(`\`${relative}\` in \`${shape.text.slice(0, 80)}\` is relative, after a cd this hook cannot follow`);
+      continue;
+    }
+    for (const name of names) {
+      if (guardedWhy.length > 0) break;
+      const spelled = name === "~" || name.startsWith("~/") ? (home === null ? null : join(home, name.slice(1))) : name;
+      if (spelled === null || spelled.startsWith("~")) continue;
       for (const dir of dirs) {
         pairs += 1;
         if (pairs > NAME_LINK_PIECES) {
-          capped = true;
+          guardedWhy.push(`\`${command.slice(0, 80)}\` names more than ${String(NAME_LINK_PIECES)} words this hook would look up as links`);
           break;
         }
-        const spelled = piece === "~" || piece.startsWith("~/") ? (home === null ? null : join(home, piece.slice(1))) : piece;
-        if (spelled === null || spelled.startsWith("~")) continue;
         const realDir = realOf(dir) ?? dir;
         const lexical = resolvePathSegments(realDir, spelled);
-        let reached: string | null = null;
+        let stat: ReturnType<typeof lstatSync> | null = null;
         try {
-          lstatSync(lexical);
-          const real = realOf(lexical);
-          if (real !== null && real !== lexical) reached = real;
+          stat = lstatSync(lexical);
         } catch {
-          const parent = realOf(dirname(lexical));
-          if (parent !== null && parent !== dirname(lexical)) reached = join(parent, basename(lexical));
+          stat = null;
         }
-        if (reached === null) continue;
-        for (const cls of protectedPathClasses(reached, protectedPaths)) {
-          if (found.some((each) => each.class === cls)) continue;
-          found.push({ text: shape.text, class: cls, rule: WRITE_RESOLVED_RULE, path: piece });
-          notes.push(`${WRITE_RESOLVED_RULE}: \`${piece}\` in \`${shape.text.slice(0, 80)}\` is a link to ${reached}, which is ${cls}`);
+        if (stat === null) {
+          const parent = realOf(dirname(lexical));
+          if (parent !== null && parent !== dirname(lexical)) take(shape, name, join(parent, basename(lexical)));
+          continue;
+        }
+        const real = realOf(lexical);
+        if (real !== null && real !== lexical) take(shape, name, real);
+        if (!stat.isSymbolicLink()) continue;
+        // The chain's own spellings, whether or not they exist (a dangling link).
+        let at = lexical;
+        for (let hop = 0; ; hop += 1) {
+          if (hop >= NAME_LINK_HOPS) {
+            guardedWhy.push(`\`${name}\` is a chain of more than ${String(NAME_LINK_HOPS)} links`);
+            break;
+          }
+          let target: string;
+          try {
+            target = readlinkSync(at);
+          } catch {
+            guardedWhy.push(`the link \`${name}\` could not be read`);
+            break;
+          }
+          at = resolvePathSegments(dirname(at), target);
+          take(shape, name, at);
+          let next: ReturnType<typeof lstatSync> | null = null;
+          try {
+            next = lstatSync(at);
+          } catch {
+            next = null;
+          }
+          if (next === null || !next.isSymbolicLink()) break;
         }
       }
-      if (capped) break;
     }
-    if (capped) break;
   }
-  if (capped) {
+  if (guardedWhy.length > 0) {
     found.push({ text: command, class: WRITE_GUARDED_CLASS, rule: WRITE_UNREADABLE_RULE });
-    notes.push(`${WRITE_UNREADABLE_RULE}: \`${command.slice(0, 80)}\` names more than ${String(NAME_LINK_PIECES)} words this hook would look up as links, so it is also ${WRITE_GUARDED_CLASS}`);
+    notes.push(`${WRITE_UNREADABLE_RULE}: ${guardedWhy[0] as string}, so the line is also ${WRITE_GUARDED_CLASS}`);
   }
   if (found.length === 0) return { result, notes: [] };
   const all = [...result.segments, ...found];

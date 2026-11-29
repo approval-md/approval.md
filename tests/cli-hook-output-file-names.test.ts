@@ -52,8 +52,13 @@ for (const path of ["APPROVAL.md", "README.md", "f", ".approval/env", ".claude/s
   mkdirSync(dirname(join(ws, path)), { recursive: true });
   writeFileSync(join(ws, path), "x\n", "utf8");
 }
-// A link whose own name is not guarded (the lead's link close, L67637).
+// A link whose own name is not guarded (the lead's link close, L67637), one
+// sed takes attached to its letter (`wx`), and two dangling ones (a target
+// that does not exist yet: a settings file, a policy file in a new folder).
 symlinkSync("APPROVAL.md", join(ws, "lnk"));
+symlinkSync("APPROVAL.md", join(ws, "x"));
+symlinkSync(".claude/settings.local.json", join(ws, "dang"));
+symlinkSync("newdir/APPROVAL.md", join(ws, "dang2"));
 const WS = realpathSync(ws);
 
 /** The hook chain's classes, or `REF:<code>` for a refused line. */
@@ -171,8 +176,40 @@ test("a glob piece that can name a guarded file takes the guarded answer", () =>
   assert.ok(got.includes("policy.core") || got.includes("files.write.guarded"), got.join(","));
 });
 
-test("a piece that is a link takes its real file's class (hook)", () => {
-  assert.ok(classes("sed -n 'w lnk' f").includes("policy.core"), classes("sed -n 'w lnk' f").join(","));
+test("a piece that is a link takes its real file's class (hook), an attached name and a dangling link's target too", () => {
+  const wrong: string[] = [];
+  const rows: readonly (readonly [string, string])[] = [
+    ["sed -n 'w lnk' f", "policy.core"],
+    ["sed -n 'wx' f", "policy.core"],
+    ["sed -i '' 's/a/b/wx' f", "policy.core"],
+    ["sed -n 'w dang' f", "policy.core"],
+    ["sed -i '' 'w dang2' f", "policy.core"],
+    ["sed -n 'w.git/config' f", "vcs.history.rewrite"],
+    // Past a cd the pass cannot follow, a relative name is not left unchecked.
+    ['cd "$D" && sed -n \'w out\' f', "files.write.guarded"],
+    ["cd $D && sed -i '' 's/a/b/' f", "files.write.guarded"],
+  ];
+  for (const [line, cls] of rows) {
+    const got = classes(line);
+    if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("main's every-word reading of a read's script stays (the boundary: main's passes unchanged, the name rule beside)", () => {
+  // Main defb3f70's answers in this fixture, each kept whole.
+  const main: readonly (readonly [string, string[]])[] = [
+    ["sed -n 'w .git/config' f", ["vcs.history.rewrite", "files.write.guarded"]],
+    ["sed -n 'w ~/.ssh/authorized_keys' f", ["read.shell", "files.write.guarded"]],
+    ["sed -n 'w out.txt' f", ["read.shell"]],
+    ["sed -e 's/a/b/' -e 'w x2' f", ["read.shell"]],
+  ];
+  const wrong: string[] = [];
+  for (const [line, want] of main) {
+    const got = classes(line);
+    for (const cls of want) if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test("M3: every in-place spelling of the env file carries what its -i twin carries", () => {
