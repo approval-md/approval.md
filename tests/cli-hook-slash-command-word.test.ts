@@ -21,7 +21,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -181,8 +181,12 @@ test("a workspace script named like a listed program is the script it is", () =>
     const verdict = hookVerdict(dir, command);
     if (verdict !== SCRIPT_REFUSED) wrong.push(`${command}: ${verdict}`);
   }
-  // The gate root by its absolute path and from its parent.
-  for (const command of [`${dir}/cat f`, "../gate/cat f"]) {
+  // The gate root by its absolute path and from its parent; and, where this
+  // machine has one, a DIRECTORY in a system folder named like a listed
+  // program (Homebrew's Cellar/gh), which runs nothing.
+  const lines = [`${dir}/cat f`, "../gate/cat f"];
+  if (existsSync("/opt/homebrew/Cellar/gh") && statSync("/opt/homebrew/Cellar/gh").isDirectory()) lines.push("/opt/homebrew/Cellar/gh pr list");
+  for (const command of lines) {
     const verdict = hookVerdict(dir, command);
     if (verdict !== SCRIPT_REFUSED) wrong.push(`${command}: ${verdict}`);
   }
