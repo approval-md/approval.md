@@ -5811,16 +5811,25 @@ export function readWriteTargets(bin: string, args: readonly string[]): string[]
  */
 function sedBackups(args: readonly string[]): string[] {
   const suffixes: string[] = [];
+  const operands: string[] = [];
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
-    const attached = /^-[nEralsuz]*[iI](.*)$/u.exec(arg);
-    if (arg.startsWith("--in-place=")) suffixes.push(arg.slice("--in-place=".length));
+    if (arg === "--") {
+      operands.push(...args.slice(at + 1));
+      break;
+    }
+    if (!arg.startsWith("-")) {
+      if (arg.length > 0) operands.push(arg);
+      continue;
+    }
+    // Any letters before the `i` (GNU's `-b`, a letter neither sed knows): fail closed.
+    const attached = arg.startsWith("--") ? null : /^-[^iI]*[iI](.*)$/u.exec(arg);
+    if (arg.includes("=") && spellsLongOption(arg, "--in-place", 3)) suffixes.push(arg.slice(arg.indexOf("=") + 1));
     else if (attached !== null && (attached[1] as string).length > 0) suffixes.push(attached[1] as string);
     else if (attached !== null && args[at + 1] !== undefined) suffixes.push(args[at + 1] as string);
   }
   const named = suffixes.filter((suffix) => suffix.length > 0);
   if (named.length === 0) return [];
-  const operands = args.filter((arg) => !arg.startsWith("-") && arg.length > 0);
   return operands.flatMap((file) =>
     named.flatMap((suffix) => {
       if (!suffix.includes("*")) return [`${file}${suffix}`];
@@ -5867,6 +5876,18 @@ function ownOutputs(bin: string, args: readonly string[]): string[] {
   }
 }
 
+/**
+ * Does `arg` spell the long option `name`, whole or by a prefix of at least
+ * `least` characters, with or without an `=` value (getopt_long takes any
+ * unique prefix: GNU sed's `--in=.bak`, gzip's `--na`)? A prefix another
+ * option shares only makes an answer stricter. The same reading as #721's
+ * `namesLongOption` on its branch, written here as main has none.
+ */
+function spellsLongOption(arg: string, name: string, least: number): boolean {
+  const spelled = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+  return spelled.length >= least && name.startsWith(spelled);
+}
+
 /** The value of each long option `args` spells by one of `names` or a prefix of one of at least `least` characters. */
 function longOptionValues(args: readonly string[], names: readonly string[], least: number): string[] {
   const values: string[] = [];
@@ -5908,7 +5929,7 @@ function tarOutputs(args: readonly string[]): string[] {
 function gunzipOutputs(args: readonly string[]): string[] {
   if (hasShortFlag(args, ["c", "t", "l"]) || hasFlag(args, ["--stdout", "--to-stdout", "--test", "--list"])) return [];
   const suffixes = [...optionOutputs(args, "S", "", ["--suffix"], []), "-gz", "_z", "-z"];
-  const restoring = hasShortFlag(args, ["N"]) || longOptionValues(args, ["--name"], 6).length > 0 || args.includes("--name");
+  const restoring = hasShortFlag(args, ["N"]) || args.some((arg) => spellsLongOption(arg, "--name", 4));
   const out: string[] = [];
   let ended = false;
   for (let at = 0; at < args.length; at += 1) {
@@ -5934,7 +5955,7 @@ function gunzipOutputs(args: readonly string[]): string[] {
 
 /** `file -C` (`--compile`) writes `<magic>.mgc` into the working directory, for each `-m` file (`magic` by default). */
 function fileCompileOutputs(args: readonly string[]): string[] {
-  if (!args.some((arg) => arg === "--compile" || /^-[A-Za-z]*C/u.test(arg))) return [];
+  if (!args.some((arg) => spellsLongOption(arg, "--compile", 5) || /^-[A-Za-z]*C/u.test(arg))) return [];
   const magic = optionOutputs(args, "m", "eFfMP", ["--magic-file"], ["--exclude", "--separator", "--files-from", "--parameter"]);
   // This Mac's file 5.41 writes `magic.mgc` beside the named ones (the real-program differential).
   const names = ["magic", ...magic.flatMap((value) => value.split(":"))];
@@ -6053,7 +6074,7 @@ function sedScripts(args: readonly string[]): string[] {
     } else if (arg === "-f" || arg === "--file" || arg.startsWith("--file=") || /^-[nEralsuz]*f/u.test(arg)) {
       fromFile = true;
       if (arg === "-f" || arg === "--file") at += 1;
-    } else if (arg === "-I" || arg === "-i" || /^-[nEralsuz]+[iI]$/u.test(arg)) {
+    } else if (/^-[A-Za-z]*[iI]$/u.test(arg)) {
       // BSD sed's `-i` takes the next word as its suffix (`-i ""`, `-i .bak`)
       // and GNU's takes none, so that word is read both ways: a suffix, and
       // the script (review-a's M2 on #721).
@@ -10364,7 +10385,9 @@ export function fetchOutputs(
   // may glob, is a file the text cannot name. A rule main has not: off in
   // main's pass, and main's pass joins the line wherever one is read.
   const landingDir = (directory as string | null) ?? ".";
-  if (!mainRulesOnly && ((bin === "curl" && remote) || (bin === "wget" && !named))) {
+  // Where the outputs are already unknown (an option the table does not know,
+  // a config source), the line takes main's fail-closed answer as it is.
+  if (!mainRulesOnly && unknown === null && ((bin === "curl" && remote) || (bin === "wget" && !named))) {
     if (operands.length > 0) markGlobWriteFired();
     for (const operand of operands) {
       for (const name of urlLandings(operand, bin === "wget")) {
@@ -10405,7 +10428,11 @@ function urlLandings(url: string, tree: boolean): string[] {
   const parts = path.split("/");
   if (parts.length > URL_LANDING_PARTS) return [...out, SUBSTITUTION_SENTINEL];
   for (let at = 0; at < parts.length - 1; at += 1) out.push(...spellings(parts.slice(at).join("/")));
-  out.push(...spellings(`${rest.slice(0, slash)}/${path}`));
+  // With the host folder too, each tail (`-x --cut-dirs=N` keeps the host).
+  // wget names the folder by host and port, userinfo left out (`u:p@h:8080` is `h:8080`): both spellings.
+  for (const host of new Set([rest.slice(0, slash), rest.slice(0, slash).replace(/^.*@/u, "")])) {
+    for (let at = 0; at < parts.length; at += 1) out.push(...spellings(`${host}/${parts.slice(at).join("/")}`));
+  }
   return out;
 }
 
@@ -16057,7 +16084,7 @@ function classifySegmentWithVerb(
   // The shell globs the whole word, `--opt=` and all, so a `*` or `?` in the
   // value expands to nothing (`npm test -- --grep=*`); a brace does expand.
   const joinedValues = mainRulesOnly || !cls.startsWith("files.write.") ? [] : args.filter((arg) => arg.startsWith("--") && arg.includes("=")).map((arg) => arg.slice(arg.indexOf("=") + 1));
-  const joinedWritten = joinedValues.length === 0 ? null : strictestProtectedWrite(joinedValues, protectedPaths, (word) => word.includes("{") && inexact(word), true, glob);
+  const joinedWritten = joinedValues.length === 0 ? null : strictestProtectedWrite(joinedValues, protectedPaths, (word) => /[{$`]/u.test(word) && inexact(word), true, glob);
   if (joinedWritten !== null) markGlobWriteFired();
   const ownWritten = strongerProtected(outputWritten, joinedWritten);
 
