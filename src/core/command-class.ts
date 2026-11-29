@@ -5341,6 +5341,14 @@ const NPM_CONFIG_NAME = /^npm_config_/iu;
  *   `CLASSPATH` and `RUBY*` already.
  * - Package managers: `YARN_*`, `PNPM_*`, `COREPACK_*` (downloads a package
  *   manager from a URL); `npm_config_*`, `BUN_*`, `DENO_*`, `NODE_*` already.
+ * - Xcode's `xcrun`, behind macOS's `/usr/bin` shims (`make`, `git`, `cc`,
+ *   `python3`; plan's L67811 M1, the lead's L67813): `DEVELOPER_DIR` (the
+ *   developer directory the shim runs its tools from, so
+ *   `DEVELOPER_DIR=./d make --version` runs `./d/usr/bin/xcrun`), `SDKROOT`
+ *   (the SDK xcrun looks tools up in; some tools have SDK-specific versions),
+ *   `TOOLCHAINS` (the toolchain xcrun looks tools up in). xcrun's own
+ *   `xcrun_log`, `xcrun_verbose` and `xcrun_nocache` pick nothing and stay
+ *   unknown names; `CPATH` and `LIBRARY_PATH`, which xcrun edits, are above.
  */
 const TOOLCHAIN_STEERING_NAMES: readonly string[] = [
   "MAKEFILES", "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS",
@@ -5358,6 +5366,7 @@ const TOOLCHAIN_STEERING_NAMES: readonly string[] = [
   "RUSTFLAGS", "RUSTDOCFLAGS",
   "JAVA_HOME", "JAVA_OPTS", "JVM_OPTS", "MAVEN_OPTS", "MAVEN_ARGS", "MAVEN_CONFIG", "GRADLE_OPTS", "GRADLE_HOME", "GRADLE_USER_HOME",
   "SBT_OPTS", "ANT_OPTS", "ANT_ARGS",
+  "DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS",
 ];
 
 /** {@link TOOLCHAIN_STEERING_NAMES}' prefixes. */
