@@ -14643,17 +14643,27 @@ interface ProtectedBeside {
 const PACKAGE_TOOL_DIRS: readonly (readonly string[])[] = [["node_modules", ".bin"]];
 
 /**
+ * The characters a shell may read as a pattern in a path part: bash's glob and
+ * brace characters, and zsh's `^` and `#` under EXTENDED_GLOB. A package-tool
+ * spelling holding one names whatever the pattern expands to, so it is a
+ * script (security review of 9f693619, finding 5).
+ */
+const PACKAGE_TOOL_PATTERN = /[*?[\]{}^#]/u;
+
+/**
  * Is a RELATIVE command word spelled as a package's tool: `[./]<dirs>/
  * node_modules/.bin/<name>`, with no `..` and no empty part? Read from the
  * spelling alone, with no directory and no disk: the word names the tool a
  * package runner would run from where the shell stands, which is workspace
  * code wherever that is, so neither a `cd` the hook cannot follow nor a swap
- * earlier on the line makes the answer lighter than the runner's.
+ * earlier on the line makes the answer lighter than the runner's. A part
+ * holding a pattern character ({@link PACKAGE_TOOL_PATTERN}) is never this
+ * form, even quoted: the caller also asks for an exact word (finding 5).
  */
 function isPackageToolSpelling(bin: string): boolean {
   if (bin.startsWith("/")) return false;
   const parts = (bin.startsWith("./") ? bin.slice(2) : bin).split("/");
-  if (parts.some((part) => part === "" || part === "." || part === "..")) return false;
+  if (parts.some((part) => part === "" || part === "." || part === ".." || PACKAGE_TOOL_PATTERN.test(part))) return false;
   return PACKAGE_TOOL_DIRS.some(
     (dirs) => parts.length > dirs.length && dirs.every((dir, at) => parts[parts.length - 1 - dirs.length + at] === dir),
   );
@@ -14676,7 +14686,9 @@ function commandWordProgram(word: LexWord | undefined, bin: string, context: Cla
     word.text === bin &&
     (word.exact || (!word.splits && word.substitutions.length === 0 && !/[$`~\\]/u.test(bin)));
   if (!readable) return "script";
-  if (!bin.startsWith("/")) return isPackageToolSpelling(bin) ? "package-tool" : "script";
+  // A relative word must be exactly the bytes the shell hands over (finding 5):
+  // the inexact allowance above is for an absolute `/bin/[` only.
+  if (!bin.startsWith("/")) return word.exact && isPackageToolSpelling(bin) ? "package-tool" : "script";
   return context.programAt(bin) ? "named" : "script";
 }
 
@@ -14708,13 +14720,20 @@ function packageToolKeepsItsRow(name: string): boolean {
  * `node_modules/.bin/cat f` is `npx cat f`'s class with read.shell beside it,
  * never read.shell alone, and `node_modules/.bin/git push origin main` keeps
  * the `vcs.push.main` main gives it.
+ *
+ * `null` when either answer carries what a merge cannot carry faithfully: an
+ * `exec.code` answer (its row, or the program it binds, which names the
+ * interpreter on PATH and not the one in node_modules/.bin), or a sandbox
+ * marker the two answers do not share (security review of 9f693619, finding
+ * 6). The caller then answers the word as the script it is, a refusal, which
+ * is never lighter than main nor than `npx <name>`. No binding is invented.
  */
 function packageToolOutcome(
   segment: LexSegment,
   cursor: number,
   protectedPaths: readonly ProtectedPathEntry[],
   context: ClassifierContext,
-): SegmentOutcome {
+): SegmentOutcome | null {
   const word = segment.words[cursor] as LexWord;
   const name = pathSegments(word.text).slice(-1)[0] ?? word.text;
   const around = (...replacement: LexWord[]): LexSegment => ({
@@ -14725,13 +14744,16 @@ function packageToolOutcome(
   const own = classifySegmentWithVerb(around({ ...word, text: name }), protectedPaths, context);
   if (!runner.ok) return runner;
   if (!own.ok) return own;
+  const unmergeable = (outcome: SegmentOutcome & { ok: true }): boolean =>
+    outcome.execCode !== undefined || outcome.rule === EXEC_CODE_ROW || outcome.class === EXEC_CODE_CLASS;
+  if (unmergeable(own) || unmergeable(runner) || own.sandbox !== runner.sandbox) return null;
   const more = [...(runner.more ?? [])];
   const beside = (entry: { class: string; rule: string; path?: string }): void => {
     if (entry.class === runner.class || more.some((have) => have.class === entry.class)) return;
     more.push({ class: entry.class, rule: entry.rule, ...(entry.path === undefined ? {} : { path: entry.path }) });
   };
   beside(own);
-  if (own.also !== undefined) beside(own.also);
+  for (const entry of [own.also, own.patternAlso, own.parentAlso]) if (entry !== undefined) beside(entry);
   for (const entry of own.more ?? []) beside(entry);
   return more.length === 0 ? runner : { ...runner, more };
 }
@@ -15105,12 +15127,15 @@ function classifySegmentWithVerb(
   // segment answers as `./foo` does. A word the shell may still change
   // (`"$PWD/cat"`, `~/bin/cat`) is never looked up: it is a script.
   const spelledName = pathSegments(bin).slice(-1)[0] ?? bin;
-  const program = commandWordProgram(segment.words[cursor], bin, context);
+  let program = commandWordProgram(segment.words[cursor], bin, context);
   // The lead's bar on node_modules/.bin: a tool the workspace-tool row names
   // (tsc, eslint, vitest, …) answers as main answers it; any other listed
-  // name answers through its runner ({@link packageToolOutcome}).
+  // name answers through its runner ({@link packageToolOutcome}), or, where
+  // the bare name's answer carries what the merge cannot, as the script.
   if (program === "package-tool" && !packageToolKeepsItsRow(spelledName)) {
-    return packageToolOutcome(segment, cursor, protectedPaths, context);
+    const outcome = packageToolOutcome(segment, cursor, protectedPaths, context);
+    if (outcome !== null) return outcome;
+    program = "script";
   }
   const scriptPath = program === "script";
   const basename = scriptPath ? bin : spelledName;

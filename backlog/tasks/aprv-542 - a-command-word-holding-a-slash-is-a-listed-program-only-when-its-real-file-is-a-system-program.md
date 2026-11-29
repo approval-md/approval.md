@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-29 12:09'
-updated_date: '2026-11-29 13:08'
+updated_date: '2026-11-29 13:49'
 labels:
   - classifier
   - security
@@ -51,4 +51,6 @@ Basename sites swept (main line numbers): command-class.ts 14981 changed (the ta
 Not covered: a PATH assignment in front of a bare name. PATH=.:$PATH cat f and PATH=. cat f are allowed on main and here; export PATH=.:$PATH; cat f is refused on both.
 
 node_modules/.bin (the lead's ruling and bar, a separate commit): a RELATIVE command word spelled [./]<dirs>/node_modules/.bin/<name>, with no `..` and no empty part, is a package's tool (PACKAGE_TOOL_DIRS and isPackageToolSpelling in src/core/command-class.ts). A name the workspace-tool row holds (npx tsx ts-node tsc oxlint eslint prettier vitest jest backlog make) answers as main answers it, line for line. Any other listed name answers as npx <name> does on main (packageToolOutcome, one place), with the class the bare name gives on main beside the runner's and a refusal from either standing, so it is never lighter than npx <name> and never lighter than main: node_modules/.bin/cat f is files.write.workspace with read.shell beside it, node_modules/.bin/git push origin main keeps vcs.push.main, node_modules/.bin/env cat f stays opaque, an unlisted name stays refused. The form is read from the spelling alone, with no directory and no disk: the word names what a package runner would run from where the shell stands, workspace code wherever that is, so a cd the hook cannot follow, a swap earlier on the line, a missing file or a link out of node_modules gives the same answer the runner or bare form gives on the same line (tested with both security reviews' shapes). Behind a variable or a tilde, spelled absolute, or holding `..`, it is a script. A venv's bin is not on the list: main refuses python -m and every venv runner as unclassified.
+
+Security review of 9f693619, findings 5 and 6 (one commit on top). 5: a relative command word must be exact before the node_modules/.bin form is read, and no part may hold a glob, brace or zsh pattern character (* ? [ ] { } ^ #); such a word is a script. Absolute words were already never looked up when they hold a pattern (/bin/c[a]t is a script on main and here; /bin/[ is no pattern and keeps its answer). 6: packageToolOutcome merged the runner answer with the bare name class but dropped the bare answer exec.code binding; under exec.code.custody: attested, node_modules/.bin/node -e and kin were allowed where main refused. Now an answer of the exec.code row or class, a program binding, or a sandbox marker the two answers do not share makes the word the script it is (a refusal), never a merge; patternAlso and parentAlso now ride beside as classes too.
 <!-- SECTION:NOTES:END -->

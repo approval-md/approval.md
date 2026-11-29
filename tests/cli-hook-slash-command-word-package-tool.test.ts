@@ -19,6 +19,11 @@
  * file or a link out of node_modules gives the same answer the runner form
  * gives on the same line (both security reviews' shapes, below). Behind a
  * variable or a tilde, spelled absolute, or holding a `..`, it is a script.
+ * So is a word the shell would still change, or one with a glob or brace
+ * character in any part (security review of 9f693619, finding 5). A name whose
+ * bare answer is `exec.code` (an interpreter, under custody attested) answers
+ * as the script too: the merge cannot carry the program binding, which would
+ * name the interpreter on PATH (finding 6).
  *
  * Spawned through the built hook in a gate root under a fixture HOME, and
  * read in process for the classes. No line is run.
@@ -68,15 +73,19 @@ function npmTool(root: string, name: string): void {
   link(`../${name}/bin/${name}.js`, join(root, "node_modules", ".bin", name));
 }
 
-function gateRoot(name: string): string {
+/** `exec.code` opened: the policy states custody (APRV-510) and lets the class run. */
+const CUSTODY = ["exec:", "  code:", "    custody: attested"];
+const EXEC_CODE_AUTONOMOUS = ["  exec.code:", "    autonomy: autonomous"];
+
+function gateRoot(name: string, custody = false): string {
   const dir = join(HOME, name);
   mkdirSync(dir, { recursive: true });
-  for (const tool of ["eslint", "tsc", "cat", "rm", "git", "vitest", "env"]) npmTool(dir, tool);
+  for (const tool of ["eslint", "tsc", "cat", "rm", "git", "vitest", "env", "node", "python3", "perl", "ruby", "bun", "deno"]) npmTool(dir, tool);
   npmTool(join(dir, "packages", "a"), "tsc");
   file(join(dir, "scripts", "lint"));
   // A .bin entry linked OUT of node_modules, to a workspace script.
   link("../../scripts/lint", join(dir, "node_modules", ".bin", "prettier"));
-  writeFileSync(join(dir, "f"), "x\n");
+  for (const name of ["f", "x.js", "x.py", "x.ts"]) writeFileSync(join(dir, name), "x\n");
   const policy = [
     "# Policy",
     "",
@@ -86,11 +95,13 @@ function gateRoot(name: string): string {
     "  autonomy: autonomous",
     '  approval_ttl: "1h"',
     "  on_expiry: reject",
+    ...(custody ? CUSTODY : []),
     "classes:",
     "  read.*:",
     "    autonomy: autonomous",
     "  files.write.workspace:",
     "    autonomy: autonomous",
+    ...(custody ? EXEC_CODE_AUTONOMOUS : []),
     "  policy.core:",
     "    autonomy: human-only",
     "```",
@@ -216,4 +227,68 @@ test("any other spelling of a node_modules/.bin path is the script it is", () =>
     if (verdict !== SCRIPT_REFUSED) wrong.push(`${line}: ${verdict}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test("finding 5: a package-tool spelling the shell would still expand is the script it is", () => {
+  const dir = gateRoot("gate-pattern");
+  const wrong: string[] = [];
+  for (const line of [
+    "node_modules/.bin/ts[c]",
+    "node_modules/.bi*/tsc",
+    "node_modules/.bin/t?c",
+    "node_modules/.bin/{tsc,x}",
+    "node_m*/.bin/tsc",
+    "*/a/node_modules/.bin/tsc",
+    "{packages/a,x}/node_modules/.bin/tsc",
+    "*/node_modules/.bin/cat f",
+    "node_modules/.bin/ca? f",
+    "{packages/a,x}/node_modules/.bin/cat f",
+    // Quoted, the pattern is literal, and still never this form.
+    "'node_modules/.bin/ts[c]'",
+    "'*/a/node_modules/.bin/tsc'",
+    // zsh's EXTENDED_GLOB pattern characters.
+    "a^b/node_modules/.bin/tsc",
+    "a#/node_modules/.bin/tsc",
+  ]) {
+    const verdict = hookVerdict(dir, line);
+    if (verdict !== SCRIPT_REFUSED) wrong.push(`${line}: ${verdict}`);
+  }
+  assert.deepEqual(wrong, []);
+  // The plain spellings keep their answers.
+  assert.equal(hookVerdict(dir, "node_modules/.bin/tsc"), hookVerdict(dir, "tsc"));
+  assert.equal(hookVerdict(dir, "packages/a/node_modules/.bin/tsc"), hookVerdict(dir, "tsc"));
+  assert.deepEqual(classes(dir, "node_modules/.bin/tsc"), classes(dir, "tsc"));
+  // An absolute pattern is never looked up; `/bin/[` alone is no pattern.
+  assert.equal(hookVerdict(dir, "/bin/c[a]t f"), SCRIPT_REFUSED);
+  assert.equal(hookVerdict(dir, "/bin/[ -f x ]"), hookVerdict(dir, "[ -f x ]"));
+});
+
+/** [tool path line, bare line, runner line]: an interpreter whose bare answer is exec.code. */
+const INTERPRETERS: readonly (readonly [string, string, string])[] = [
+  ["node_modules/.bin/node -e 1", "node -e 1", "npx node -e 1"],
+  ["node_modules/.bin/python3 -c 1", "python3 -c 1", "npx python3 -c 1"],
+  ["node_modules/.bin/python3 x.py", "python3 x.py", "npx python3 x.py"],
+  ["node_modules/.bin/perl -e 1", "perl -e 1", "npx perl -e 1"],
+  ["node_modules/.bin/ruby -e 1", "ruby -e 1", "npx ruby -e 1"],
+  ["node_modules/.bin/bun -e 1", "bun -e 1", "npx bun -e 1"],
+  ["node_modules/.bin/bun x.ts", "bun x.ts", "npx bun x.ts"],
+  ["node_modules/.bin/deno eval 1", "deno eval 1", "npx deno eval 1"],
+];
+
+test("finding 6: an interpreter whose bare answer binds a program is refused, never a merge without the binding", () => {
+  for (const custody of [true, false]) {
+    const dir = gateRoot(custody ? "gate-custody" : "gate-silent", custody);
+    const wrong: string[] = [];
+    for (const [line, bare, runner] of INTERPRETERS) {
+      const verdict = hookVerdict(dir, line);
+      if (!verdict.startsWith("deny ")) wrong.push(`${line}: ${verdict}`);
+      // The bare and runner forms show what a merge would have answered.
+      if (custody && hookVerdict(dir, bare) !== "allow") wrong.push(`${bare}: not allowed under custody`);
+      if (hookVerdict(dir, runner) !== "allow") wrong.push(`${runner}: not allowed`);
+    }
+    assert.deepEqual(wrong, [], custody ? "custody attested" : "silent policy");
+  }
+  // A file run whose bare answer binds nothing still answers through the runner.
+  const dir = gateRoot("gate-node-file", true);
+  assert.equal(hookVerdict(dir, "node_modules/.bin/node x.js"), hookVerdict(dir, "npx node x.js"));
 });
