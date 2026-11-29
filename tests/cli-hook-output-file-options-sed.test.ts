@@ -194,6 +194,50 @@ test("N1: main's .git class rides beside a git output's protected class", () => 
   ]);
 });
 
+test("review-a's second read (S1, S2): an in-place script's w targets come from a parse, and its word as GNU's file is not a pattern", () => {
+  // False heavier answers at ba3e8b88, each now main's answer (read from main defb3f70 in this fixture):
+  // S1, a script word with an unquoted expansion read as a pattern over its whole text; S2 c, a word of the
+  // script text read as a w target where no w command or flag names it; S2 b, a literal `${…}` in the text.
+  const asMain: Readonly<Record<string, string>> = {
+    "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' tests/x.js": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's|x(|appendFileSync(\"'$V'\", |' f.js": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's#x = .*#x = \"'$V'P\";#' f.js": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's/the old approval.md wording/new text/' README.md": "files.write.workspace",
+    "sed -i '' 's/write .claude\\/settings.json/x/' notes.md": "files.write.workspace",
+    "sed -i '' 's/a built approval.md CLI/the new CLI/' README.md": "files.write.workspace",
+    "sed -i '' 's/new/${HOME}/' notes.md": "files.write.workspace",
+  };
+  const changed: string[] = [];
+  for (const [line, classes] of Object.entries(asMain)) {
+    const got = hook(line);
+    const text = typeof got === "string" ? got : got.join(",");
+    if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
+  }
+  assert.deepEqual(changed, []);
+  // A real w command or flag, in every spelling both programs read, keeps its file's class.
+  holdAll([
+    ["sed -i '' '/x/w .claude/settings.json' README.md", "policy.core"],
+    ["sed -i '' 's/a/b/gw APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 's/a/b/2w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 's/[/]/x/w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 's|a\\|b|c|w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 'y/abc/xyz/;w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' '1{p;w APPROVAL.md\n}' README.md", "policy.core"],
+    ["sed -i '' $'1{p\nw APPROVAL.md\n}' README.md", "policy.core"],
+    // GNU ends a label at `;`, BSD at the line's end: the w is GNU's command.
+    ["sed -i '' 'b end; w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' '/a/,/b/!W .approval/log/events.jsonl' README.md", "log.mutate"],
+    ["sed -i '' -e p -e 'w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 's/a/b/;s/c/d/w APPROVAL.md' README.md", "policy.core"],
+    // A script this parse cannot read is read as before: every word a target.
+    ["sed -i '' '1{w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 'k approval.md new' README.md", "policy.core"],
+    // GNU's file reading of a word that is not the script stays (review-a's rows).
+    ["sed -i.md APPROVAL -e p README.md", "policy.core"],
+    ["sed -i '' s/a/b/ -/../APPROVAL.md", "policy.core"],
+  ]);
+});
+
 test("everyday sed lines answer as on main defb3f70, the in-place clusters as the workspace writes they are", () => {
   // Read from main's build in this fixture, except the clusters main read as reads (M1), whose read.shell rides beside.
   const want: Readonly<Record<string, string>> = {

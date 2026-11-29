@@ -69,6 +69,8 @@ const SHAPES: readonly (readonly [name: string, line: (count: number) => string]
   ["tar --create --file", (n) => `tar --create --file=out.tar ${range(n, (at) => `f${String(at)}`)}`],
   ["gh run download", (n) => `gh run download 1 ${range(n, (at) => `--dir=d${String(at)}`)}`],
   // Review-a's S1 on #729: half -i suffixes, half operands (34 s at 1,000 words before the fold).
+  // Review-a's N2 on ba3e8b88: the -l closed answer hands every word to the write pass's list.
+  ["sed -l, every word a script", (n) => `sed -l 5 ${range(n, (at) => `w${String(at)}`)}`],
   ["sed -i suffixes and operands", (n) => `sed ${range(n / 2, (at) => `-i.b${String(at)}`)} -e s/a/b/ ${range(n / 2, (at) => `f${String(at)}`)}`],
 ];
 
