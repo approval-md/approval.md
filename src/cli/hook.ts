@@ -5835,7 +5835,7 @@ export function refineWriteLandings(
     } else if (bin === "curl" || bin === "wget") {
       // Main's own reader of the output words (`fetchOutputs`), no new table.
       const outputs = fetchOutputs(bin, shape.args, shape.argFlags);
-      for (const word of [...outputs.files, ...outputs.directories]) {
+      for (const word of [...outputs.files, ...outputs.landings, ...outputs.directories]) {
         writes.push(word);
         changes.push({ word, kind: "write" });
       }
@@ -11606,7 +11606,7 @@ function resolvedPathClassesAsRead(
       // Fix round 3 (S(open)): an output this argv cannot place (a `#1` glob
       // name, an option word the shell may still make) may be an organ.
       if (outputs.unknown !== null) add("policy.core");
-      for (const file of outputs.files) judgeWrite(file);
+      for (const file of [...outputs.files, ...outputs.landings]) judgeWrite(file);
       for (const directory of outputs.directories) judgeExtractInto(directory);
       // Fix round 5 (last): what an upload or body option reads is a read
       // (`-` is curl's standard input, no file); a source word the text cannot

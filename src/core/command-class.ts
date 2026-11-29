@@ -5929,7 +5929,7 @@ function tarOutputs(args: readonly string[]): string[] {
 function gunzipOutputs(args: readonly string[]): string[] {
   if (hasShortFlag(args, ["c", "t", "l"]) || hasFlag(args, ["--stdout", "--to-stdout", "--test", "--list"])) return [];
   const suffixes = [...optionOutputs(args, "S", "", ["--suffix"], []), "-gz", "_z", "-z"];
-  const restoring = hasShortFlag(args, ["N"]) || args.some((arg) => spellsLongOption(arg, "--name", 4));
+  const restoring = hasShortFlag(args, ["N"]) || args.some((arg) => spellsLongOption(arg, "--name", 3));
   const out: string[] = [];
   let ended = false;
   for (let at = 0; at < args.length; at += 1) {
@@ -5955,7 +5955,7 @@ function gunzipOutputs(args: readonly string[]): string[] {
 
 /** `file -C` (`--compile`) writes `<magic>.mgc` into the working directory, for each `-m` file (`magic` by default). */
 function fileCompileOutputs(args: readonly string[]): string[] {
-  if (!args.some((arg) => spellsLongOption(arg, "--compile", 5) || /^-[A-Za-z]*C/u.test(arg))) return [];
+  if (!args.some((arg) => spellsLongOption(arg, "--compile", 3) || /^-[A-Za-z]*C/u.test(arg))) return [];
   const magic = optionOutputs(args, "m", "eFfMP", ["--magic-file"], ["--exclude", "--separator", "--files-from", "--parameter"]);
   // This Mac's file 5.41 writes `magic.mgc` beside the named ones (the real-program differential).
   const names = ["magic", ...magic.flatMap((value) => value.split(":"))];
@@ -10220,13 +10220,16 @@ export function fetchOutputs(
   bin: string,
   args: readonly string[],
   flags: readonly ArgExpansion[] = [],
-): { files: string[]; directories: string[]; unknown: string | null; sources: string[]; sourceUnknown: string | null } {
+): { files: string[]; directories: string[]; unknown: string | null; sources: string[]; sourceUnknown: string | null; landings: string[] } {
   const files: string[] = [];
+  // The files a URL names (`curl -O`, `wget` with no `-O`): kept apart from
+  // the options' own outputs, so an unknown option keeps main's answer.
+  const landings: string[] = [];
   const directories: string[] = [];
   let unknown: string | null = null;
   const sources: string[] = [];
   let sourceUnknown: string | null = null;
-  if (bin !== "curl" && bin !== "wget") return { files, directories, unknown, sources, sourceUnknown };
+  if (bin !== "curl" && bin !== "wget") return { files, directories, unknown, sources, sourceUnknown, landings };
   const longTable = bin === "curl" ? CURL_LONG_OPTIONS : WGET_LONG_OPTIONS;
   const shortTable = bin === "curl" ? CURL_SHORT_OPTIONS : WGET_SHORT_OPTIONS;
   let remote = false;
@@ -10385,17 +10388,15 @@ export function fetchOutputs(
   // may glob, is a file the text cannot name. A rule main has not: off in
   // main's pass, and main's pass joins the line wherever one is read.
   const landingDir = (directory as string | null) ?? ".";
-  // Where the outputs are already unknown (an option the table does not know,
-  // a config source), the line takes main's fail-closed answer as it is.
-  if (!mainRulesOnly && unknown === null && ((bin === "curl" && remote) || (bin === "wget" && !named))) {
+  if (!mainRulesOnly && ((bin === "curl" && remote) || (bin === "wget" && !named))) {
     if (operands.length > 0) markGlobWriteFired();
     for (const operand of operands) {
       for (const name of urlLandings(operand, bin === "wget")) {
-        files.push(landingDir === "." ? name : `${landingDir.replace(/\/+$/u, "")}/${name}`);
+        landings.push(landingDir === "." ? name : `${landingDir.replace(/\/+$/u, "")}/${name}`);
       }
     }
   }
-  return { files: files.filter((file) => file !== "-"), directories, unknown, sources, sourceUnknown };
+  return { files: files.filter((file) => file !== "-"), directories, unknown, sources, sourceUnknown, landings };
 }
 
 /**
@@ -15963,6 +15964,8 @@ function classifySegmentWithVerb(
     false,
     glob,
   );
+  // The files the URLs name (build-2's sweep), judged beside main's outputs.
+  const landedProtected = fetched.landings.length === 0 ? null : strictestProtectedWrite(fetched.landings, protectedPaths, () => false, false, glob);
   const copyUnknown = copyFamily ? argvUnknown() : null;
   // The effectful scan by text, as `laterProtected` reads it: the positionals
   // (and an upload's sources) with the prose skip, and the `<` targets.
@@ -16008,13 +16011,19 @@ function classifySegmentWithVerb(
     if (deferredCredential !== null && outranking !== null) return outranking;
     return effectfulProtected();
   };
-  if (fetchedProtected !== null) {
+  // A URL's file answers where main's outputs do, or alone where their
+  // target is known; beside an unknown one only where it is STRICTER than the
+  // unknown answer (the log, a credential), so main's answer stays as it was.
+  const named = fetchedProtected !== null || fetched.unknown === null || (landedProtected !== null && protectedRank(landedProtected.surface) < protectedRank("policy.core"))
+    ? strongerProtected(fetchedProtected, landedProtected)
+    : null;
+  if (named !== null) {
     return {
       ok: true,
-      class: fetchedProtected.surface,
+      class: named.surface,
       rule: "protected-path",
-      path: fetchedProtected.path,
-      ...besideProtected(fetchedProtected.surface, foldedOnly(() => [fetchedProtected, laterProtected()])),
+      path: named.path,
+      ...besideProtected(named.surface, foldedOnly(() => [named, laterProtected()])),
     };
   }
   // APRV-511 review: a download whose output this table cannot know (an
@@ -16026,7 +16035,7 @@ function classifySegmentWithVerb(
       class: "policy.core",
       rule: "fetch-output-unknown",
       path: fetched.unknown,
-      ...besideProtected("policy.core", foldedOnly(() => [laterProtected()])),
+      ...besideProtected("policy.core", foldedOnly(() => [landedProtected, laterProtected()])),
     };
   }
   // Fix round 3 (S(open)): a copy, move or link argv word the shell may still
