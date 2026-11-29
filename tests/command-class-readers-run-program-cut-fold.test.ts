@@ -113,6 +113,14 @@ const MAIN: readonly (readonly [string, string])[] = [
   ["sort -t --compress-program=./x f", READ_SHELL],
   ["sort -- --compress-program=./x", READ_SHELL],
   ["sort -o --compress-program f", READ_SHELL],
+  // A long option by prefix (the automated read of 250b0b15): getopt and git take a prefix, rg does not.
+  ["sort -o out -- f", READ_SHELL],
+  ["sort --output=out f", READ_SHELL],
+  ["sort --ou=out f", READ_SHELL],
+  ["sort --output out -- --compress-program=./x", READ_SHELL],
+  ["git grep -e x -- path", GIT_READ],
+  ["git grep --max-depth 1 -e x -- path", GIT_READ],
+  ["rg --regex -- --pre f", READ_SHELL],
   // S3: ls-remote has no -u.
   ["git ls-remote -u ./x origin", "read.vcs.remote git-remote-read"],
   ["git ls-remote -u./x origin", "read.vcs.remote git-remote-read"],
@@ -175,6 +183,18 @@ const REFUSED: readonly string[] = [
   "sort -k1 --compress-program ./x f",
   "sort -t, --compress-program=./x f",
   "sort --output out --compress-program=./x f",
+  // A value option given by prefix takes the next word, `--` included (GNU sort 9.7 ran the
+  // marker for `--ou -- --compress-program=./x`; git 2.50.1 for `--max-d 1 -O./x`).
+  "sort --ou -- --compress-program=./x f",
+  "sort --temp -- --compress-program=./x f",
+  "sort --field-sep -- --compress-program=./x f",
+  "sort --k 1 --compress-program ./x f",
+  "sort --key -- --compress-program ./x f",
+  "git grep --max-d 1 -O./x pat",
+  "git grep --max-c 1 -O./x pat",
+  "git grep --cont 1 -O./x pat",
+  "git grep --thr 1 -O./x pat",
+  "rg --regexp -- --pre ./x f",
   // S3: the long form stays.
   "git ls-remote --upload-pack=./x origin",
   // N4: --browser alone names the program npm help opens.
