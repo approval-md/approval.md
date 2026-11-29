@@ -6489,24 +6489,17 @@ export function refineWriteLandings(
    * `--targ DIR`). The write pass judges its own words from the gate root,
    * which is not always this reading's landing (`cp --targ ../gate/.claude x`
    * from a project beside the gate), so no word is taken as judged there. A
-   * copy's source, a delete, and a word that climbs out of the gate
-   * (`../../.ssh/id_ed25519`) are judged here too. A target directory, and an
-   * existing directory a copy, move, link or install writes into, is judged as
-   * a tree written there.
+   * copy's source and a word that climbs out of the gate
+   * (`../../.ssh/id_ed25519`) are judged here too. A target directory is also
+   * judged as a tree written there. A delete stays off the list, as point 7
+   * rules for the write pass and for the absolute twin alike: its absolute
+   * spelling answers by scope (`files.delete.out_of_scope`), counted above.
    */
   const TWIN_BINS: ReadonlySet<string> = new Set(["rm", "rmdir", "unlink", "shred", "mv", "cp", "ln", "install", "chmod", "chown", "chgrp", "rsync", "touch", "truncate"]);
   const twinContext = { scratchRoots: resolveScratchRoots(hookCwd, env) };
   const twinLines = new Map<string, readonly string[] | null>();
   const scopeClass = (cls: string): boolean => /^files\.(?:write|delete)\.(?:out_of_scope|scratch)$/u.test(cls);
   const inGateForm = (form: string): boolean => gateForms.some((gate) => form === gate || form.startsWith(gate.endsWith("/") ? gate : `${gate}/`));
-  const INTO_BINS: ReadonlySet<string> = new Set(["cp", "mv", "ln", "install", "rsync"]);
-  const isDirectory = (path: string): boolean => {
-    try {
-      return statSync(path).isDirectory();
-    } catch {
-      return false;
-    }
-  };
   const outsideTwinClasses = (shape: CommandSegmentShape, at: number): ResolvedClass[] => {
     if (knownGateRoot === null || shape.bin === null || standing === null) return [];
     const bin = basename(shape.bin);
@@ -6559,13 +6552,8 @@ export function refineWriteLandings(
         const absolute = spell(word);
         if (absolute !== null && !landings.some((each) => each.word === word)) landings.push({ word, absolute, tree: true });
       }
-      // A copy, move, link or install into an existing directory writes a tree beneath it.
-      if (INTO_BINS.has(bin) && targetWords.length === 0) {
-        const last = landings[landings.length - 1];
-        if (last !== undefined && isDirectory(last.absolute)) last.tree = true;
-      }
-      // The guarded list, as each absolute spelling's own landing judges it (`~/.ssh/id_ed25519`).
-      for (const { absolute, tree } of landings) {
+      // The guarded list, as each absolute spelling's own landing judges it (`~/.ssh/id_ed25519`); a delete stays off it (point 7).
+      for (const { absolute, tree } of LANDING_DELETE_EVERY.has(bin) ? [] : landings) {
         if (/[*?[]/u.test(absolute)) continue;
         for (const mode of tree ? [false, true] : [false]) {
           const landing = judgeWriteLanding(absolute, scope, guard, mode);
