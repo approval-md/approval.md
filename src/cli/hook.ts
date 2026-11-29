@@ -6501,7 +6501,8 @@ export function refineWriteLandings(
           spelling = resolved.spellings[0] as string;
         }
         if (spelling.startsWith("~") || /[$`]/u.test(spelling)) return arg;
-        const absolute = isAbsolute(spelling) ? spelling : resolvePathSegments(stand, spelling) + (spelling.endsWith("/") ? "/" : "");
+        // From the stand's real path, as the kernel walks it (`/var/tmp` is `/private/var/tmp`, a scratch root).
+        const absolute = isAbsolute(spelling) ? spelling : resolvePathSegments(resolvedPath(stand) ?? stand, spelling) + (spelling.endsWith("/") ? "/" : "");
         if (absolute !== arg) {
           changed ??= absolute;
           spelledAbsolutely.push(absolute);
