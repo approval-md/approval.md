@@ -7598,13 +7598,14 @@ const SED_SCRIPT_READINGS_MAX = 64;
 
 /**
  * One shell expansion in a sed script. `name`: the variable a plain `$NAME`
- * or `${NAME}` reads, else `null`. `names`: for any other braced form
- * (an operator, `${!A}`, `${#A}`, `${A[0]}`), every name written inside it,
- * the subject and its word alike.
+ * or `${NAME}` reads, else `null`. `names`: for any other braced form, every
+ * name written inside it, the subject and its word alike. `refused`: a form
+ * whose value this reader does not place ({@link bracedExpansion}).
  */
 interface SedExpansion {
   name: string | null;
   names?: readonly string[];
+  refused?: string;
 }
 type SedScriptPiece = string | SedExpansion;
 
@@ -7691,11 +7692,44 @@ function bracedExpansionEnd(script: string, at: number): number | null {
   return null;
 }
 
-/** What a `${…}` body reads ({@link SedExpansion}). */
+/**
+ * What a `${…}` body reads ({@link SedExpansion}). A form that can insert its
+ * word as text (`${N:-w}`, `${N-w}`, `${N:=w}`, `${N=w}`, `${N:+w}`,
+ * `${N+w}`, `${N:?w}`, `${N?w}`, and the replacement of `${N/p/r}`,
+ * `${N//p/r}`, `${N/#p/r}`, `${N/%p/r}`) is read only where that word is
+ * digits or nothing (`${A:-3}`); any other word is refused, not computed
+ * (`"${A:-1e ./x;#}p"` runs ./x with A unset). A form that only removes or
+ * measures (`${N%p}`, `${N%%p}`, `${N#p}`, `${N##p}`, `${#N}`,
+ * `${N:off:len}`, `${N^}`, `${N^^}`, `${N,}`, `${N,,}`), `${!N}` and an array
+ * `${N[…]}` are placeholders, refused where a name inside is assigned on the
+ * line ({@link sedScriptReadings}). Any other form is refused.
+ */
 function bracedExpansion(body: string): SedExpansion {
   if (body === SUBSTITUTION_SENTINEL.slice(2, -1)) return { name: null };
   if (/^[A-Za-z_][A-Za-z0-9_]*$/u.test(body)) return { name: body };
-  return { name: null, names: body.match(/[A-Za-z_][A-Za-z0-9_]*/gu) ?? [] };
+  const names = body.match(/[A-Za-z_][A-Za-z0-9_]*/gu) ?? [];
+  const wordOnly = "sed: a shell expansion that can insert a word other than digits, which this classifier does not compute";
+  const subject = /^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])/u.exec(body);
+  if (subject !== null) {
+    let rest = body.slice(subject[0].length);
+    if (rest.startsWith("[")) {
+      const close = rest.indexOf("]");
+      if (close === -1) return { name: null, refused: "sed: a shell expansion form this classifier does not read" };
+      rest = rest.slice(close + 1);
+    }
+    if (rest === "") return { name: null, names };
+    const insert = /^:?[-=+?]([\s\S]*)$/u.exec(rest);
+    if (insert !== null) return /^[0-9]*$/u.test(insert[1] as string) ? { name: null, names } : { name: null, refused: wordOnly };
+    const replace = /^\/[/#%]?([\s\S]*)$/u.exec(rest);
+    if (replace !== null) {
+      const slash = (replace[1] as string).indexOf("/");
+      const word = slash === -1 ? "" : (replace[1] as string).slice(slash + 1);
+      return /^[0-9]*$/u.test(word) ? { name: null, names } : { name: null, refused: wordOnly };
+    }
+    if (/^(?:%%?|##?|\^\^?|,,?)[\s\S]*$/u.test(rest) || /^:[0-9 -]/u.test(rest)) return { name: null, names };
+  }
+  if (/^#[A-Za-z_0-9@*#?$!-]/u.test(body) || /^![A-Za-z_]/u.test(body)) return { name: null, names };
+  return { name: null, refused: "sed: a shell expansion form this classifier does not read" };
 }
 
 /** A value the shell would hand as it is written: no expansion, quote mark the lexer kept, or marker in it. */
@@ -7712,9 +7746,10 @@ function isLiteralShellValue(value: string): boolean {
  * as placeholders, and then all names together (the k-th value of each). A
  * computed value (`V=$(git describe)`, `A=$B`) keeps the placeholder: what it
  * could hold is not modelled, as for every other reader (`rg "$P"`,
- * review-a's N6). Any other braced form (an operator, `${!A}`, `${#A}`,
- * `${A[0]}`) is not computed: refused where any name written inside it has an
- * assignment on the line, literal or not; a placeholder otherwise. More than
+ * review-a's N6). Any other braced form is not computed: one that can insert a
+ * word other than digits is refused ({@link bracedExpansion}); the rest are
+ * refused where any name written inside them has an assignment on the line,
+ * literal or not, and a placeholder otherwise. More than
  * {@link SED_SCRIPT_READINGS_MAX} readings is refused.
  */
 function sedScriptReadings(
@@ -7729,6 +7764,7 @@ function sedScriptReadings(
       keys.push(null);
       continue;
     }
+    if (piece.refused !== undefined) return piece.refused;
     if (piece.names !== undefined) {
       if (piece.names.some((name) => lineAssigned?.has(name) === true)) {
         return "sed: a shell expansion other than $NAME or ${NAME} names a variable the line assigns, which this classifier does not compute";
