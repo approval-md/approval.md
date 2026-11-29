@@ -276,7 +276,7 @@ export function runsConcurrently(command: string): boolean {
 function directoriesFor(
   segments: readonly ClassifiedSegment[],
   index: number,
-  cwd: string,
+  cwd: string | readonly string[],
   concurrent: boolean,
 ): { dirs: string[]; tagsMayAppear: boolean } | { why: string } {
   const pushText = (segments[index] as ClassifiedSegment).text;
@@ -290,7 +290,7 @@ function directoriesFor(
       if (mayCreateTag(segment.text)) tagsMayAppear = true;
     }
   }
-  let dirs = [cwd];
+  let dirs = typeof cwd === "string" ? [cwd] : [...cwd];
   for (const segment of segments.slice(0, index)) {
     if (segment.text === pushText) continue;
     if (!segment.class.startsWith("read.") || segment.rule === "assignment") {
@@ -354,9 +354,10 @@ export interface PushRepoRefinement {
  * Re-read every `git push` segment under what its checkout says.
  *
  * `cwd` is the directory the command runs in, the same one every other impure
- * pass of {@link classifyForHook} reads.
+ * pass of {@link classifyForHook} reads, or every directory it may run in
+ * (build-2, shell-cwd: the hook's and the event's), each one's facts read.
  */
-export function refinePushRepo(result: CommandClassification, cwd: string, command = ""): PushRepoRefinement {
+export function refinePushRepo(result: CommandClassification, cwd: string | readonly string[], command = ""): PushRepoRefinement {
   if (!result.ok) return { result, notes: [] };
   const candidates = result.segments
     .map((segment, index) => ({ segment, index }))
