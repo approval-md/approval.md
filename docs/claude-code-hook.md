@@ -376,7 +376,9 @@ it as well as by its verb. One table answers, in three parts:
   as a name; `GH_PAGER=cat` or empty; `GH_REPO=OWNER/REPO`; and git's own
   no-op words (`GIT_TERMINAL_PROMPT=0`, `GIT_PAGER=cat`, `PAGER=cat`,
   `GIT_EDITOR`, `EDITOR` or `VISUAL` set to `true` or `:`).
-- **Steering** names are refused in front of every command: `PATH`, `IFS`,
+- **Steering** names are refused in front of every command (two exceptions,
+  below: `TMPDIR` and `NODE_ENV` in front of the three workspace-code rules,
+  and any name in front of a bare `cd`): `PATH`, `IFS`,
   `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`, `ZDOTDIR`,
   `CDPATH`, `SHELL`, `HOME`, `CURL_HOME`, `WGETRC`, `RIPGREP_CONFIG_PATH`,
   `TMPDIR`, `VISUAL`, `MANOPT`, `GREP_OPTIONS`, `GZIP`, `BZIP2`, `XZ_OPT`,
@@ -391,7 +393,11 @@ it as well as by its verb. One table answers, in three parts:
   the names git and the programs it starts read (`LV`, `SSH_ASKPASS`,
   `GNUPGHOME` and the rest of APRV-521's list). A steering name set bare
   earlier on the line (`IFS=x; cat f`, `GH_PAGER=./x && gh pr diff 1`,
-  `printf -v`, `${NAME:=v}`) refuses the commands after it too.
+  `printf -v`, `${NAME:=v}`) refuses the whole line, whatever the commands
+  are; `TMPDIR` and `NODE_ENV` are not kept there, so `NODE_ENV=test; npm
+  test` and `NODE_ENV=test && npm test` are refused while `NODE_ENV=test npm
+  test` keeps its class. A name that is not steering, set bare earlier, is
+  never refused, before any command.
   The toolchain's names are steering too: `npm_config_*`, `yarn_*` and
   `pnpm_*` in any case (npm reads its own in any case), `YARN_`, `PNPM_`,
   `COREPACK_`, `TS_NODE_`, `TSX_`, `CARGO_`, `RUSTC`, `RUSTUP_`, `PIP_`,
@@ -414,7 +420,10 @@ it as well as by its verb. One table answers, in three parts:
   `GOFIPS140`, `GOTOOLDIR`, `RUSTFLAGS`, `RUSTDOCFLAGS`, `JAVA_HOME`,
   `JAVA_OPTS`, `JVM_OPTS`, `MAVEN_OPTS`, `MAVEN_ARGS`, `MAVEN_CONFIG`,
   `GRADLE_OPTS`, `GRADLE_HOME`, `GRADLE_USER_HOME`, `SBT_OPTS`, `ANT_OPTS`,
-  `ANT_ARGS`, and, in either case, `http_proxy`, `https_proxy`,
+  `ANT_ARGS`, Xcode's `DEVELOPER_DIR`, `SDKROOT` and `TOOLCHAINS` (the
+  developer directory, SDK and toolchain behind macOS's `/usr/bin` shims for
+  `make`, `git`, `cc` and `python3`: `DEVELOPER_DIR=./d make --version` runs
+  `./d/usr/bin/xcrun`), and, in either case, `http_proxy`, `https_proxy`,
   `ftp_proxy`, `all_proxy`, `no_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
   `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`.
   A short, common-looking name such as `RM` or `AWK` is refused in front of
@@ -425,16 +434,21 @@ it as well as by its verb. One table answers, in three parts:
 - **Unknown** names (any other) are refused, except in front of a command
   that already runs the workspace's own code, where they keep its class.
 
-The principle. In front of a workspace-code command an unknown name is kept,
-because the command already runs the workspace's code and the name gains an
-agent nothing it lacks without it. A name is on the steering list when it can
-make the toolchain run or fetch code from outside the workspace, pick another
-toolchain binary, or redirect its network trust; a package script or a
-Makefile can call any tool, so every tool's family counts. The steering list
-is a denylist, and a denylist can be incomplete. That is why it decides only
-in front of the workspace-code rules below, where the command runs arbitrary
-workspace code anyway; everywhere else the admitted list (an allowlist)
-decides, and an unknown name is refused.
+The principle. In front of a workspace-code command an unknown name is kept:
+such a command runs the workspace's code, and the name gains an agent nothing
+it lacks without it. The keep goes by rule id, whatever the arguments, so it
+also covers forms of those rules that run no workspace code (`node -v`, `node
+--check x.js`, `make --version`, `make -n`, `npx --version`, `vitest
+--version`). A name is on the steering list when it can make the toolchain
+run or fetch code from outside the workspace, pick another toolchain binary
+(`DEVELOPER_DIR` and its kin), or redirect its network trust; a package
+script or a Makefile can call any tool, so every tool's family counts. The
+steering list is a denylist, and a denylist can be incomplete. It decides in
+two places: in front of the workspace-code rules below, where the command
+runs arbitrary workspace code anyway, and for a name set bare earlier on the
+line, in front of every command. For assignments in front of any other
+command the admitted list (an allowlist) decides, and an unknown name is
+refused.
 
 The rules that run the workspace's own code are a closed list, by rule id
 (and, where one rule names several programs, by program):
@@ -442,8 +456,8 @@ The rules that run the workspace's own code are a closed list, by rule id
 | rule | commands | why it runs workspace code |
 |---|---|---|
 | `npm-script` | `npm`, `pnpm`, `yarn`, `bun` with `run`, `run-script`, `test`, `start`, `build`, `lint`, `exec` | runs a `package.json` script, or a package binary, the workspace names |
-| `node-script` | `node <file>` | runs a JavaScript file |
-| `workspace-tool` | `npx`, `tsx`, `ts-node`, `vitest`, `jest`, `make` only | a package binary, a TypeScript file, test files, a Makefile's recipes |
+| `node-script` | `node` with any arguments but `-e` or `-p` (`node <file>`, and `node -v`, `node --check x.js`) | runs a JavaScript file |
+| `workspace-tool` | `npx`, `tsx`, `ts-node`, `vitest`, `jest`, `make` only, with any arguments (`make --version` too) | a package binary, a TypeScript file, test files, a Makefile's recipes |
 
 The same row's `tsc`, `oxlint` and `backlog` run no workspace code, and
 `eslint` and `prettier` load a JavaScript config only when one exists, so an

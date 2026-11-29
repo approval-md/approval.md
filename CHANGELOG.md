@@ -35,11 +35,18 @@ before a tag.
   as everywhere, and so are the toolchain's names that fetch or load code from
   outside the workspace, pick another toolchain binary or redirect its network
   trust (`npm_config_*` in any case, `YARN_*`, `COREPACK_*`, `MAKEFLAGS`, `CC`,
-  `GOPROXY`, `CARGO_*`, `PIP_*`, the proxy and TLS variables, and kin). The
-  steering list is a denylist, so it decides only there; everywhere else the
-  admitted list does. Cost: an unknown name in front of a reader or a plain writer
-  (`FOO=1 touch x`), and any name off the admitted list in front of an asked
-  class, a harness launch or a sandbox wrapper, is refused (drop the
+  `GOPROXY`, `CARGO_*`, `PIP_*`, Xcode's `DEVELOPER_DIR`, `SDKROOT` and
+  `TOOLCHAINS`, the proxy and TLS variables, and kin). The keep goes by rule
+  id, whatever the arguments (`node -v`, `make --version` too). The steering
+  list is a denylist; it decides there and for a name set bare earlier on the
+  line, before every command; for assignments in front of any other command
+  the admitted list does. Cost: an unknown name in front of a reader or a
+  plain writer (`FOO=1 touch x`), and any name off the admitted list in front
+  of an asked class, a harness launch or a sandbox wrapper, is refused; so is
+  a harmless value under a steering name in front of a workspace-code command
+  (`NODE_OPTIONS=--max-old-space-size=4096 npm run build`, `BROWSER=none npm
+  start`), and `NODE_ENV` set bare earlier (`NODE_ENV=test; npm test`; the
+  keep is in front only) (drop the
   assignment, or have a person set the variable in the environment the
   session starts from). The refusal says why and what to do, naming the
   program that follows the assignments. Conformance command-class 3.0.0:
