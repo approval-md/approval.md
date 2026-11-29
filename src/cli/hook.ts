@@ -2309,6 +2309,194 @@ function isBelow(candidate: string, root: string): boolean {
   return candidate.startsWith(prefix) && candidate.length > prefix.length;
 }
 
+// ---------------------------------------------------------------------------
+// A command word holding a slash (finding L67600, lead ruling L67606)
+// ---------------------------------------------------------------------------
+
+/**
+ * The directories a command word holding a slash may name a listed program
+ * from (lead ruling L67606, and the lead's ruling on the set): main's own
+ * system-bin list ({@link SYSTEM_BIN_DIRS} in `core/command-class.ts`: `/bin`,
+ * `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`) and Homebrew's
+ * `/opt/homebrew/bin`. ONE constant: naming another set is an edit here.
+ *
+ * Homebrew's prefix is writable by the user who installed it on a Mac, so a
+ * session running as that user can place a file there; the rule trusts it
+ * anyway because a bare `rg` already runs whatever sits there through PATH,
+ * and the write that would place it lands outside the workspace, where the
+ * write scope judges it. HOME, the workspace, the gate root, the write roots,
+ * scratch and temp are never system directories, even when one of these
+ * contains them ({@link programExcludedRoots}).
+ */
+const SYSTEM_PROGRAM_DIRS: readonly string[] = ["/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/opt/homebrew/bin"];
+
+/**
+ * Homebrew's Cellars, under each prefix {@link SYSTEM_PROGRAM_DIRS} names. A
+ * link in `/opt/homebrew/bin` leads to `<Cellar>/<formula>/<version>/bin/
+ * <name>` (`rg`, `gh`, `node`, `uv`, `pip3` on the Mac this was built on), and
+ * only that shape is a program here: never an arbitrary file under `lib/`,
+ * `lib/node_modules`, `share/` or `opt/` (security review 3).
+ */
+const SYSTEM_PROGRAM_CELLARS: readonly string[] = ["/opt/homebrew/Cellar", "/usr/local/Cellar"];
+
+/**
+ * A spelled name whose installed link leads to a file of another name, and the
+ * real shapes allowed for it (security review 3: one explicit row per alias).
+ * `python3`: Homebrew's `/opt/homebrew/bin/python3` leads to
+ * `Cellar/python@3.N/<version>/Frameworks/Python.framework/Versions/3.N/bin/
+ * python3.N`, and Debian's `/usr/bin/python3` to `/usr/bin/python3.N`.
+ */
+const SYSTEM_PROGRAM_ALIASES: Readonly<Record<string, { name: RegExp; inCellar: RegExp }>> = {
+  python3: {
+    name: /^python3\.\d+$/u,
+    inCellar: /^python@3\.\d+\/[^/]+\/Frameworks\/Python\.framework\/Versions\/3\.\d+\/bin\/python3\.\d+$/u,
+  },
+};
+
+/** {@link SYSTEM_PROGRAM_DIRS}, each by its real path, those that exist, once per process. */
+let systemProgramDirs: readonly string[] | null = null;
+
+/** Each of `dirs` by its real path, those that exist (`/` never). */
+function realProgramDirs(dirs: readonly string[]): readonly string[] {
+  const out: string[] = [];
+  for (const dir of dirs) {
+    const real = physicalPath(dir);
+    if (real !== null && real !== "/" && !out.includes(real)) out.push(real);
+  }
+  return out;
+}
+
+/**
+ * The real path the KERNEL reaches for `path`, or `null` when nothing is there.
+ * Physical, unlike {@link resolvedPath}: Node's own `realpathSync` folds a `..`
+ * away before it reads a link, while the kernel reads `x/..` through `x`.
+ */
+function physicalPath(path: string): string | null {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+const atOrBelow = (candidate: string, root: string): boolean => candidate === root || isBelow(candidate, root);
+
+/**
+ * Where the agent's own files live: no file there is a system program, even
+ * under a system directory (a workspace placed inside `/usr/local` or
+ * `/opt/homebrew` stays the workspace). Every directory the shell may start in
+ * and its scratch and temp roots, the gate root, the declared write roots,
+ * HOME and the process temp folder, each as spelled and by its real path. `/`
+ * is never one: a shell starting at `/` would otherwise exclude every program.
+ */
+function programExcludedRoots(cwds: readonly string[], also: readonly string[]): string[] {
+  const roots: string[] = [];
+  const add = (candidate: string | undefined): void => {
+    if (typeof candidate !== "string" || !isAbsolute(candidate)) return;
+    for (const each of [resolvePathSegments(candidate), physicalPath(candidate), resolvedPath(candidate)]) {
+      if (each !== null && each !== "/" && !roots.includes(each)) roots.push(each);
+    }
+  };
+  for (const cwd of cwds) for (const root of resolveWriteRoots(cwd)) add(root);
+  for (const cwd of cwds) add(cwd);
+  for (const each of also) add(each);
+  add(process.env["HOME"]);
+  add(tmpdir());
+  return roots;
+}
+
+/** What {@link systemProgramAt} reads beside the shell's starting directories; tests hand their own. */
+export interface SystemProgramOptions {
+  /** Further roots that hold the agent's own files: the gate root, the declared write roots. */
+  excluded?: readonly string[];
+  /** The system program directories; {@link SYSTEM_PROGRAM_DIRS} when unset. */
+  dirs?: readonly string[];
+  /** Homebrew's Cellars; {@link SYSTEM_PROGRAM_CELLARS} when unset. */
+  cellars?: readonly string[];
+  /**
+   * Tests only: the excluded roots, in place of {@link programExcludedRoots}
+   * (which always holds HOME and the temp folder, where every scratch tree a
+   * test can make lives). The hook never passes it.
+   */
+  ownRoots?: readonly string[];
+}
+
+/**
+ * Is the command word `word` the system program its last path part names
+ * (lead ruling L67606, closed by four security reviews of this branch)? Only
+ * when all of these hold:
+ *
+ * 1. It is absolute and already in normal form (`word === resolve(word)`: no
+ *    `.` or `..` part, no repeated or trailing slash), so every directory the
+ *    kernel walks to reach it is the spelled one (review 4). The classifier
+ *    hands over only a plain literal word.
+ * 2. Its directory is exactly one of {@link SYSTEM_PROGRAM_DIRS}.
+ * 3. The file the kernel reaches is a regular file directly in one of those
+ *    directories (by its real path), or at `<Cellar>/<formula>/<version>/bin/`
+ *    ({@link SYSTEM_PROGRAM_CELLARS}), with the SAME name as spelled, or a
+ *    name {@link SYSTEM_PROGRAM_ALIASES} allows for it (review 3).
+ * 4. Neither the spelling nor the real path lies in {@link
+ *    programExcludedRoots}: HOME, the shell's starting directories, their
+ *    write and scratch roots, the gate root, the declared write roots, temp.
+ *
+ * A relative word is never one (reviews 1 and 2): where the shell stands when
+ * it runs is not read, and no workspace link is trusted. The disk is read
+ * twice, both inside the system directories: the real path of the word and
+ * the kind of file there. `cwds` is read only for the excluded roots.
+ */
+export function systemProgramAt(cwds: readonly string[], options: SystemProgramOptions = {}): (word: string) => boolean {
+  const memo = new Map<string, boolean>();
+  let excluded: string[] | null = null;
+  let spelledDirs: readonly string[] | null = null;
+  let realDirs: readonly string[] | null = null;
+  let cellars: readonly string[] | null = null;
+  const own = (path: string): boolean => {
+    excluded ??=
+      options.ownRoots === undefined
+        ? programExcludedRoots(cwds, options.excluded ?? [])
+        : options.ownRoots.flatMap((root) => [resolvePathSegments(root), physicalPath(root) ?? root]);
+    return excluded.some((root) => atOrBelow(path, root));
+  };
+  /** Is `real` a file of the spelled `name` (or an allowed alias) directly in a system bin, or in a Cellar formula's bin? */
+  const isProgram = (real: string, name: string): boolean => {
+    realDirs ??= options.dirs === undefined ? (systemProgramDirs ??= realProgramDirs(SYSTEM_PROGRAM_DIRS)) : realProgramDirs(options.dirs);
+    cellars ??= realProgramDirs(options.cellars ?? SYSTEM_PROGRAM_CELLARS);
+    const realName = basename(real);
+    const alias = SYSTEM_PROGRAM_ALIASES[name];
+    const named = realName === name || (alias !== undefined && alias.name.test(realName));
+    if (!named) return false;
+    if (realDirs.includes(dirname(real))) return true;
+    for (const cellar of cellars) {
+      if (!isBelow(real, cellar)) continue;
+      const inside = real.slice(cellar.length + 1);
+      if (/^[^/]+\/[^/]+\/bin\/[^/]+$/u.test(inside)) return true;
+      if (alias !== undefined && alias.inCellar.test(inside)) return true;
+    }
+    return false;
+  };
+  return (word) => {
+    if (!isAbsolute(word) || word !== resolvePathSegments(word)) return false;
+    // A pattern or an expansion the shell would still make: never looked up.
+    if (/[$`*?{}\\~]/u.test(word) || /\[.*\]/u.test(word)) return false;
+    const known = memo.get(word);
+    if (known !== undefined) return known;
+    let answer = false;
+    spelledDirs ??= [...new Set((options.dirs ?? SYSTEM_PROGRAM_DIRS).map((dir) => resolvePathSegments(dir)))];
+    if (spelledDirs.includes(dirname(word)) && !own(word)) {
+      const real = physicalPath(word);
+      if (real !== null && !own(real) && isProgram(real, basename(word))) {
+        try {
+          answer = statSync(real).isFile();
+        } catch {
+          answer = false;
+        }
+      }
+    }
+    memo.set(word, answer);
+    return answer;
+  };
+}
+
 /**
  * The scratch roots this process may vouch for, resolved and guarded.
  *
@@ -7243,6 +7431,11 @@ function classifyForHookAsRead(
     ...(readRoots.length === 0 ? {} : { readRoots }),
     ...(execCode ? { execCode: true } : {}),
     ...(noRuleSegments ? { noRuleSegments: true, noRuleCwds: [cwd, ...credentialCwds] } : {}),
+    // Lead ruling L67606: `./cat` is cat only when it is the system's, read
+    // from every directory the shell may stand in.
+    programAt: systemProgramAt([cwd, ...credentialCwds], {
+      excluded: [...(writeScope.gateRoot === undefined ? [] : [writeScope.gateRoot]), ...writeScope.roots],
+    }),
   });
   // APRV-518. A `git push` whose refs its remote configuration or its current
   // branch decides is answered from the checkout it runs in. First, because it

@@ -3504,6 +3504,20 @@ export interface ClassifierContext {
    */
   shellDir?: ShellDir | null;
   /**
+   * Is an ABSOLUTE command word (`/usr/bin/cat`) the program its last path
+   * part names (finding L67600, lead ruling L67606)? `src/cli/hook.ts` answers
+   * from the disk (`systemProgramAt`): a file directly in a system program
+   * directory by its spelling and in one by its real path, outside the
+   * workspace, the gate and the user's own folders. Set, it also makes every
+   * RELATIVE word holding a slash (`./cat`, `bin/cat`) the script it is,
+   * unasked: where the shell stands when it runs is not read. A script's name
+   * for the tables is its spelled path, which no table holds, so it answers as
+   * `./foo` does. Left unset (the pure classifier, which has no disk), the
+   * last path part names the program, as before. Never called for a word the
+   * shell may still change by an expansion.
+   */
+  programAt?: (word: string) => boolean;
+  /**
    * Does the line itself spell a `.git` segment in an assignment's value, a
    * command substitution or a quoted string (second review, S3)? Set by
    * {@link classifyCommand} for the whole line and its inner scripts.
@@ -14616,6 +14630,26 @@ interface ProtectedBeside {
   path?: string;
 }
 
+/**
+ * What a segment's command word `bin` runs, for the tables (lead ruling
+ * L67606): `"named"` when the tables may read it by its last path part (a bare
+ * name, a classifier with no {@link ClassifierContext.programAt}, or an
+ * absolute word the hook found to be the system program it is named),
+ * `"script"` for any other word holding a slash, every relative one among
+ * them. ONE place, so a further kind of command word is added here and
+ * nowhere else.
+ */
+function commandWordProgram(word: LexWord | undefined, bin: string, context: ClassifierContext): "named" | "script" {
+  if (context.programAt === undefined || !bin.includes("/")) return "named";
+  // Exact, or inexact only as a pattern the program finder reads as one (`/bin/[`).
+  const readable =
+    word !== undefined &&
+    word.text === bin &&
+    (word.exact || (!word.splits && word.substitutions.length === 0 && !/[$`~\\]/u.test(bin)));
+  if (!readable || !bin.startsWith("/")) return "script";
+  return context.programAt(bin) ? "named" : "script";
+}
+
 function classifySegment(
   segment: LexSegment,
   protectedPaths: readonly ProtectedPathEntry[],
@@ -14978,7 +15012,15 @@ function classifySegmentWithVerb(
     return { ok: true, class: "read.shell", rule: "assignment" };
   }
 
-  const basename = pathSegments(bin).slice(-1)[0] ?? bin;
+  // Lead ruling L67606: a command word holding a slash is the listed program
+  // its last path part names only when the hook finds that program there (a
+  // system program directory, by real path); otherwise it is the script it is,
+  // and the spelled path, which no table holds, stands as its name, so the
+  // segment answers as `./foo` does. A word the shell may still change
+  // (`"$PWD/cat"`, `~/bin/cat`) is never looked up: it is a script.
+  const spelledName = pathSegments(bin).slice(-1)[0] ?? bin;
+  const scriptPath = commandWordProgram(segment.words[cursor], bin, context) === "script";
+  const basename = scriptPath ? bin : spelledName;
   const args = words.slice(cursor + 1);
 
   // `env` with nothing to run prints the whole environment, secrets included,
@@ -14990,9 +15032,13 @@ function classifySegmentWithVerb(
     return { ok: true, class: CREDENTIAL_CLASS, rule: "env-dump" };
   }
 
-  const opaqueReason = OPAQUE_BINS[basename];
+  // A script named like a program main refuses as opaque (`./env cat f`,
+  // `<gate>/bin/python3 -c …`) keeps that refusal: it is refused either way,
+  // and main's reason is the one a reader recognises.
+  const opaqueName = scriptPath ? spelledName : basename;
+  const opaqueReason = OPAQUE_BINS[opaqueName];
   if (opaqueReason !== undefined) {
-    return { ok: false, code: "opaque", detail: `${basename} ${opaqueReason}` };
+    return { ok: false, code: "opaque", detail: `${opaqueName} ${opaqueReason}` };
   }
 
   // APRV-510. The `exec.code` shape, read only when the caller opened the
@@ -15018,9 +15064,10 @@ function classifySegmentWithVerb(
       ? execCodeShape(basename, args, execWords)
       : null;
 
-  const inlineFlags = INLINE_SOURCE_BINS[basename];
+  const inlineName = scriptPath ? spelledName : basename;
+  const inlineFlags = INLINE_SOURCE_BINS[inlineName];
   if (inlineFlags !== undefined && hasFlag(args, inlineFlags) && execShape === null) {
-    return { ok: false, code: "opaque", detail: `${basename} runs inline source` };
+    return { ok: false, code: "opaque", detail: `${inlineName} runs inline source` };
   }
 
   const positionals = args.filter((arg) => !isFlag(arg));
