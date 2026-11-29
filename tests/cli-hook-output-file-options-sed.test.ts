@@ -23,6 +23,9 @@
  * - N1: a git output's protected class returned before main's `.git` reading
  *   of the same words, so `git log --output .approval/log/*` lost main's
  *   `vcs.history.rewrite`. It rides beside again.
+ * - The new shape (lead ruling L67634): no script is parsed. A guarded name in
+ *   a word that may be a script, or anywhere on an in-place line, takes its
+ *   class beside the line's own; a line naming none answers as main.
  *
  * Through the in-process hook chain (classifyForHook), in a scratch checkout
  * under a scratch HOME, beside the temp folder's other files. No line is run.
@@ -194,27 +197,58 @@ test("N1: main's .git class rides beside a git output's protected class", () => 
   ]);
 });
 
-test("review-a's second read (S1, S2): an in-place script's w targets come from a parse, and its word as GNU's file is not a pattern", () => {
-  // False heavier answers at ba3e8b88, each now main's answer (read from main defb3f70 in this fixture):
-  // S1, a script word with an unquoted expansion read as a pattern over its whole text; S2 c, a word of the
-  // script text read as a w target where no w command or flag names it; S2 b, a literal `${…}` in the text.
-  const asMain: Readonly<Record<string, string>> = {
+/** Each line's classes, exactly, against the answer the table names. */
+function answersAs(table: Readonly<Record<string, string>>): void {
+  const changed: string[] = [];
+  for (const [line, classes] of Object.entries(table)) {
+    const got = hook(line);
+    const text = typeof got === "string" ? got : got.join(",");
+    if (text !== classes) changed.push(`${line}: ${text} (want ${classes})`);
+  }
+  assert.deepEqual(changed, []);
+}
+
+test("no script is parsed (lead ruling L67634): a line naming no guarded file answers as main, an expansion stays open (N6)", () => {
+  // Main defb3f70's answers in this fixture. An unquoted `$V` beside a quoted
+  // `.*` is no pattern (only an UNQUOTED glob is), and no value is read as a
+  // name: review-a's S1 on ba3e8b88 stays closed without a parse.
+  answersAs({
     "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' tests/x.js": "files.write.workspace,files.write.guarded",
     "sed -i '' 's|x(|appendFileSync(\"'$V'\", |' f.js": "files.write.workspace,files.write.guarded",
     "sed -i '' 's#x = .*#x = \"'$V'P\";#' f.js": "files.write.workspace,files.write.guarded",
-    "sed -i '' 's/the old approval.md wording/new text/' README.md": "files.write.workspace",
-    "sed -i '' 's/write .claude\\/settings.json/x/' notes.md": "files.write.workspace",
-    "sed -i '' 's/a built approval.md CLI/the new CLI/' README.md": "files.write.workspace",
     "sed -i '' 's/new/${HOME}/' notes.md": "files.write.workspace",
-  };
-  const changed: string[] = [];
-  for (const [line, classes] of Object.entries(asMain)) {
-    const got = hook(line);
-    const text = typeof got === "string" ? got : got.join(",");
-    if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
-  }
-  assert.deepEqual(changed, []);
-  // A real w command or flag, in every spelling both programs read, keeps its file's class.
+    "sed -i '' \"s/foo $V/bar with words/\" README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' \"y/$A/xyz/;s/q/w/\" README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' notes.md": "files.write.workspace,files.write.guarded",
+    'sed -n "s/a/b/w $F" README.md': "read.shell,files.write.guarded",
+    'sed -i "" "s/a/b/w $F" README.md': "files.write.workspace,files.write.guarded",
+    'sed -i "" "w $F" README.md': "files.write.workspace,files.write.guarded",
+    "sed -i.bak 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
+    "sed -i 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
+    'sed -i "s/v=.*/v=${VER}/" README.md': "vcs.history.rewrite",
+    // Both programs read `APPROVAL` as the script here (and fail: this Mac's sed, invalid command code A):
+    // no file `APPROVAL`, so no backup `APPROVAL.md`.
+    "sed -i.md APPROVAL README.md": "files.write.workspace",
+    "sed --in-place=.md APPROVAL README.md": "files.write.workspace",
+  });
+});
+
+test("a guarded name in a script's text takes its class beside the line's own (L67634: the false refusal the lead counts)", () => {
+  // Main's class, then the name's: `sed -i '' 's/the old approval.md wording/x/'` writes no policy file, and is
+  // still asked for as one. Each such line is in the hand-back's false-refusal table.
+  answersAs({
+    "sed -i '' 's/the old approval.md wording/new text/' README.md": "files.write.workspace,policy.core",
+    "sed -i '' 's/write .claude\\/settings.json/x/' notes.md": "files.write.workspace,policy.core",
+    "sed -i '' 's/a built approval.md CLI/the new CLI/' README.md": "files.write.workspace,policy.core",
+    'sed -i "" "s/the old approval.md wording/new text/" README.md': "files.write.workspace,policy.core",
+    "sed -i '' \"s/approval.md $V/new wording/\" README.md": "files.write.workspace,policy.core,files.write.guarded",
+    "sed -i '' \"y/$A/xyz/;s/the approval.md file/new/\" README.md": "files.write.workspace,policy.core,files.write.guarded",
+    "cd .claude && sed -i '' 's/the settings.json wording/new/' ../README.md": "read.shell,files.write.workspace,policy.core",
+  });
+});
+
+test("a guarded name a w names takes its class in every spelling, with no parse: labels, brackets, a dropped backslash, an expansion beside it", () => {
   holdAll([
     ["sed -i '' '/x/w .claude/settings.json' README.md", "policy.core"],
     ["sed -i '' 's/a/b/gw APPROVAL.md' README.md", "policy.core"],
@@ -224,28 +258,16 @@ test("review-a's second read (S1, S2): an in-place script's w targets come from 
     ["sed -i '' 'y/abc/xyz/;w APPROVAL.md' README.md", "policy.core"],
     ["sed -i '' '1{p;w APPROVAL.md\n}' README.md", "policy.core"],
     ["sed -i '' $'1{p\nw APPROVAL.md\n}' README.md", "policy.core"],
-    // GNU ends a label at `;`, BSD at the line's end: the w is GNU's command.
     ["sed -i '' 'b end; w APPROVAL.md' README.md", "policy.core"],
+    ["sed -i '' 'b end w APPROVAL.md' README.md", "policy.core"],
     ["sed -i '' '/a/,/b/!W .approval/log/events.jsonl' README.md", "log.mutate"],
     ["sed -i '' -e p -e 'w APPROVAL.md' README.md", "policy.core"],
     ["sed -i '' 's/a/b/;s/c/d/w APPROVAL.md' README.md", "policy.core"],
-    // A script this parse cannot read is read as before: every word a target.
     ["sed -i '' '1{w APPROVAL.md' README.md", "policy.core"],
     ["sed -i '' 'k approval.md new' README.md", "policy.core"],
-    // GNU's file reading of a word that is not the script stays (review-a's rows).
     ["sed -i.md APPROVAL -e p README.md", "policy.core"],
     ["sed -i '' s/a/b/ -/../APPROVAL.md", "policy.core"],
-  ]);
-});
-
-test("the w parse reads only a script that is the shell's bytes: a backslash kept in double quotes cannot hide a w", () => {
-  // Inside double quotes the lexer drops the backslash of `\/`, which the
-  // shell keeps: sed is handed `s/a\/b/w/;w APPROVAL.md`, an s with no flag
-  // and then the command `w APPROVAL.md` (this Mac's sed wrote the file). The
-  // lexer's text `s/a/b/w/;w APPROVAL.md` parses as an s whose w flag takes
-  // the rest of the line, a file named `/;w APPROVAL.md`. Such a script keeps
-  // main's every-word reading.
-  holdAll([
+    // Inside double quotes the lexer drops the backslash of `\/`, which the shell keeps.
     ['sed -i "" "s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
     ['sed -i "" "s/x\\/y/w/;w .claude/settings.json" README.md', "policy.core"],
     ['sed -i "" "s|a\\|b|w|;w APPROVAL.md" README.md', "policy.core"],
@@ -253,62 +275,13 @@ test("the w parse reads only a script that is the shell's bytes: a backslash kep
     ['sed -i "" -e "s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
     ['sed -i "" -e"s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
     ['sed -i "" "s/a\\/b/w/;w .approval/log/events.jsonl" README.md', "log.mutate"],
-    // GNU's file reading of the script word stays judged (main's operand pass).
     ["sed -Ei '' APPROVAL.md README.md", "policy.core"],
     ["sed -i '' APPROVAL.md README.md", "policy.core"],
     ["sed -I '' x APPROVAL.md", "policy.core"],
-    // After a cd only the hook's own spelling pass places the name (its shapes carry the same words).
     ['cd .claude && sed -i "" "s/a\\/b/w/;w settings.json" ../README.md', "policy.core"],
     ['cd .claude && sed -n "s/a\\/b/w/;w settings.json" ../README.md', "policy.core"],
     ["cd .claude && sed -i '' 's/a/b/w settings.json' ../README.md", "policy.core"],
-  ]);
-  // A word of the script text that no w names, after a cd: no file (main's answer, read from main defb3f70).
-  assert.deepEqual(hook("cd .claude && sed -i '' 's/the settings.json wording/new/' ../README.md"), ["read.shell", "files.write.workspace"]);
-  // A double-quoted script that IS the shell's bytes is still parsed: main's answer.
-  assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
-});
-
-test("a script word with an expansion: its w targets read with the expansion opaque, where every expansion sits in a regex, replacement or y operand", () => {
-  // The rule (the coordinator after e2abe45d): a script with no expansion is
-  // parsed exactly. With an expansion, it is parsed with the expansion as
-  // opaque text only where each `$` and backtick sits inside a regex, a
-  // replacement or a y operand and no w file name holds one; any other place
-  // (a label, a comment, an a/i/c text, a command position, the flags, a w
-  // file name) keeps the every-word reading. In passes main has, main's own
-  // reading stays beside. A hostile value holding the delimiter, a backslash
-  // or a newline is outside the model (as main's `rg "$P"`).
-  // Main defb3f70's answer in this fixture, unchanged (the expansion sits in a
-  // regex or replacement, or the line is main's own reading):
-  const asMain: Readonly<Record<string, string>> = {
-    'sed -n "w ${X}APPROVAL.md" README.md': "policy.core,read.shell,files.write.guarded",
-    'F=APPROVAL.md; sed -n "s/a/b/w $F" README.md': "read.shell,policy.core",
-    'sed -n "s/a/b/w $F" README.md': "read.shell,files.write.guarded",
-    'sed -n "/$P/w .claude/settings.json" README.md': "policy.core,read.shell,files.write.guarded",
-    'sed -i "" "s/a/b/w $F" README.md': "files.write.workspace,files.write.guarded",
-    'sed -i "" "w $F" README.md': "files.write.workspace,files.write.guarded",
-    "sed -i '' \"s/foo $V/bar with words/\" README.md": "files.write.workspace,files.write.guarded",
-    "sed -i '' \"s/approval.md $V/new wording/\" README.md": "files.write.workspace,files.write.guarded",
-    "sed -i '' \"y/$A/xyz/;s/q/w/\" README.md": "files.write.workspace,files.write.guarded",
-    // An expansion in a y operand, and a protected name merely in the text (ba3e8b88: policy.core).
-    "sed -i '' \"y/$A/xyz/;s/the approval.md file/new/\" README.md": "files.write.workspace,files.write.guarded",
-    "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
-    "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' notes.md": "files.write.workspace,files.write.guarded",
-    // A visible value holding the delimiter: the hook's resolved-word pass gives main's guarded (stated, not closed).
-    "V='x/w APPROVAL.md'; sed -i '' \"s/a/$V/\" README.md": "read.shell,files.write.workspace,files.write.guarded",
-  };
-  const changed: string[] = [];
-  for (const [line, classes] of Object.entries(asMain)) {
-    const got = hook(line);
-    const text = typeof got === "string" ? got : got.join(",");
-    if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
-  }
-  assert.deepEqual(changed, []);
-  // A w target the line shows takes its true class: literal beside an
-  // expansion in a regex or replacement (parsed), or a w file name with an
-  // expansion resolved by the hook (every-word), or an expansion elsewhere
-  // (every-word; with T=$'y\n', GNU sed 4.9 ends `1a $T` and runs `;w
-  // APPROVAL.md`: the container wrote it). Literal scripts likewise.
-  holdAll([
+    // An expansion beside the name: the name is in the text.
     ['F=APPROVAL.md; sed -i "" "w $F" README.md', "policy.core"],
     ['F=APPROVAL.md; C=README.md; sed -i "" "w $F" $C', "policy.core"],
     ['sed -i "" "s/a/$V/w APPROVAL.md" README.md', "policy.core"],
@@ -318,42 +291,18 @@ test("a script word with an expansion: its w targets read with the expansion opa
     ['sed -i "1a $T;w APPROVAL.md" README.md', "policy.core"],
     ['sed "1i $T;w APPROVAL.md" -e p README.md', "policy.core"],
     ['sed -i "" "# $C;w APPROVAL.md" README.md', "policy.core"],
-    // After a cd only the hook's spelling pass places the name, from its shapes' expanding words.
     ['cd .claude && sed -i "1a $T;w settings.json" ../README.md', "policy.core"],
     ["sed -i '' 's/a/b/w APPROVAL.md' README.md", "policy.core"],
     ['sed -i "" "s/a/b/;w APPROVAL.md" README.md', "policy.core"],
     ["sed 'w APPROVAL.md' -e p README.md", "policy.core"],
+    ['sed -n "w ${X}APPROVAL.md" README.md', "policy.core"],
+    ['F=APPROVAL.md; sed -n "s/a/b/w $F" README.md', "policy.core"],
+    ['sed -n "/$P/w .claude/settings.json" README.md', "policy.core"],
   ]);
 });
 
-test("main's own passes keep main's w reading, a $ alone leaves a script parsed, and each program's backup takes its own suffix", () => {
-  // Read from main defb3f70 in this fixture. Main's hook lands every sed
-  // line's w words (in-place too) and judges `s/x/$` (the text split at `{`)
-  // unreadable: that pass keeps main's reading, so these stay guarded.
-  // A script whose only shell part is an unquoted `$V` is parsed (main never
-  // modelled a value's content), so S1's script with a `w` letter in its
-  // replacement is main's answer, not every protected class.
-  // BSD's `sed -i 's/…/' f` takes the script word for its suffix and `f` for
-  // its script, and fails (this Mac's sed: invalid command code); GNU's bare
-  // `-i` writes no backup. No backup name then, so no unreadable one.
-  const asMain: Readonly<Record<string, string>> = {
-    "sed -i.bak 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
-    "sed -i 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
-    "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
-    'sed -i "s/v=.*/v=${VER}/" README.md': "vcs.history.rewrite",
-    // Both programs read `APPROVAL` as the script here (and fail: this Mac's sed, invalid command code A):
-    // no file `APPROVAL`, so no backup `APPROVAL.md`.
-    "sed -i.md APPROVAL README.md": "files.write.workspace",
-    "sed --in-place=.md APPROVAL README.md": "files.write.workspace",
-  };
-  const changed: string[] = [];
-  for (const [line, classes] of Object.entries(asMain)) {
-    const got = hook(line);
-    const text = typeof got === "string" ? got : got.join(",");
-    if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
-  }
-  assert.deepEqual(changed, []);
-  // Real backups, each program's own (this Mac's sed wrote APPROVAL.md for `-i .md s/a/b/ APPROVAL`).
+test("each program's backup takes its own suffix: a real backup keeps its file's class", () => {
+  // This Mac's sed wrote APPROVAL.md for `-i .md s/a/b/ APPROVAL`.
   holdAll([
     ["sed -i .md s/a/b/ APPROVAL", "policy.core"],
     ["sed -i .md -e p APPROVAL", "policy.core"],

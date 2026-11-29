@@ -5792,18 +5792,29 @@ function isLongAttachedOption(word: string): boolean {
  * folder it walks) is {@link SUBSTITUTION_SENTINEL}, which the hook judges as
  * the guarded write it judges `> $(…)` as.
  */
-export function readWriteTargets(
-  bin: string,
-  args: readonly string[],
-  /**
-   * How a sed script's `w` targets are read ({@link SedWriteReading}), or
-   * `null`: main's every-word reading of every script ({@link sedWriteFiles}).
-   */
-  reading: SedWriteReading | null = null,
-): string[] {
-  const named = ownOutputs(bin, args, reading);
-  // Every reading below main's table is a rule main has not: off in main's pass (the seam).
-  if (bin !== "sed" || mainRulesOnly) return named;
+export function readWriteTargets(bin: string, args: readonly string[]): string[] {
+  const named = ownOutputs(bin, args);
+  if (bin !== "sed") return named;
+  return [...named, ...sedOwnWrites(args)];
+}
+
+/**
+ * {@link readWriteTargets} without a sed script's `w` files: the outputs a
+ * program names from its options and operands (a sed backup, an in-place
+ * file, `gunzip F.gz`'s `F`). The hook spells these from the line's start;
+ * a guarded name in a script is {@link guardedNameWrite}'s.
+ */
+export function ownWriteTargets(bin: string, args: readonly string[]): string[] {
+  return bin === "sed" ? sedOwnWrites(args) : readWriteTargets(bin, args);
+}
+
+/**
+ * The files a sed line writes beside its script's `w` files: rules main has
+ * not, off in main's pass (the seam). Read in every class (an in-place edit
+ * is a workspace write, and still writes each of these).
+ */
+function sedOwnWrites(args: readonly string[]): string[] {
+  if (mainRulesOnly) return [];
   // A sed script read from a file (`-f`, `--file`) may write any file; an
   // in-place edit's backup suffix names one more file per operand.
   // An in-place edit writes each file sed reads, a word main took for an
@@ -5816,7 +5827,6 @@ export function readWriteTargets(
   // quotes included), and took every guarded class.
   const scripts = sedEditsInPlace(args) ? new Set(sedScripts(args)) : new Set<string>();
   return [
-    ...named,
     ...sedBackups(args),
     ...(sedEditsInPlace(args) ? sedFileOperands(args).filter((word) => !scripts.has(word)) : []),
     ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : []),
@@ -6007,28 +6017,8 @@ function namesSedScriptFile(arg: string): boolean {
   return arg.startsWith("--") ? spellsLongOption(arg, "--file", 3) : sedShortValue(arg)?.letter === "f";
 }
 
-/**
- * How {@link readWriteTargets} reads a sed script's `w` targets (review-a's S2
- * on #729 at ba3e8b88, ruled L67543; the coordinator's rule after e2abe45d):
- * - A script main's own reading takes ({@link sedScripts} under main's
- *   rules), in a pass main has (`mainPass`): main's every-word answer
- *   ({@link sedWriteFiles}), so nothing main gives is lost.
- * - Any other script whose text is what sed is handed (`parseable`;
- *   {@link sedUnparsedWords}): a parse ({@link sedParsedWrites}), so a word of
- *   its text is a target only where a real `w` command or `s///w` flag names
- *   it. Where its word may still expand (`expands`), only with every
- *   expansion inside a regex, a replacement or a y operand and no file name
- *   holding one. Main's every-word reading where the parse does not hold.
- * - Else (a double-quoted backslash, a glob): main's every-word reading.
- */
-export interface SedWriteReading {
-  parseable: (script: string) => boolean;
-  expands: (script: string) => boolean;
-  mainPass: boolean;
-}
-
 /** {@link readWriteTargets}' table, a sed script file aside. */
-function ownOutputs(bin: string, args: readonly string[], reading: SedWriteReading | null = null): string[] {
+function ownOutputs(bin: string, args: readonly string[]): string[] {
   switch (mainRulesOnly && ["tar", "base64", "gunzip", "file", "gh"].includes(bin) ? "" : bin) {
     case "tar":
       return tarOutputs(args);
@@ -6053,13 +6043,10 @@ function ownOutputs(bin: string, args: readonly string[], reading: SedWriteReadi
     case "uniq":
       return uniqOutput(args);
     case "sed":
-    {
-      const mains = reading?.mainPass === true ? new Set(sedScripts(args, false)) : null;
-      return sedScripts(args).flatMap((script) => {
-        if (reading === null || mainRulesOnly || mains?.has(script) === true) return sedWriteFiles(script);
-        return reading.parseable(script) ? (sedParsedWrites(script, reading.expands(script)) ?? sedWriteFiles(script)) : sedWriteFiles(script);
-      });
-    }
+      // Main's scripts, main's every-word reading (lead ruling L67634: no
+      // script is parsed; a guarded name in any word that may be a script is
+      // {@link guardedNameWrite}'s).
+      return sedScripts(args, false).flatMap(sedWriteFiles);
     default:
       return [];
   }
@@ -6311,276 +6298,276 @@ function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
   return scripts;
 }
 
+// ---------------------------------------------------------------------------
+// #729's name rule (lead ruling L67634, refined L67637 and the coordinator's
+// read of the first build)
+// ---------------------------------------------------------------------------
+//
+// No sed script is parsed, and every reading main has stays as main has it.
+// What #729 adds is one rule: a sed line, or a git line with an output
+// option, in which a guarded name appears takes that file's class.
+// - sed: in any word that may be a script under BSD's or GNU's reading of the
+//   options ({@link sedScripts} with both readings: the first word that is no
+//   option, each `-e` / `--expression` value, the attached forms), and in
+//   ANY word of an in-place line ({@link sedEditsInPlace}: `-i`, `-Ei`, `-I`,
+//   a cluster, a `--in-place` prefix). A name that can only be an input file
+//   of a sed that edits nothing answers as main (`sed -n 1,40p APPROVAL.md`).
+// - git with `--output` (`--output=`, or a prefix of it, as {@link
+//   gitWriteTargets} reads it; git 2.50.1 takes none, measured): any word.
+// A `-c` string the classifier splits reaches here as its inner segments,
+// each with its own words; one it cannot split is refused before this.
+//
+// The names are read from the lists the gate's passes guard with, each
+// judging the paths the rule finds as that pass judges a path:
+// - the protected list ({@link protectedPathClass}: the built-in organs and
+//   files, and the policy's `protected_paths`), here;
+// - the credential rows ({@link isCredentialPath}: the approval home's
+//   vault, keys and env, the Hermes home's), here, as `account.credential`;
+// - a git directory (`.git` as a path segment, the git-dir rule
+//   {@link gitWriteRefinement} reads), here and in the hook's git-dir pass;
+// - the hook's guarded write list (`write-scope.ts`: the home's dot files,
+//   `/etc`, `.git/hooks`, `.claude/hooks` ...), in the hook's landing pass,
+//   which passes its own names in ({@link guardedNameCandidates}).
+
+/** Files whose name, appearing anywhere, takes the name's own class (a write to it or not). */
+const GUARDED_NAME_FILES: readonly string[] = [...CORE_FILENAMES, ...PROTECTED_FILENAMES, ".approval"];
+
 /**
- * The files a sed script's `w` and `W` commands and `s///w` flags write, read
- * by a parse of the script (review-a's S2 on ba3e8b88, ruled L67543): a word
- * of the text is a target only where a real `w` names it, so `s/the old
- * approval.md wording/x/` writes nothing. BSD and GNU read a script apart in
- * two places that can hide a `w`: where a label ends (GNU at `;` or a
- * newline, BSD at the line's end: `b end; w F` is GNU's `w F`), and whether
- * a bracket expression holds the delimiter (`s/[/]/x/w F`). Each is read
- * both ways, and every target any reading finds is taken. A script any
- * reading cannot parse (an unknown command, an unclosed part or block, a raw
- * newline in a regex or replacement, a `w` with no file) is `null`: the
- * caller reads it as before ({@link sedWriteFiles}, every word a target).
- * One pass over the text per reading.
- *
- * Where the script's word may still expand (`expands`: a `$` or a backtick
- * outside single quotes), each expansion is opaque text, and the parse holds
- * only where every `$` and backtick sits inside a regex, a replacement or a
- * y operand and no `w` file name holds one: an expansion in a label, a
- * comment, an a/i/c text, a command position, the flags or a file name
- * could be, or end, a `w` of its own, so such a script is `null` too (the
- * coordinator's rule after e2abe45d; with T=$'y\n', GNU sed 4.9 ends `1a $T`
- * at the newline and runs `;w F`). A hostile value holding the delimiter, a
- * backslash or a newline inside a regex or replacement is outside the model,
- * as main's own reading of `rg "$P"` (ruled for #721 at L67507/L67522).
+ * The organ folders, the home variables and the git directory that open a
+ * guarded path: the text from one of these on is judged as a path, and only
+ * its judged class counts (`.claude/commands/x` is no guarded file,
+ * `.claude/settings.json` is; `.github` is no `.git`).
  */
-function sedParsedWrites(script: string, expands = false): string[] | null {
-  const out = new Set<string>();
-  for (const gnuLabels of [true, false]) {
-    for (const brackets of [true, false]) {
-      const spans: [number, number][] = [];
-      const found = sedParseOnce(script, gnuLabels, brackets, spans);
-      if (found === null) return null;
-      if (expands) {
-        if (found.some((file) => /[$`]/u.test(file))) return null;
-        for (const hit of script.matchAll(/[$`]/gu)) {
-          if (!spans.some(([from, to]) => hit.index >= from && hit.index < to)) return null;
-        }
-      }
-      for (const file of found) out.add(file);
-    }
+const GUARDED_NAME_FOLDERS: readonly string[] = [
+  ...Object.keys(FOLDER_CONTENTS),
+  "hermes-agent",
+  "$hermes_home",
+  "${hermes_home",
+  "$approval_hermes_home",
+  "${approval_hermes_home",
+  ".git",
+];
+
+/** The longest text judged as a path from a place a name starts (a path the kernel opens is shorter). */
+const GUARDED_NAME_PATH_BYTES = 1024;
+
+/**
+ * The most paths the rule cuts from inside the pieces of one segment (each
+ * place a name starts); past it the segment is `policy.core`, the strictest
+ * answer, as a brace group too large to expand is (a cost bound: each cut
+ * is at most {@link GUARDED_NAME_PATH_BYTES}). The pieces themselves are not
+ * counted: each is one word's text, judged once.
+ */
+const GUARDED_NAME_PATHS = 2048;
+
+/**
+ * The words of a sed or git segment the name rule reads, or none. `scripts`:
+ * a sed line's script words alone, in place or not (the credential rows:
+ * sed's `r`, `R` and `e` read a file its script names, while an in-place
+ * edit of a credential file is the write main calls `policy.core`).
+ */
+function guardedNameWords(basename: string, args: readonly string[], scripts = false): readonly string[] {
+  if (basename === "sed") return sedEditsInPlace(args) && !scripts ? args : sedScripts(args, true);
+  if (scripts) return [];
+  if (basename === "git" && gitOutputSpelled(args)) return args;
+  return [];
+}
+
+/** Does a git argv spell `--output` (or a prefix of it from `--o`) before its `--`? {@link gitWriteTargets}' reading. */
+function gitOutputSpelled(args: readonly string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") return false;
+    if (!arg.startsWith("--")) continue;
+    const name = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+    if (name.length >= 3 && "--output".startsWith(name)) return true;
   }
-  return [...out];
+  return false;
 }
 
 /**
- * One reading of {@link sedParsedWrites}: its targets, or `null` where it
- * cannot parse the script. Each regex, replacement and y operand it reads is
- * pushed to `spans` (text offsets, the end exclusive).
+ * The texts a word is read in for a guarded name: as the lexer gave it
+ * (quotes taken out, the shell's backslashes applied, a `$'…'` decoded),
+ * with every backslash left in it taken out too (`"w APPROVAL\.md"`,
+ * `'w APPR\OVAL.md'`), and each of those brace-expanded (`w\
+ * {APPROVAL,x}.md`; a quoted brace too, which only adds). `null` where a
+ * brace group is too large to expand (the strictest answer).
  */
-function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean, spans: [number, number][] = []): string[] | null {
-  const files: string[] = [];
-  const n = s.length;
-  let at = 0;
-  let depth = 0;
-  const blank = (c: string | undefined): boolean => c === " " || c === "\t";
-  const digit = (c: string | undefined): boolean => c !== undefined && c >= "0" && c <= "9";
-  const skipBlanks = (): void => {
-    while (blank(s[at])) at += 1;
-  };
-  const restOfLine = (): string => {
-    const end = s.indexOf("\n", at);
-    const text = s.slice(at, end === -1 ? n : end);
-    at = end === -1 ? n : end;
-    return text;
-  };
-  /** A label: GNU's ends at `;` or a newline, BSD's at the line's end. */
-  const label = (): string => {
-    if (!gnuLabels) return restOfLine();
-    const from = at;
-    while (at < n && s[at] !== ";" && s[at] !== "\n") at += 1;
-    return s.slice(from, at);
-  };
-  /** Up to an unescaped `d` (a regex: a bracket expression, in that reading, is skipped whole). */
-  const delimited = (d: string, regex: boolean): boolean => {
-    while (at < n) {
-      const c = s[at] as string;
-      if (c === "\\") {
-        if (at + 1 >= n) return false;
-        at += 2;
-        continue;
-      }
-      if (c === "\n") return false;
-      if (regex && brackets && c === "[") {
-        at += 1;
-        if (s[at] === "^") at += 1;
-        if (s[at] === "]") at += 1;
-        while (at < n && s[at] !== "]") {
-          if (s[at] === "\n") return false;
-          if (s[at] === "[" && (s[at + 1] === ":" || s[at + 1] === "." || s[at + 1] === "=")) {
-            const close = s.indexOf(`${s[at + 1] as string}]`, at + 2);
-            if (close === -1) return false;
-            at = close + 2;
-            continue;
-          }
-          at += 1;
-        }
-        if (at >= n) return false;
-        at += 1;
-        continue;
-      }
-      at += 1;
-      if (c === d) return true;
-    }
-    return false;
-  };
-  /** One address, or none; `false` where one starts and cannot be read. */
-  const address = (): boolean => {
-    const c = s[at];
-    if (digit(c)) {
-      while (digit(s[at])) at += 1;
-      if (s[at] === "~") {
-        at += 1;
-        while (digit(s[at])) at += 1;
-      }
-      return true;
-    }
-    if (c === "$") {
-      at += 1;
-      return true;
-    }
-    if (c === "/" || c === "\\") {
-      const d = c === "/" ? "/" : s[at + 1];
-      if (d === undefined || d === "\n" || d === "\\") return false;
-      at += c === "/" ? 1 : 2;
-      const from = at;
-      if (!delimited(d, true)) return false;
-      spans.push([from, at]);
-      while (s[at] === "I" || s[at] === "M") at += 1;
-      return true;
-    }
-    return true;
-  };
-  while (at < n) {
-    const first = s[at];
-    if (blank(first) || first === "\n" || first === ";") {
-      at += 1;
+function guardedNameTexts(word: string): string[] | null {
+  const texts = word.includes("\\") ? [word, word.replaceAll("\\", "")] : [word];
+  const out: string[] = [];
+  for (const text of texts) {
+    if (!text.includes("{")) {
+      out.push(text);
       continue;
     }
-    if (first === "#") {
-      restOfLine();
-      continue;
-    }
-    const start = at;
-    if (!address()) return null;
-    const addressed = at !== start;
-    skipBlanks();
-    if (addressed && s[at] === ",") {
-      at += 1;
-      skipBlanks();
-      if (s[at] === "+" || s[at] === "~") {
-        at += 1;
-        if (!digit(s[at])) return null;
-        while (digit(s[at])) at += 1;
-      } else {
-        const second = at;
-        if (!address() || at === second) return null;
-      }
-      skipBlanks();
-    }
-    while (s[at] === "!") {
-      at += 1;
-      skipBlanks();
-    }
-    const command = s[at];
-    if (command === undefined) return null;
-    at += 1;
-    switch (command) {
-      case "{":
-        depth += 1;
-        continue;
-      case "}":
-        if (depth === 0) return null;
-        depth -= 1;
-        break;
-      case "=": case "d": case "D": case "g": case "G": case "h": case "H": case "n": case "N": case "p": case "P": case "x": case "z": case "F":
-        break;
-      case "l": case "L": case "q": case "Q":
-        skipBlanks();
-        while (digit(s[at])) at += 1;
-        break;
-      case ":":
-        skipBlanks();
-        if (label().trim().length === 0) return null;
-        continue;
-      case "b": case "t": case "T":
-        skipBlanks();
-        label();
-        continue;
-      case "a": case "i": case "c": {
-        // Text, to the end of its line and on past each line that ends in an odd run of backslashes.
-        skipBlanks();
-        if (s[at] === "\\") {
-          at += 1;
-          skipBlanks();
-          if (s[at] === "\n") at += 1;
-        }
-        while (at < n) {
-          const end = s.indexOf("\n", at);
-          const stop = end === -1 ? n : end;
-          let back = 0;
-          for (let k = stop - 1; k >= at && s[k] === "\\"; k -= 1) back += 1;
-          at = stop;
-          if (back % 2 === 1 && end !== -1) {
-            at = end + 1;
-            continue;
-          }
-          break;
-        }
-        continue;
-      }
-      case "r": case "R": case "e":
-        restOfLine();
-        continue;
-      case "v":
-        label();
-        continue;
-      case "w": case "W": {
-        skipBlanks();
-        const file = restOfLine();
-        if (file.length === 0) return null;
-        files.push(file);
-        continue;
-      }
-      case "s": {
-        const d = s[at];
-        if (d === undefined || d === "\n" || d === "\\") return null;
-        at += 1;
-        const from = at;
-        if (!delimited(d, true) || !delimited(d, false)) return null;
-        spans.push([from, at]);
-        for (;;) {
-          const flag = s[at];
-          if (flag !== undefined && "gpiImMe0123456789".includes(flag)) {
-            at += 1;
-            continue;
-          }
-          if (flag === "w") {
-            at += 1;
-            skipBlanks();
-            const file = restOfLine();
-            if (file.length === 0) return null;
-            files.push(file);
-          }
-          break;
-        }
-        break;
-      }
-      case "y": {
-        const d = s[at];
-        if (d === undefined || d === "\n" || d === "\\") return null;
-        at += 1;
-        const from = at;
-        if (!delimited(d, false) || !delimited(d, false)) return null;
-        spans.push([from, at]);
-        break;
-      }
-      default:
-        return null;
-    }
-    // After a command: blanks, then the end, `;`, a newline, `}` or a comment.
-    skipBlanks();
-    const next = s[at];
-    if (next === undefined || next === ";" || next === "\n") {
-      at += 1;
-      continue;
-    }
-    if (next === "}" || next === "#") continue;
-    return null;
+    const expanded = braceCandidates(text);
+    if (expanded === null) return null;
+    out.push(...expanded);
   }
-  return depth === 0 ? files : null;
+  return out;
+}
+
+/** A text's pieces: split at blanks, newlines and semicolons. */
+function wordPieces(text: string): string[] {
+  return text.split(/[\s;]+/u).filter((piece) => piece.length > 0);
+}
+
+/**
+ * The paths a sed or git-output segment's name-rule words hold: each piece
+ * of each text ({@link guardedNameTexts}, {@link wordPieces}), and, inside a
+ * piece, the text from each place one of `names` starts (folded as the
+ * protected list folds; at most {@link GUARDED_NAME_PATH_BYTES} of it:
+ * `wAPPROVAL.md`, `s/a/b/w.claude/settings.json`, `w~/.ssh/x`). `files`
+ * are the names that take their own class where the path found names
+ * nothing (`s/APPROVAL.md/x/`). `over` where the words hold more than
+ * {@link GUARDED_NAME_PATHS} paths or a brace group too large to expand.
+ * Linear in the words: a fixed list of names looked for in each piece.
+ */
+function guardedNameScan(
+  basename: string,
+  args: readonly string[],
+  names: readonly string[],
+  scripts = false,
+): { paths: string[]; files: { name: string; path: string }[]; pieces: string[]; over: boolean } {
+  const paths = new Set<string>();
+  const pieces = new Set<string>();
+  const files: { name: string; path: string }[] = [];
+  const words = guardedNameWords(basename, args, scripts);
+  if (words.length === 0) return { paths: [], files, pieces: [], over: false };
+  const anchors = names.map((name) => ({ name, folded: foldNameLower(name), file: GUARDED_NAME_FILES.includes(name) }));
+  let over = false;
+  let found = 0;
+  // A piece is a word's own text (main judges an in-place line's words one by
+  // one too): only the paths cut from inside a piece count to the bound.
+  const add = (path: string, cut: boolean): void => {
+    if (path.length === 0 || paths.has(path)) return;
+    if (cut && (found += 1) > GUARDED_NAME_PATHS) {
+      over = true;
+      return;
+    }
+    paths.add(path);
+  };
+  for (const word of new Set(words)) {
+    const texts = guardedNameTexts(word);
+    if (texts === null) {
+      over = true;
+      continue;
+    }
+    for (const text of texts) {
+      for (const piece of wordPieces(text)) {
+        pieces.add(piece);
+        add(piece, false);
+        const folded = foldNameLower(piece);
+        // Folding may change the length (a decomposed letter): the folded text is then the one cut.
+        const source = folded.length === piece.length ? piece : folded;
+        for (const anchor of anchors) {
+          if (anchor.folded.length === 0) continue;
+          for (let at = folded.indexOf(anchor.folded); at !== -1 && !over; at = folded.indexOf(anchor.folded, at + 1)) {
+            const path = source.slice(at, at + GUARDED_NAME_PATH_BYTES);
+            add(path, true);
+            if (anchor.file) files.push({ name: anchor.name, path });
+          }
+        }
+      }
+    }
+  }
+  return { paths: [...paths], files, pieces: [...pieces], over };
+}
+
+/** The names the classifier's lists guard ({@link guardedNameScan}), the policy's own entries included. */
+function guardedNames(protectedPaths: readonly ProtectedPathEntry[]): string[] {
+  const extra = protectedPaths.flatMap((entry) => {
+    const parsed = parseProtectedEntry(entry);
+    return parsed === null ? [] : [parsed.segments.join("/")];
+  });
+  return [...GUARDED_NAME_FILES, ...GUARDED_NAME_FOLDERS, ...extra];
+}
+
+/**
+ * The hook's reading of the rule (lead ruling L67637): the paths a sed or
+ * git-output segment's words hold, found from the classifier's names and
+ * the hook's own (`more`: its guarded write list's), each to be judged where
+ * it lands; `pieces` for the link pass; `over` past the bound.
+ */
+export function guardedNameCandidates(
+  basename: string,
+  args: readonly string[],
+  more: readonly string[] = [],
+  protectedPaths: readonly ProtectedPathEntry[] = [],
+): { paths: string[]; pieces: string[]; over: boolean } {
+  const scan = guardedNameScan(basename, args, [...guardedNames(protectedPaths), ...more]);
+  return { paths: scan.paths, pieces: scan.pieces, over: scan.over };
+}
+
+/** {@link guardedNameScan}'s paths placed from the line's own `cd`, beside them as written; none past a `cd` the text cannot follow. */
+function guardedNamePlaced(paths: readonly string[], shellDir: ShellDir | null | undefined): string[] {
+  const standing = shellDir === null || shellDir === undefined || shellDir.segments.length === 0 ? null : shellDir.segments;
+  if (standing === null) return [...paths];
+  const out = [...paths];
+  for (const path of paths) {
+    if (path.startsWith("/") || path.startsWith("~") || path.startsWith("$")) continue;
+    const joined = joinShellPath(standing, path.split("/"));
+    out.push(joined[0] === "/" ? `/${joined.slice(1).join("/")}` : joined.join("/"));
+  }
+  return out;
+}
+
+/**
+ * The name rule's answer for one segment, or `null`: the strictest class a
+ * guarded name in its words takes, every other one beside it. Each path the
+ * scan finds ({@link guardedNameScan}), as written and placed from the
+ * line's own `cd` (`cd .claude && sed -n 'w settings.json' f`), is judged by
+ * the protected list, a glob or brace in it by the write-pattern machinery
+ * ({@link strictestProtectedWrite}: an unquoted `w\ APPROV*` may name the
+ * policy file; a `$` or a substitution is not read, as a computed name
+ * stays open, N6), and, in a sed script word, by the credential rows
+ * (`account.credential`: `r .approval/env`). A file
+ * name from {@link GUARDED_NAME_FILES} found where its path names nothing
+ * still takes its own class (`s/APPROVAL.md/x/`, a script naming the policy
+ * in its text: a refusal the lead counts and rules on). A directory the
+ * text cannot follow (`cd $D`) leaves a relative name open, as a computed
+ * name is (N6). The `.git` reading is {@link guardedNameGitPaths}'.
+ */
+function guardedNameWrite(
+  basename: string,
+  args: readonly string[],
+  protectedPaths: readonly ProtectedPathEntry[],
+  patterned: (path: string) => boolean,
+  glob: GlobReading,
+  shellDir: ShellDir | null | undefined,
+): ProtectedHit | null {
+  const scan = guardedNameScan(basename, args, guardedNames(protectedPaths));
+  if (scan.paths.length === 0 && !scan.over) return null;
+  let named: ProtectedHit | null = scan.over ? { surface: "policy.core", path: args.join(" ").slice(0, 80), others: [] } : null;
+  const take = (surface: string, path: string): void => {
+    named = strongerProtected(named, { surface, path, others: [] });
+  };
+  for (const { name, path } of scan.files) {
+    if (protectedPathClass(path, protectedPaths) !== null) continue;
+    const own = protectedPathClass(name, protectedPaths);
+    if (own !== null) take(own, path);
+  }
+  const placed = guardedNamePlaced(scan.paths, shellDir);
+  // A whole word that is the path is sed's file (an in-place edit's is the
+  // write main calls `policy.core`) or a script no sed runs: a script reads a
+  // file only through a command before its name (`r .approval/env`).
+  const wholeWords = new Set(args);
+  for (const path of guardedNamePlaced(guardedNameScan(basename, args, guardedNames(protectedPaths), true).paths.filter((path) => !wholeWords.has(path)), shellDir)) {
+    if (isCredentialPathAsRead(path)) {
+      take(CREDENTIAL_CLASS, path);
+      break;
+    }
+  }
+  // `patterned`: the pieces the shell may still glob ({@link addNamed}); a
+  // parameter or command substitution is not read as a name (a computed
+  // name stays open, N6): `s/v = .*/v = ${V}/` names nothing.
+  const read = placed.filter((path) => !path.includes(SUBSTITUTION_SENTINEL));
+  return strongerProtected(read.length === 0 ? null : strictestProtectedWrite(read, protectedPaths, patterned, false, glob), named);
+}
+
+/** The paths of a sed or git-output segment the git-dir rule judges for a `.git` name ({@link guardedNameScan}). */
+function guardedNameGitPaths(basename: string, args: readonly string[]): string[] {
+  return guardedNameScan(basename, args, [".git"]).paths;
 }
 
 /**
@@ -16125,9 +16112,60 @@ function classifySegmentWithVerb(
       return besideProtected(answered.class, named, "protected-path", [...unknown, ...readings]).more ?? [];
     });
     if (refused.outcome !== undefined) return refused.outcome;
-    return addWritten(addPossible({ ok: true, ...answered, ...(more.length === 0 ? {} : { more: [...more] }) }));
+    return addNamed(addWritten(addPossible({ ok: true, ...answered, ...(more.length === 0 ? {} : { more: [...more] }) })));
   }
-  return addWritten(addPossible(restOfWalk()));
+  return addNamed(addWritten(addPossible(restOfWalk())));
+
+  /**
+   * #729's name rule (lead ruling L67634; the coordinator's read of the first
+   * build): the classes a guarded name in a sed or git-output segment's words
+   * takes ({@link guardedNameWrite}: the protected list and the credential
+   * rows; and a `.git`, read as main reads a sed name, literally
+   * ({@link sedLiteralGitWrite}) and, where the shell may glob the word, as
+   * its pattern ({@link gitWriteRefinement}), from the line's own cd), ADDED beside the
+   * answer the walk gives, never in its place: every class the walk reports
+   * stays. A rule main has not: main's pass joins the line where it adds. A
+   * refusal stays.
+   */
+  function addNamed(outcome: SegmentOutcome): SegmentOutcome {
+    if (!outcome.ok || mainRulesOnly || outcome.class === GATE_SELF_CLASS) return outcome;
+    // A piece is a pattern only inside a word with an UNQUOTED glob or brace
+    // character (the lexer's `expands`; zsh's where the line may set options):
+    // a quoted `.*` beside an unquoted `$V` is text. A `$` or a substitution
+    // is never read as a name (a computed name stays open, N6).
+    const globWord = containedInAny(
+      segment.words.filter((word) => word.expands || (lineOptions && word.zshGlob !== false)).map((word) => word.text),
+    );
+    const patterned = (path: string): boolean => globWord(path) && !/[$`]/u.test(path) && !path.includes(SUBSTITUTION_SENTINEL);
+    const named = guardedNameWrite(basename, args, protectedPaths, patterned, glob, context.shellDir);
+    // Read as main reads a sed name: literally (sed expands nothing in a
+    // name), and, where the shell may still glob the word, as its pattern.
+    const gitPaths = guardedNameGitPaths(basename, args);
+    const globbed = gitPaths.filter(patterned);
+    const git =
+      gitPaths.length === 0
+        ? null
+        : (sedLiteralGitWrite(gitPaths, context.shellDir, context.lineNamesGit === true) ??
+          (globbed.length === 0 ? null : gitWriteRefinement([], globbed, context.shellDir, true, context.lineNamesGit === true)));
+    const found: ProtectedBeside[] = [
+      ...(named === null ? [] : [named, ...named.others].map((hit) => ({ class: hit.surface, rule: "protected-path", path: hit.path }))),
+      ...(git === null ? [] : [{ class: git.class, rule: git.rule, ...(git.path === undefined ? {} : { path: git.path }) }]),
+    ];
+    if (found.length === 0) return outcome;
+    markGlobWriteFired();
+    const have = new Set([
+      outcome.class,
+      ...[outcome.also, outcome.patternAlso, outcome.parentAlso].flatMap((each) => (each === undefined ? [] : [each.class])),
+      ...(outcome.more ?? []).map((entry) => entry.class),
+    ]);
+    const added: ProtectedBeside[] = [];
+    for (const entry of found) {
+      if (have.has(entry.class)) continue;
+      have.add(entry.class);
+      added.push(entry);
+    }
+    return added.length === 0 ? outcome : { ...outcome, more: [...(outcome.more ?? []), ...added] };
+  }
 
   /**
    * The answer main gives a copy that writes a credential path ({@link
@@ -16496,14 +16534,15 @@ function classifySegmentWithVerb(
   // is a workspace write and `git stash show` a commit, and each still
   // writes the file it names. A read answers with it here; any other class
   // takes it beside its own protected scan below.
-  // A non-read segment's sed script is parsed for its `w` targets (main read
-  // only a read's; {@link readWriteTargets}), where its text is the script.
-  const unparsed = containedInAny(sedUnparsedWords(segment, segment.words));
+  // A sed script's `w` files are read as main reads them, in a read alone
+  // (lead ruling L67634); a guarded name on a sed line, or on a git line
+  // with an output option, is {@link guardedNameWrite}'s, added beside the
+  // walk's answer ({@link addNamed}).
   const outputs =
     mainRulesOnly || cls === GATE_SELF_CLASS
       ? []
       : [
-          ...readWriteTargets(basename, args, { parseable: (script) => !unparsed(script), expands: containedInAny(sedExpandingWords(segment.words)), mainPass: cls.startsWith("read.") }),
+          ...(basename === "sed" && !cls.startsWith("read.") ? sedOwnWrites(args) : readWriteTargets(basename, args)),
           ...(basename === "git" ? gitWriteTargets(args) : []),
         ];
   const outputWritten = outputs.length === 0 ? null : strictestProtectedWrite(outputs, protectedPaths, inexact, false, glob);
@@ -16703,11 +16742,7 @@ function classifySegmentWithVerb(
   // words are scanned too.
   // Follow-up, item B: a read-class command that writes a file through one
   // of its own words (`sort -o`, `uniq in out`, sed's `w`).
-  const readOutputs = readWriteTargets(basename, args, {
-    parseable: (script) => !containedInAny(sedUnparsedWords(segment, segment.words))(script),
-    expands: containedInAny(sedExpandingWords(segment.words)),
-    mainPass: true,
-  });
+  const readOutputs = readWriteTargets(basename, args);
   if (
     (!cls.startsWith("read.") || basename === "curl" || basename === "wget" || basename === "git" || readOutputs.length > 0) &&
     cls !== GATE_SELF_CLASS
@@ -16736,10 +16771,7 @@ function classifySegmentWithVerb(
     // ({@link sedLiteralGitWrite}), and as a shell word, since the shell
     // expands an unquoted script word before sed sees it (`-e
     // w.g{i,}t/config` reaches sed as `w.git/config`).
-    // With `-i` too (review-a's M2): the in-place write is a workspace write,
-    // and its script's `w` files are still read as sed reads them. A rule
-    // main has not: off in main's pass, which joins the line where it hits.
-    const sedLiteral = basename === "sed" && (readBeforeRedirect || !mainRulesOnly);
+    const sedLiteral = basename === "sed" && readBeforeRedirect;
     const named =
       basename === "git"
         ? gitWriteTargets(args)
@@ -16759,7 +16791,7 @@ function classifySegmentWithVerb(
         : null);
     if (gitWrite !== null) {
       // Through an output main's table has not, main's pass must join the line.
-      if ((sedLiteral && !readBeforeRedirect) || readOutputs.length > 0) markGlobWriteFired();
+      if (readOutputs.length > 0) markGlobWriteFired();
       return { ok: true, ...gitWrite, ...(sandbox === null ? {} : { sandbox }) };
     }
   }
@@ -17530,52 +17562,6 @@ export interface CommandSegmentShape {
    * write pass alone.
    */
   clobberBashWrites?: string[];
-  /**
-   * The text of each word after the binary whose sed script this text cannot
-   * parse as sed is handed it ({@link sedUnparsedWords}). Read by
-   * {@link shapeScriptParseable} (review-a's S2 on #729 at ba3e8b88).
-   */
-  unparsedArgs?: string[];
-  /** The text of each word after the binary that may still expand ({@link sedExpandingWords}; read by {@link shapeScriptParseable}). */
-  expandingArgs?: string[];
-}
-
-/**
- * The words of a segment whose text may not be the script sed is handed, for
- * a parse of its `w` targets ({@link readWriteTargets}): a word the lexer does
- * not mark `exact` for a reason other than a parameter expansion. That is an
- * unquoted glob or brace character (the shell may replace the word with
- * names), a zsh pattern character or leading `~`, or, where the segment holds
- * a backslash, a backslash inside double quotes the lexer dropped and the
- * shell keeps (`"s/a\/b/w/;w F"` is handed to sed as `s/a\/b/w/` then the
- * command `w F`; this Mac's sed writes F, and the lexer's text reads as an s
- * whose w flag takes the rest of the line). Such a word keeps main's
- * every-word reading. A word with a `$` or backtick is parsed only as
- * {@link sedParsedWrites} allows for `expands`.
- */
-/**
- * The words of a segment the shell may still expand: not `exact` to the lexer,
- * and holding a `$` (a parameter, or the `$(…)` / backtick sentinel) or a
- * backtick ({@link SedWriteReading}.expands).
- */
-function sedExpandingWords(words: readonly LexWord[]): string[] {
-  return words.filter((word) => !word.exact && /[$`]/u.test(word.text)).map((word) => word.text);
-}
-
-function sedUnparsedWords(segment: LexSegment, words: readonly LexWord[]): string[] {
-  const backslash = segment.text.includes("\\");
-  return words.filter((word) => !word.exact && (word.expands || word.zshGlob !== false || backslash)).map((word) => word.text);
-}
-
-/**
- * May a script text be parsed for its `w` targets, by its shape's
- * {@link CommandSegmentShape.unparsedArgs}? A text contained in such a word
- * (an option's attached value) may not; a shape without the list has none
- * that may.
- */
-export function shapeScriptParseable(shape: CommandSegmentShape, mainPass: boolean): SedWriteReading {
-  const unparsed = containedInAny(shape.unparsedArgs ?? shape.args);
-  return { parseable: (script) => !unparsed(script), expands: containedInAny(shape.expandingArgs ?? shape.args), mainPass };
 }
 
 export function commandSegmentShapes(command: string): CommandSegmentShape[] | null {
@@ -17638,8 +17624,6 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       ],
       equalsAssignments: segment.words.slice(0, cursor).filter((word) => word.assignmentEquals === true).map((word) => word.text),
       clobberBashWrites: segment.redirects.filter((redirect) => redirect.clobber === true).map(() => "!"),
-      unparsedArgs: sedUnparsedWords(segment, segment.words.slice(cursor + 1)),
-      expandingArgs: sedExpandingWords(segment.words.slice(cursor + 1)),
     };
   });
 }

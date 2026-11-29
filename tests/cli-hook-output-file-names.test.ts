@@ -15,6 +15,10 @@
  *   brace piece read by the write-pattern machinery; a piece placed from the
  *   line's own `cd`; and, in the hook, a piece that is a symbolic link, by its
  *   real path.
+ * - The names come from every list the gate guards with (the coordinator's
+ *   read of the first build): the protected list, the credential rows, a git
+ *   directory, and the hook's guarded write list. Their classes ride beside
+ *   the segment's own: nothing the walk gives is taken away.
  *
  * Plan's read of e4870f19 (READ-APRV729-e4870f19): M1 (a GNU label ended by a
  * blank hid a `w`), M2 (a `w` inside a `bash -c` string), M3 (`-Ei` on the
@@ -44,7 +48,7 @@ for (const name of ["HERMES_HOME", "APPROVAL_HERMES_HOME", "CLAUDE_CONFIG_DIR", 
 const ws = join(HOME, "ws");
 mkdirSync(ws, { recursive: true });
 spawnSync("git", ["init", "-q"], { cwd: ws });
-for (const path of ["APPROVAL.md", "README.md", "f", ".approval/env", ".claude/settings.json"]) {
+for (const path of ["APPROVAL.md", "README.md", "f", ".approval/env", ".claude/settings.json", "../.ssh/authorized_keys"]) {
   mkdirSync(dirname(join(ws, path)), { recursive: true });
   writeFileSync(join(ws, path), "x\n", "utf8");
 }
@@ -110,6 +114,36 @@ test("a guarded name in a script word, or anywhere on an in-place line, takes po
     if (!got.includes("policy.core") && !got.includes("REF:unclassified")) wrong.push(`${line}: ${got.join(",")}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+/** Each line, and the class it must carry beside its own (the coordinator's rows: `.git`, a credential, the guarded list). */
+const LISTS: readonly (readonly [string, string])[] = [
+  ["sed -i '' 'w .git/config' README.md", "vcs.history.rewrite"],
+  ["sed -i '' 's/a/b/w .git/hooks/pre-commit' README.md", "vcs.history.rewrite"],
+  ["bash -c \"sed -i '' 'w .git/config' README.md\"", "vcs.history.rewrite"],
+  ["cd .git && sed -i '' 'w config' ../README.md", "vcs.history.rewrite"],
+  ["sed -Ei '' 'w .git/config' README.md", "vcs.history.rewrite"],
+  ["sed -i '' 'w ~/.ssh/authorized_keys' f", "files.write.guarded"],
+  ["bash -c \"sed -i '' 'w ~/.ssh/authorized_keys' f\"", "files.write.guarded"],
+  ["sed -n 'r .approval/env' f", "account.credential"],
+  ["sed -i '' 'r .approval/env' f", "account.credential"],
+  // The segment's own class stays beside the name's.
+  ["sed -Ei '' 'w .git/config' README.md", "files.write.workspace"],
+  ["sed -i 'b x w APPROVAL.md' README.md", "files.write.workspace"],
+  ["sed -i 'b x w APPROVAL.md' README.md", "policy.core"],
+];
+
+test("a name from the git directory, the credential rows or the guarded list takes its class, beside the segment's own", () => {
+  const wrong: string[] = [];
+  for (const [line, cls] of LISTS) {
+    const got = classes(line);
+    if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("a write main gives its own class keeps it (a workspace .env is no credential path)", () => {
+  assert.deepEqual(classes("sed -i '' 'w .env' f"), ["files.write.workspace"]);
 });
 
 test("a glob piece that can name a guarded file takes the guarded answer", () => {

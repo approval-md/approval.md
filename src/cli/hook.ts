@@ -112,8 +112,9 @@ import {
   fetchOutputs,
   FIND_WRITE_PRIMARIES,
   gitWriteTargets,
+  guardedNameCandidates,
+  ownWriteTargets,
   readWriteTargets,
-  shapeScriptParseable,
   commandSegmentWords,
   CODE_EXECUTING_RULES,
   CONTRIBUTOR_SUFFIX,
@@ -226,6 +227,7 @@ import {
   TREE_AT_A_CHECKOUT_IS_GUARDED,
   guardedEntryBelow,
   guardedEntryOf,
+  GUARDED_ABSOLUTE_ENTRIES,
   HOOK_SCRIPT_ENTRY,
   isInWriteScope,
   WRITE_GUARDED_CLASS,
@@ -5087,6 +5089,18 @@ export function refineWriteLandings(
   );
   const shapes = units.map((unit) => unit.shape);
   const guard = currentGuard(env, scope.gateRoot);
+  // Where the guarded list's places start in a text, for #729's name rule:
+  // the home (`~`, `$HOME`, each spelling this guard knows), each config
+  // folder, and the first folder of each absolute entry (`/etc`, `/usr` ...).
+  // `.git` and `.claude` are the classifier's own names.
+  const guardNames = [
+    "~",
+    "$home",
+    "${home}",
+    ...guard.homes,
+    ...guard.configDirs,
+    ...new Set(GUARDED_ABSOLUTE_ENTRIES.map((entry) => `/${entry.segments[0] ?? ""}`)),
+  ];
   // One disk reading per spelling per line (a cost bound: the disk does not
   // change within the pass, and a line names the same target many times).
   const landingMemo = memo.paths;
@@ -5905,7 +5919,7 @@ export function refineWriteLandings(
     // outputs (`sed -l 5 w0 … wN` makes every word a script) was a linear
     // search per word.
     const written = new Set(writes);
-    for (const word of [...readWriteTargets(bin, shape.args, shapeScriptParseable(shape, true)), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
+    for (const word of [...readWriteTargets(bin, shape.args), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
       if (word.length === 0 || written.has(word)) continue;
       written.add(word);
       writes.push(word);
@@ -6259,11 +6273,6 @@ export function refineWriteLandings(
     // Each argv word the pass reads as written, spelled from the start where
     // that is guarded; a `key=value` word (`of=`, `--output=`) by its value.
     const alternatives = shape.args.map((arg): string[] => {
-      // A sed script word: its `w` file spelled in place, then the word whole (`sed -i` writes every operand).
-      if (basename(shape.bin as string) === "sed") {
-        const named = sedNameRespelled(arg, candidates, guarded, () => add([{ cls: WRITE_GUARDED_CLASS, rule: WRITE_UNREADABLE_RULE, path: arg }]));
-        if (named.length > 0) return [...named, ...(candidates.has(arg) ? guarded(arg) : [])];
-      }
       if (candidates.has(arg)) return guarded(arg);
       const keyed = /^(-{0,2}[A-Za-z][A-Za-z0-9_-]*=)(.+)$/u.exec(arg);
       if (keyed !== null && candidates.has(keyed[2] as string)) return guarded(keyed[2] as string).map((spelling) => `${keyed[1] as string}${spelling}`);
@@ -6275,7 +6284,7 @@ export function refineWriteLandings(
     // it would be. Only {@link readWriteTargets}' outputs: a download's folder
     // and a tree are main's own pass.
     const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
-    for (const word of readWriteTargets(basename(shape.bin), shape.args, shapeScriptParseable(shape, false))) {
+    for (const word of ownWriteTargets(basename(shape.bin), shape.args)) {
       if (spelledWords.has(word) || !candidates.has(word)) continue;
       for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
     }
@@ -6437,6 +6446,23 @@ export function refineWriteLandings(
           guarded = asTree;
           break;
         }
+      }
+    }
+    // #729's name rule (lead ruling L67634; the coordinator's read of the
+    // first build): a sed or git-output segment's words that name a place on
+    // the guarded list (`sed -i '' 'w ~/.ssh/authorized_keys' f`, `w
+    // .git/hooks/x`, `cd .git && sed -i '' 'w config' f`) are judged where
+    // they land, as written and from where the line's cds leave the shell.
+    // Only a landing on the list counts: the words are not known targets.
+    if (guarded === undefined && (bin === "sed" || bin === "git")) {
+      const names = guardedNameCandidates(bin, shape.args, guardNames, protectedPaths);
+      if (names.over) {
+        guarded = { kind: "guarded", rule: WRITE_UNREADABLE_RULE, path: shape.text.slice(0, 80), why: "it names more guarded places than this hook reads" };
+      }
+      for (const word of names.paths) {
+        if (guarded !== undefined) break;
+        const named = judgeWord(word, index);
+        if (named.kind === "guarded" && named.rule === WRITE_GUARDED_RULE) guarded = named;
       }
     }
     // A tree at the destination itself: contents copied there, or a
@@ -6618,35 +6644,117 @@ export function refineWriteLandings(
   return { result: { ok: true, segments: all, classes }, notes };
 }
 
-/** The most `w`/`W` letters of one sed word looked at for a file name to spell again (a cost bound; past it, guarded). */
-const SED_NAME_LETTERS = 16;
+/** The most piece-and-directory pairs of one line the link pass looks at ({@link refineNameLinks}); past it, the line is guarded. */
+const NAME_LINK_PIECES = 256;
 
 /**
- * A sed script word with its `w` file spelled from the line's start (build-2,
- * review-a's M2 on #721): the name sits inside the word (`'w log/x'`, `'s/a/b/w
- * log/x'`), the rest of its line after a `w` or `W`, as `readWriteTargets`
- * reads it. Each guarded spelling of the first such name that is a candidate,
- * in place; `[]` where there is none. A word with more letters to look at
- * than {@link SED_NAME_LETTERS} calls `unread` (guarded) and gives `[]`.
+ * #729's link close (lead ruling L67637): a piece of a sed or git-output
+ * segment's name-rule words ({@link guardedNameCandidates}: split at blanks and
+ * semicolons) through which the kernel reaches another file than its
+ * spelling names takes that file's protected class (`ln -s APPROVAL.md lnk;
+ * sed -n 'w lnk' f`). Symbolic links only: a hard link has no spelling of its
+ * own to read. Only pieces that exist as a link (the piece, or the folder it
+ * would be made in) are judged, from each directory the shell may stand in
+ * (the hook's, then each literal `cd`'s, as {@link refineWriteLandings}
+ * follows them; past a `cd` it cannot follow, a piece is left open, as a
+ * computed name is). A piece holding an expansion or a pattern is not read.
+ * At most {@link NAME_LINK_PIECES} pairs a line: past it the line is also
+ * `files.write.guarded`, never the lighter answer. It only adds.
  */
-function sedNameRespelled(arg: string, candidates: ReadonlySet<string>, guarded: (word: string) => string[], unread: () => void): string[] {
-  let letters = 0;
-  for (let at = 0; at < arg.length; at += 1) {
-    if (arg[at] !== "w" && arg[at] !== "W") continue;
-    letters += 1;
-    if (letters > SED_NAME_LETTERS) {
-      unread();
-      return [];
+export function refineNameLinks(
+  result: CommandClassification,
+  command: string,
+  cwds: readonly string[],
+  protectedPaths: readonly ProtectedPathEntry[] = [],
+): RefinedClassification {
+  if (!result.ok) return { result, notes: [] };
+  const top = commandSegmentShapes(command);
+  if (top === null) return { result, notes: [] };
+  const shapes: CommandSegmentShape[] = [];
+  const visit = (shape: CommandSegmentShape, depth: number): void => {
+    if (depth <= 4) {
+      for (const text of [...shape.substitutions, ...(shape.script === null ? [] : [shape.script])]) {
+        for (const inner of commandSegmentShapes(text) ?? []) visit(inner, depth + 1);
+      }
     }
-    const lineEnd = arg.indexOf("\n", at);
-    const end = lineEnd === -1 ? arg.length : lineEnd;
-    const rest = arg.slice(at + 1, end);
-    const name = rest.replace(/^[ \t]+/u, "");
-    if (name.length === 0 || !candidates.has(name)) continue;
-    const start = end - name.length;
-    return guarded(name).map((spelling) => `${arg.slice(0, start)}${spelling}${arg.slice(end)}`);
+    shapes.push(shape);
+  };
+  for (const shape of top) visit(shape, 0);
+  const home = process.env["HOME"] ?? null;
+  const realOf = (path: string): string | null => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return null;
+    }
+  };
+  const found: ClassifiedSegment[] = [];
+  const notes: string[] = [];
+  let dirs: string[] | null = [...new Set(cwds.filter((each) => isAbsolute(each)))];
+  let pairs = 0;
+  let capped = false;
+  for (const shape of shapes) {
+    const bin = shape.bin === null ? null : basename(shape.bin);
+    if (bin === null) continue;
+    if (bin === "cd" || bin === "pushd" || bin === "chdir") {
+      const target = shape.args.length === 1 ? (shape.args[0] as string) : null;
+      if (dirs === null || target === null || /[$`*?[{\\]/u.test(target) || target.startsWith("-") || target.includes(SUBSTITUTION_SENTINEL)) {
+        dirs = null;
+        continue;
+      }
+      const spelled = target === "~" || target.startsWith("~/") ? (home === null ? null : join(home, target.slice(1))) : target;
+      if (spelled === null || spelled.startsWith("~")) {
+        dirs = null;
+        continue;
+      }
+      // The cd may fail (`;` goes on): every directory before it stays.
+      const from: readonly string[] = dirs;
+      const moved: string[] = [...new Set([...from, ...from.map((dir) => resolvePathSegments(dir, spelled))])];
+      dirs = moved.length > 16 ? null : moved;
+      continue;
+    }
+    if (dirs === null || (bin !== "sed" && bin !== "git")) continue;
+    const pieces = guardedNameCandidates(bin, shape.args, [], protectedPaths).pieces.filter((piece) => !/[$`*?[]/u.test(piece) && !piece.includes(SUBSTITUTION_SENTINEL));
+    for (const piece of pieces) {
+      for (const dir of dirs) {
+        pairs += 1;
+        if (pairs > NAME_LINK_PIECES) {
+          capped = true;
+          break;
+        }
+        const spelled = piece === "~" || piece.startsWith("~/") ? (home === null ? null : join(home, piece.slice(1))) : piece;
+        if (spelled === null || spelled.startsWith("~")) continue;
+        const realDir = realOf(dir) ?? dir;
+        const lexical = resolvePathSegments(realDir, spelled);
+        let reached: string | null = null;
+        try {
+          lstatSync(lexical);
+          const real = realOf(lexical);
+          if (real !== null && real !== lexical) reached = real;
+        } catch {
+          const parent = realOf(dirname(lexical));
+          if (parent !== null && parent !== dirname(lexical)) reached = join(parent, basename(lexical));
+        }
+        if (reached === null) continue;
+        for (const cls of protectedPathClasses(reached, protectedPaths)) {
+          if (found.some((each) => each.class === cls)) continue;
+          found.push({ text: shape.text, class: cls, rule: WRITE_RESOLVED_RULE, path: piece });
+          notes.push(`${WRITE_RESOLVED_RULE}: \`${piece}\` in \`${shape.text.slice(0, 80)}\` is a link to ${reached}, which is ${cls}`);
+        }
+      }
+      if (capped) break;
+    }
+    if (capped) break;
   }
-  return [];
+  if (capped) {
+    found.push({ text: command, class: WRITE_GUARDED_CLASS, rule: WRITE_UNREADABLE_RULE });
+    notes.push(`${WRITE_UNREADABLE_RULE}: \`${command.slice(0, 80)}\` names more than ${String(NAME_LINK_PIECES)} words this hook would look up as links, so it is also ${WRITE_GUARDED_CLASS}`);
+  }
+  if (found.length === 0) return { result, notes: [] };
+  const all = [...result.segments, ...found];
+  const classes: string[] = [];
+  for (const segment of all) if (!classes.includes(segment.class)) classes.push(segment.class);
+  return { result: { ok: true, segments: all, classes }, notes };
 }
 
 /** The longest spelling this pass lands on the disk; longer is guarded (cost bound). */
@@ -7340,8 +7448,11 @@ function classifyForHookAsRead(
   // every write judged where it lands, from the hook's directory and the
   // envelope's.
   const landed = refineWriteLandings(credentialed.result, command, [cwd, ...credentialCwds], writeScope, process.env, protectedPaths, landings);
+  // #729 (lead ruling L67637): a piece of a sed or git-output line that is a
+  // link takes the class of the file it reaches. It only adds.
+  const linked = refineNameLinks(landed.result, command, [cwd, ...credentialCwds], protectedPaths);
   return {
-    result: landed.result,
+    result: linked.result,
     notes: [
       ...gitWrites.notes,
       ...pushed.notes,
@@ -7352,6 +7463,7 @@ function classifyForHookAsRead(
       ...scripted.notes,
       ...credentialed.notes,
       ...landed.notes,
+      ...linked.notes,
     ],
   };
 }
