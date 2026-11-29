@@ -241,8 +241,11 @@ test("B review: a sed name is judged both as literal text and as a shell word; e
   // Only the script's words (rule 3b) see `l/config` in `w out;l/config`.
   symlinkSync(".git", join(repo, "l"));
   assert.deepEqual(hook('sed -n "w out;l/config" x', repo), [DIR_WRITE, LISTED]);
-  // The shell still expands `$D` inside double quotes before sed sees it (S3).
-  assert.deepEqual(pure('D=.git; sed -n "w $D/config" x'), ["read.shell assignment", DIR_WRITE]);
+  // The shell still expands `$D` inside double quotes before sed sees it (S3),
+  // and a value in a sed script may hold a newline and a command after it
+  // (review-a's S1 on #721, as ruled L67453): refused, where it was the git
+  // directory write. The classifier does not know that `D=` runs first.
+  assert.deepEqual(pure('D=.git; sed -n "w $D/config" x'), ["refused opaque"]);
 });
 
 test("B review: ordinary sed lines do not move, pure and in a plain checkout", { skip }, () => {
