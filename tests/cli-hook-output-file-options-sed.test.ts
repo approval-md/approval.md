@@ -63,11 +63,17 @@ function hook(command: string): string[] | string {
   return result.ok ? result.classes : `REF:${result.code}`;
 }
 
-/** Each row's line holds every class listed. */
+/**
+ * Each row's line holds every class listed. A refused line is stricter than
+ * any class, and passes, as `covers` takes it in the sibling file (#721,
+ * stacked, refuses sed scripts it cannot read: `-i.x` read as a script, a
+ * script file).
+ */
 function holdAll(rows: readonly (readonly [line: string, ...classes: string[]])[]): void {
   const wrong: string[] = [];
   for (const [line, ...classes] of rows) {
     const got = hook(line);
+    if (typeof got === "string" && got.startsWith("REF:")) continue;
     const missing = typeof got === "string" ? classes : classes.filter((cls) => !got.includes(cls));
     if (missing.length > 0) wrong.push(`${line}: ${JSON.stringify(got)} lacks ${missing.join(",")}`);
   }
