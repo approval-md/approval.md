@@ -31,7 +31,7 @@ import { after, test } from "node:test";
 
 import { classifyForHook } from "../src/cli/hook.js";
 import { classifyCommand, globSegmentMatches } from "../src/core/command-class.js";
-import { cpuSeconds, MOST, runner, scaledBound } from "./cost-runner.js";
+import { cpuSeconds, heldLine, leastOfThree, MOST, pairReading, pairReadingOf, type RatioRule, runner, scaledBound, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-subst-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -95,11 +95,43 @@ function notAlreadyOver(label: string): void {
 const MANY_COMMAND_WORDS_BOUND = 1.5 * 7.35;
 
 /**
+ * The line's RATIO rule (#720's list), or null where no control qualified
+ * and the line keeps {@link MANY_COMMAND_WORDS_BOUND}. The control is a plain
+ * word of the line's length (the seat's ruling: the eighth of the words does
+ * not qualify). CI read the line at 3.72 times it at most (run 46145131980,
+ * attempts 1 and 2, node 22), so R is 12; the control's figure is 1.09 CPU s
+ * there. The walk ef0531c0
+ * removed (shifts, at b085cd91) read 10.5 CPU s under node 24 here, 48.7
+ * times this code's plain word (90 times b085cd91's own): half is 24.4, over
+ * 12. Against the eighth it read 36.7, under the 26 that eighth would need.
+ */
+// Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+// R 12 -> 15 (3 x 4.76, 46176883329 a1); the walk 48.7, half 24.4. Control unchanged.
+const MANY_COMMAND_WORDS_RULE: RatioRule | null = { ratioBound: 15, controlCi: 1.09, most: 3 };
+
+/**
+ * `line` held by its ratio to a plain word of its length: read three times
+ * beside three readings of the plain word, the least of each judged; the
+ * fixed bound is printed. One word, longer than any memo keeps.
+ */
+function manyCommandWordsHeld(line: string, label: string, rule: RatioRule): void {
+  notAlreadyOver(label);
+  const first = cpuSeconds(() => void pure(line));
+  const { text, over } = heldLine("SUB", label, pairReading(first, line, (text) => pure(text), "a".repeat(line.length)), rule, `${MANY_COMMAND_WORDS_BOUND.toFixed(2)} CPU s, not stretched`);
+  console.log(text);
+  if (over.length > 0) overBound = label;
+  assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
+}
+
+/**
  * Fail if `seconds` is over the bound, and remember it. The bound is
  * {@link BOUND} as this runner stretches it, or `own` as written.
  */
 function withinBound(seconds: number, label: string, own?: number): void {
   const bound = own ?? scaledBound(BOUND);
+  // Measuring only (#720's list): every line held to the general bound prints
+  // its reading before it is judged (a line with its own bound already does).
+  if (own === undefined) console.log(`# cost-line: SUB ${label}: ${seconds.toFixed(3)} CPU s (bound ${bound.toFixed(2)}; ${runner().line})`);
   if (seconds >= bound) overBound = label;
   const how = own === undefined ? `${String(BOUND)} x ${runner().line}` : "this line's own bound, set from main's figure on CI and not stretched";
   assert.ok(seconds < bound, `${label}: ${seconds.toFixed(2)} CPU s, bound ${bound.toFixed(2)} (${how})`);
@@ -118,8 +150,190 @@ function bounded(command: string, label: string, own?: number): string[] {
     answer = pure(command);
   });
   if (own !== undefined) console.log(`# cost-line: ${label}: ${seconds.toFixed(2)} CPU s (bound ${own.toFixed(2)}; node ${process.version})`);
+  if (own === undefined && SUB_HELD[label] !== undefined) {
+    heldSub(label, seconds, command, (text) => pure(text));
+    return answer;
+  }
+  if (own === undefined && SUB_LEAST_OF_THREE.has(label)) {
+    const spell = spelledSub(label, command);
+    leastOfThreeSub(label, seconds, (k) => {
+      const text = spell(k);
+      return cpuSeconds(() => void pure(text));
+    });
+    return answer;
+  }
   withinBound(seconds, label, own);
   return answer;
+}
+
+/**
+ * The lines CI read under five times {@link BOUND} with the code unchanged,
+ * each held by the RATIO rule (#720's list) and not by the bound, which is
+ * printed beside it: the line read three times beside three readings of the
+ * same line with its costly part spelled as a plain word of the same length
+ * (`plainLike` in cost-runner.ts), the least of each judged ({@link heldLine}). R is three
+ * times the largest ratio CI read (run 46145131980, attempts 1 and 2, node
+ * 22; printf %s printed its reading in attempt 2 only); each control figure
+ * is its largest least reading there, CPU s. The walks, at b085cd91 on a
+ * laptop under node 24 against the larger of its control and this code's:
+ * nested defaults 98 CPU s (3,700 times; through the hook the same walk and
+ * more), `echo` of unclosed ${ 97 (1,060), printf %.0s 106 (1,750), printf
+ * %s 15.2 (437), echo's flags 14.4 (305). Each R is under half of its walk.
+ * Lines CI read under five times the bound that keep it, with no control
+ * that can tell their walk at this size (#720's list, section E): brace
+ * groups and one-alternative ranges beside outputs, pure and through the
+ * hook (R 728 and 282, 1,950 and 823; walks 645 and 296, 600 and 310 times),
+ * nested defaults at n=2000 (R 543; walk 384), nested expansions (R 54; walk
+ * 35) and many printf -v segments (no walk was measured). Since the lead's
+ * L67079 the hook's brace groups are held against themselves at a
+ * thirty-second ({@link SUB_SELF_HELD}).
+ */
+/*
+ * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold; only raised, each R still under half
+ * its walk):
+ * - nested defaults n=20000: R 313 -> 416 (3 x 138.63, 46166848833 a2);
+ *   walk 3,700, half 1,850. Control 0.032 -> 0.0446 (46176883329 a2).
+ * - hook, nested defaults: control 0.16 -> 0.2511 (46166848833 a1).
+ * - hook, echo of unclosed `${`: R 55 -> 58 (3 x 19.06, 46152103873 a1);
+ *   walk 1,060, half 530. Control 0.274 -> 0.3287 (46166848833 a1).
+ * - printf %.0s: R 33 -> 42 (3 x 13.78, 46166848833 a1); walk 1,750, half
+ *   875. Control 0.225 -> 0.2437 (46176883329 a2).
+ * - printf %s: control 0.129 -> 0.2766 (46166848833 a1).
+ * - echo of many flags: R 26 -> 29 (3 x 9.34, 46166848833 a2); walk 305,
+ *   half 152. Control 0.204 -> 0.2429 (46152103873 a2).
+ */
+const SUB_HELD: Readonly<Record<string, RatioRule>> = {
+  "nested defaults with outputs, n=20000": { ratioBound: 416, controlCi: 0.0446, most: 3 },
+  "hook, nested defaults with outputs": { ratioBound: 108, controlCi: 0.2511, most: 3 },
+  "hook, echo of unclosed ${": { ratioBound: 58, controlCi: 0.3287, most: 3 },
+  "printf %.0s of many words, n=400000": { ratioBound: 42, controlCi: 0.2437, most: 3 },
+  "printf %s of many words, n=400000": { ratioBound: 40, controlCi: 0.2766, most: 3 },
+  "echo of many flags, n=400000": { ratioBound: 29, controlCi: 0.2429, most: 3 },
+};
+
+/**
+ * The lines kept on {@link BOUND} above with under five times headroom on CI.
+ * The bound is unchanged; since #720 the reading is the least of three calls,
+ * because one cold call read up to three times a warm one and reddened
+ * unchanged code on slow runners. Each call reads a spelling of its own
+ * ({@link SUB_SPELLED}; review-a's N2 on #720), so a cost paid only on the
+ * first classification of an input is paid by every call and is not hidden
+ * by the least.
+ */
+const SUB_LEAST_OF_THREE: ReadonlySet<string> = new Set([
+  "brace groups and outputs, one word, 100 KB",
+  "one-alternative ranges beside outputs, n=2000",
+  "nested defaults with outputs, n=2000",
+  "nested expansions, n=60000",
+  "many printf -v segments, n=20000",
+  "hook, one-alternative ranges beside outputs",
+]);
+
+/** The prefix of review-b's and codex's shapes: a push the hook must not let through. */
+const PUSH_AND = "git push --force && ";
+
+/**
+ * Each line of {@link SUB_LEAST_OF_THREE} and {@link SUB_SELF_HELD} (a hook
+ * line by its label without `hook, `) at its size, spelled for its `k`-th call: k = 0 is the line as the
+ * test writes it, each further k one letter of the costly word changed
+ * ({@link spelling}), the same shape and length.
+ */
+const SUB_SPELLED: Readonly<Record<string, { size: number; make: (size: number, k: number) => string }>> = {
+  "brace groups and outputs, one word, 100 KB": { size: 9000, make: (n, k) => `${PUSH_AND}echo x > {a,${spelling("b", k)}}$(pwd)${"{a,b}$(pwd)".repeat(n - 1)}` },
+  "one-alternative ranges beside outputs, n=2000": {
+    size: 2000,
+    make: (n, k) => `${PUSH_AND}echo x > {${spelling("a", k)}..${spelling("a", k)}}$(pwd)${"{a..a}$(pwd)".repeat(n - 1)}`,
+  },
+  "nested defaults with outputs, n=2000": { size: 2000, make: (n, k) => `${PUSH_AND}echo x > ${"${a:-y$(pwd)".repeat(n)}${spelling("x", k)}${"}".repeat(n)}` },
+  "nested expansions, n=60000": { size: 60000, make: (n, k) => `${PUSH_AND}echo x > ${"${a:-".repeat(n)}${spelling("x", k)}${"}".repeat(n)}` },
+  "many printf -v segments, n=20000": { size: 20000, make: (n, k) => `${PUSH_AND}${`printf -v ${spelling("d", k)} %s x; `.repeat(n)}echo x > "$${spelling("d", k)}"` },
+  "brace groups and outputs, 100 KB": { size: 9000, make: (n, k) => `${PUSH_AND}echo x > {a,${spelling("b", k)}}$(pwd)${"{a,b}$(pwd)".repeat(n - 1)}` },
+  "one-alternative ranges beside outputs": {
+    size: 2000,
+    make: (n, k) => `${PUSH_AND}echo x > {${spelling("a", k)}..${spelling("a", k)}}$(pwd)${"{a..a}$(pwd)".repeat(n - 1)}`,
+  },
+};
+
+/** The spellings of `label`'s line (a hook line by its label without `hook, `), the first of which must be `command` itself. */
+function spelledSub(label: string, command: string): (k: number) => string {
+  const spelled = SUB_SPELLED[label.replace(/^hook, /u, "")];
+  assert.ok(spelled !== undefined, `${label}: no spellings`);
+  assert.equal(spelled.make(spelled.size, 0), command, `${label}: its first spelling is the line as written`);
+  return (k) => spelled.make(spelled.size, k);
+}
+
+/**
+ * The hook's brace groups and outputs at 100 KB, held by the RATIO rule
+ * against itself at a thirty-second of its size (the lead's ANSWER, CLAIMS
+ * L67079; #720's fold of review-a's S2): the line read three times beside
+ * three readings of the same line of 281 groups, the control first each
+ * round, every call its own spelling ({@link SUB_SPELLED}), the least of each
+ * judged. R is three times the larger CI ratio, rounded up: 37.02 (run
+ * 46166848833 attempt 2, node 22; attempt 1 read 31.59), so 112. The
+ * control's figure is its larger least reading there, 0.169 CPU s (attempt
+ * 1). The 8 CPU s it held is printed, not asserted (CI read 6.17 of 8.28 on
+ * the least of three).
+ *
+ * The walk is by the arithmetic of a square, not measured: a walk by the
+ * square of the line's length reads 32 x 32 = 1,024 against this control,
+ * and half of it, 512, is over 112. The walk this line was written for
+ * (review-b's M2 on 2f4100fc) does not show at this size: on 2f4100fc the
+ * line read 1.64 CPU s on a laptop, 21.8 times the same control, against this
+ * code's 0.94 to 1.59, so neither this rule nor the old 8 s ever caught it at
+ * 100 KB. The 1 MB line of the same review (`nearControl`, 39 CPU s on
+ * 2f4100fc against 4.4) holds it.
+ *
+ * The control is on the line's own path: the same answer at 1/32, 1/21 and
+ * full size, and the word is never landed on the disk at any of them (it
+ * holds outputs). The hook's landing checks (its 4,096-byte limit,
+ * MAX_LANDING_BYTES) see the same eight paths of at most 45 characters at
+ * each size, so the limit, which the word at 1/32 (3,091 characters) would
+ * be under, never meets it; nor does the classifier's memo of short `$`
+ * words keep it.
+ */
+const SUB_SELF_HELD: Readonly<Record<string, { rule: RatioRule; divisor: number }>> = {
+  // Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
+  // control 0.169 -> 0.1811 (46176883329 a1); R unchanged.
+  "hook, brace groups and outputs, 100 KB": { rule: { ratioBound: 112, controlCi: 0.1811, most: 3 }, divisor: 32 },
+};
+
+/** `label`'s line (spelled by {@link SUB_SPELLED}), first read at `seconds`, held by its rule in {@link SUB_SELF_HELD} through `run`. */
+function selfHeldSub(label: string, seconds: number, command: string, run: (text: string) => unknown): void {
+  const { rule, divisor } = SUB_SELF_HELD[label]!;
+  const spell = spelledSub(label, command);
+  const spelled = SUB_SPELLED[label.replace(/^hook, /u, "")]!;
+  const reading = pairReadingOf(
+    seconds,
+    (k) => {
+      const text = spell(k);
+      return () => run(text);
+    },
+    (k) => {
+      const text = spelled.make(Math.floor(spelled.size / divisor), k);
+      return () => run(text);
+    },
+  );
+  const { text, over } = heldLine("SUB", label, reading, rule, `${scaledBound(BOUND).toFixed(2)} CPU s (the control is the same line at 1/${String(divisor)} of its size)`);
+  console.log(text);
+  if (over.length > 0) overBound = label;
+  assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
+}
+
+/** A line in {@link SUB_LEAST_OF_THREE}, first read at `first`: the least of three readings, judged by the stretched {@link BOUND}. */
+function leastOfThreeSub(label: string, first: number, again: (k: number) => number): void {
+  const bound = scaledBound(BOUND);
+  const { calls, least } = leastOfThree(first, again);
+  console.log(`# cost-line: SUB ${label}: ${least.toFixed(3)} CPU s (least of 3, calls ${calls.map((x) => x.toFixed(3)).join(" ")}; bound ${bound.toFixed(2)}; ${runner().line})`);
+  if (least >= bound) overBound = label;
+  assert.ok(least < bound, `${label}: the least of 3 calls ${least.toFixed(2)} CPU s, bound ${bound.toFixed(2)} (${String(BOUND)} x ${runner().line})`);
+}
+
+/** `command`, first read at `seconds`, held by its rule in {@link SUB_HELD}. */
+function heldSub(label: string, seconds: number, command: string, run: (text: string) => unknown): void {
+  const { text, over } = heldLine("SUB", label, pairReading(seconds, command, run), SUB_HELD[label]!, `${scaledBound(BOUND).toFixed(2)} CPU s`);
+  console.log(text);
+  if (over.length > 0) overBound = label;
+  assert.deepEqual(over, [], `${label}: ${over.join("; ")}`);
 }
 
 test("cost: this runner is measured before any bound is used, and the measurement is logged", (t) => {
@@ -287,7 +501,9 @@ test("cost: review-b's shapes on b085cd91 (nested defaults, printf and echo bodi
     bounded(`${P}echo x > "$(printf '%.0s'${" a".repeat(n)})"`, `printf %.0s of many words, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf '%s'${" a".repeat(n)})"`, `printf %s of many words, n=${String(n)}`);
     bounded(`${P}echo x > "$(echo${" -n".repeat(n)} a)"`, `echo of many flags, n=${String(n)}`);
-    bounded(`${P}echo x > "$(${"command ".repeat(n)}printf a)"`, `many command words, n=${String(n)}`, n === 400000 ? MANY_COMMAND_WORDS_BOUND : undefined);
+    const words = `${P}echo x > "$(${"command ".repeat(n)}printf a)"`;
+    if (n === 400000 && MANY_COMMAND_WORDS_RULE !== null) manyCommandWordsHeld(words, `many command words, n=${String(n)}`, MANY_COMMAND_WORDS_RULE);
+    else bounded(words, `many command words, n=${String(n)}`, n === 400000 ? MANY_COMMAND_WORDS_BOUND : undefined);
   }
 });
 
@@ -308,6 +524,10 @@ function nearControl(line: string, control: string, label: string): void {
     pure(line);
   });
   const ok = seconds < CONTROL_FACTOR * base + scaledBound(1);
+  // Measuring only (#720's list): a relative cell with a constant of 1 CPU s (stretched), printed before it is judged.
+  console.log(
+    `# cost-line: SUB-NEAR ${label}: ${seconds.toFixed(3)} CPU s (control ${base.toFixed(3)}; relative bound ${(CONTROL_FACTOR * base + scaledBound(1)).toFixed(3)}; ${runner().line})`,
+  );
   if (!ok) overBound = label;
   assert.ok(ok, `${label}: ${seconds.toFixed(2)} CPU s, the control ${base.toFixed(2)}, factor ${String(CONTROL_FACTOR)}`);
 }
@@ -415,7 +635,16 @@ test("cost: through the hook, in a checkout, the same lines are bounded", { skip
     const seconds = cpuSeconds(() => {
       classifyForHook(command, [], repo);
     });
-    withinBound(seconds, `hook, ${label}`);
+    if (SUB_SELF_HELD[`hook, ${label}`] !== undefined) selfHeldSub(`hook, ${label}`, seconds, command, (text) => classifyForHook(text, [], repo));
+    else if (SUB_HELD[`hook, ${label}`] !== undefined) heldSub(`hook, ${label}`, seconds, command, (text) => classifyForHook(text, [], repo));
+    else if (SUB_LEAST_OF_THREE.has(`hook, ${label}`)) {
+      const spell = spelledSub(`hook, ${label}`, command);
+      leastOfThreeSub(`hook, ${label}`, seconds, (k) => {
+        const text = spell(k);
+        return cpuSeconds(() => void classifyForHook(text, [], repo));
+      });
+    }
+    else withinBound(seconds, `hook, ${label}`);
   }
 });
 
@@ -496,6 +725,8 @@ test("cost: a command with a line continuation is classified once, not again as 
     time(words("")); // warm the compiled readers once
     const plain = time(words(""));
     const continued = time(words("\\\n"));
+    // Measuring only (#720's list): a relative cell with a constant of 0.5 CPU s.
+    console.log(`# cost-line: SUB-REL hook, 4,000 continued words: ${continued.toFixed(3)} CPU s (plain ${plain.toFixed(3)}; relative bound ${(plain * 1.5 + 0.5).toFixed(3)}; ${runner().line})`);
     withinBound(continued, "hook, 4,000 continued words");
     assert.ok(continued < plain * 1.5 + 0.5, `continued ${continued.toFixed(2)} s against plain ${plain.toFixed(2)} s`);
   } finally {
@@ -522,6 +753,8 @@ test("cost: a word the zsh option reading changes, repeated, is landed on the di
   for (const word of ["^import", "~/.hermes/(#a1)auth.json", "~/^zz/auth.json", "~/.hermes/{a-z}uth.json", "~/.hermes/au#th.json"]) {
     notAlreadyOver(word);
     const seconds = hook(words(word));
+    // Measuring only (#720's list): a relative cell with a constant of 0.5 CPU s.
+    console.log(`# cost-line: SUB-REL ${word} x n, 40 KB: ${seconds.toFixed(3)} CPU s (plain ${plain.toFixed(3)}; relative bound ${(plain * 1.5 + 0.5).toFixed(3)}; ${runner().line})`);
     withinBound(seconds, `${word} x n, 40 KB`);
     assert.ok(seconds < plain * 1.5 + 0.5, `${word}: ${seconds.toFixed(2)} s against the plain word's ${plain.toFixed(2)} s`);
   }
