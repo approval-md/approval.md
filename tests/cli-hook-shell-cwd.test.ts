@@ -19,8 +19,8 @@
  * the classes are read too, through the hook chain in-process with the
  * arguments the hook passes it (the root, the event's `cwd` beside it, the
  * gate root): the line carries every protected class its twin does. A cwd the
- * hook cannot place (none, relative, or gone) fails closed: a relative write
- * is the guarded write. Scratch checkout under a scratch HOME, beside the
+ * hook cannot place (none, or relative) fails closed: a relative write is the
+ * guarded write. Scratch checkout under a scratch HOME, beside the
  * temp folder's other files. No line is run.
  */
 
@@ -76,10 +76,25 @@ spawnSync("git", ["init", "-q"], { cwd: dir, env });
 }
 for (const path of [".approval/QUEUE.md", ".approval/env"]) writeFileSync(join(dir, path), "a\n", "utf8");
 symlinkSync(".claude", join(dir, "lnk"));
+// A second gate whose policy declares the narrowest read scope and opts in to the write scope.
+const scoped = join(home, "scoped");
+mkdirSync(scoped, { recursive: true });
+writeFileSync(join(scoped, "notes.md"), "a\n", "utf8");
+writeFileSync(join(other, "notes.txt"), "a\n", "utf8");
+writeFileSync(
+  join(scoped, "APPROVAL.md"),
+  POLICY.replace("classes:\n", "read_scope:\n  roots: []\nclasses:\n  files.write.out_of_scope: { autonomy: human-only }\n"),
+  "utf8",
+);
+spawnSync("git", ["init", "-q"], { cwd: scoped, env });
+{
+  const attested = spawnSync(process.execPath, [CLI_ENTRY, "policy", "attest", "--as", "human:alice"], { cwd: scoped, env, encoding: "utf8" });
+  assert.equal(attested.status, 0, attested.stderr);
+}
 
 let calls = 0;
-/** The hook's verdict on `command`, its process in the gate root and its event's `cwd` as given (`undefined`: no `cwd` key). */
-function verdict(command: string, cwd: string | undefined): string {
+/** The hook's verdict on `command`, its process in the gate root (`gate`) and its event's `cwd` as given (`undefined`: no `cwd` key). */
+function verdict(command: string, cwd: string | undefined, gate = dir): string {
   calls += 1;
   const event: Record<string, unknown> = {
     hook_event_name: "PreToolUse",
@@ -91,7 +106,7 @@ function verdict(command: string, cwd: string | undefined): string {
     permission_mode: "default",
   };
   if (cwd !== undefined) event["cwd"] = cwd;
-  const run = spawnSync(process.execPath, [CLI_ENTRY, "hook", "claude-code", "--as", "agent:cc"], { cwd: dir, env, encoding: "utf8", input: JSON.stringify(event) });
+  const run = spawnSync(process.execPath, [CLI_ENTRY, "hook", "claude-code", "--as", "agent:cc"], { cwd: gate, env, encoding: "utf8", input: JSON.stringify(event) });
   if (run.stdout.trim() === "" && run.status === 0) return "allow";
   const out = JSON.parse(run.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
   const decision = out.hookSpecificOutput?.permissionDecision ?? "?";
@@ -106,7 +121,7 @@ for (const name of ["HERMES_HOME", "APPROVAL_HERMES_HOME", "CLAUDE_CONFIG_DIR", 
 
 /** The hook chain's classes, with the arguments the hook passes it for an event `cwd` of `folder` (process in the root). */
 function classes(command: string, folder: string): string[] | string {
-  const result = classifyForHook(command, [], dir, [], false, folder === dir ? [] : [folder], false, { optedIn: false, roots: [], gateRoot: dir }).result;
+  const result = classifyForHook(command, [], dir, [], false, folder === dir ? [] : [folder], false, { optedIn: false, roots: [], gateRoot: dir, spellFromGateRoot: true }).result;
   return result.ok ? result.classes : `REF:${result.code}`;
 }
 
@@ -200,11 +215,28 @@ test("controls: the root, an ordinary subfolder, a parent's guarded file, anothe
 });
 
 test("fail closed: an event cwd the hook cannot place makes a relative write the guarded write", () => {
-  for (const cwd of [undefined, "", "src", join(dir, "gone")]) {
+  for (const cwd of [undefined, "", "src", "./.claude"]) {
     assert.equal(verdict("echo x > notes.md", cwd), "deny:files.write.guarded", `cwd ${String(cwd)}`);
   }
+  // An absolute cwd that is not a directory is placed as reported (no shell stands there): as its absolute twin.
+  assert.equal(verdict("echo x > notes.md", join(dir, "gone")), verdict(`echo x > ${join(dir, "gone", "notes.md")}`, dir));
+  assert.equal(verdict("echo x > settings.json", join(dir, ".claude", "gone")), verdict(`echo x > ${join(dir, ".claude", "gone", "settings.json")}`, dir));
   // An absolute write is placed whatever the cwd: unaffected.
   assert.equal(verdict(`echo x > ${join(dir, "notes.md")}`, undefined), verdict(`echo x > ${join(dir, "notes.md")}`, dir));
   // A read, and a line that writes nothing, keep their answers.
   assert.equal(verdict("git status", undefined), verdict("git status", dir));
+});
+
+test("the read and write scopes are judged from where the shell stands", () => {
+  // Another project outside both scopes: a relative read or write there is the out-of-scope one, as its absolute twin
+  // from the root is. (Under a TMPDIR that is itself a scope root, both twins are in scope and allowed alike.)
+  for (const [line, twin] of [
+    ["cat notes.txt", `cat ${join(other, "notes.txt")}`],
+    ["echo x > out.txt", `echo x > ${join(other, "out.txt")}`],
+  ] as const) {
+    assert.equal(verdict(line, other, scoped), verdict(twin, scoped, scoped), line);
+  }
+  // Controls: from the gate root itself, the same lines are in scope.
+  assert.match(verdict("cat notes.md", scoped, scoped), /^allow:/u);
+  assert.match(verdict("echo x > out.txt", scoped, scoped), /^allow:/u);
 });

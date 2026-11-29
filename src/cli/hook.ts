@@ -3966,11 +3966,19 @@ export interface WriteScopeContext {
   /**
    * Why the directory the SHELL stands in cannot be placed, where the harness
    * should have said and did not (build-2, shell-cwd): Claude Code's event
-   * `cwd` absent, relative or not a directory. A relative write then lands
+   * `cwd` absent or relative. A relative write then lands
    * where this hook cannot see, so it is the guarded write; an absolute one
    * is placed as before. Absent: the shell's directory is known.
    */
   shellCwdUnknown?: string | undefined;
+  /**
+   * The shell's directory is the event's `cwd`, which may lie in a folder of
+   * the gate (build-2, shell-cwd): a relative word is spelled again from
+   * {@link gateRoot}, as an on-line `cd` is. Absent (a harness that names the
+   * directory per call, `hook classify`, a direct caller): the directories
+   * the pass is given are its starts, as before.
+   */
+  spellFromGateRoot?: boolean | undefined;
 }
 
 /** A policy that does not opt in, or no policy at all: the list and unreadable targets only. */
@@ -5971,12 +5979,12 @@ export function refineWriteLandings(
    * is: after `cd .claude` in an earlier call, `echo x > settings.json` is
    * `.claude/settings.json`. The hook's directory stays a start where it is
    * not inside the gate root (a linked worktree's session, whose policy is
-   * the primary checkout's). Without a gate root, the hook's directory alone.
+   * the primary checkout's). Otherwise every directory given, as before.
    */
-  const gateRoot = scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
+  const gateRoot = scope.spellFromGateRoot === true && scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
   const insideGate = (path: string): boolean =>
     gateRoot !== null && [path, resolvedPath(path) ?? path].some((form) => [gateRoot, resolvedPath(gateRoot) ?? gateRoot].some((root) => form === root || form.startsWith(root.endsWith("/") ? root : `${root}/`)));
-  const starts = gateRoot === null ? here.slice(0, 1) : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd])];
+  const starts = gateRoot === null ? [...here] : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd])];
   const startForms = [...new Set([...starts, ...starts.flatMap((each) => resolvedPath(each) ?? [])])];
   /** A set of directories, or `null` where the shell may stand somewhere this pass cannot name. */
   type Standing = string[] | null;
@@ -6228,12 +6236,17 @@ export function refineWriteLandings(
    */
   const shellWord = (text: string): string =>
     /[*?[]/u.test(text) ? text.split(/([*?[\]])/u).map((part, at) => (at % 2 === 1 ? part : part.length === 0 ? "" : quote(part))).join("") : quote(text);
-  /** Is this spelling one whose direct write the classifier may class above a workspace write? Text, and a pattern by the classifier's own reading of it. */
+  /**
+   * Is this spelling one whose direct write the classifier may class above a
+   * workspace write? Text, and, where words are spelled from the gate root
+   * (the shell's own directory a folder of it), a pattern by the classifier's
+   * own reading of it.
+   */
   const guardedSpelling = (text: string): boolean =>
     protectedPathClass(text, protectedPaths) !== null ||
     isCredentialPath(text) ||
     mayNameGitDirectory(text) ||
-    (/[*?[]/u.test(text) && (movedLineClasses(`true >> ${shellWord(text)}`, text)?.length ?? 1) > 0);
+    (gateRoot !== null && /[*?[]/u.test(text) && (movedLineClasses(`true >> ${shellWord(text)}`, text)?.length ?? 1) > 0);
   const movedLines = new Map<string, ResolvedClass[] | null>();
   /** A synthetic line's classes, its words spelled from the line's start; `null` where the classifier refuses it. */
   const movedLineClasses = (text: string, path: string): ResolvedClass[] | null => {
@@ -7300,9 +7313,12 @@ function classifyForHookAsRead(
   const rewritten = refineRewrite(pushed.result, cwd);
   const scratched = refineScratchDelete(rewritten.result, roots);
   // Build-2, shell-cwd: a relative read is scoped from each directory the
-  // shell may stand in (the envelope's `cwd` beside the hook's); a segment a
-  // pass already raised is not read again, so the strictest stands.
-  const scoped = credentialCwds.filter((each) => isAbsolute(each)).reduce(
+  // shell may stand in (the envelope's `cwd` beside the hook's, where it is a
+  // directory: one that is not is the write pass's unknown directory, and a
+  // read there cannot run); a segment a pass already raised is not read
+  // again, so the strictest stands.
+  const shellDirs = credentialCwds.filter((each) => isAbsolute(each) && isDirectoryHere(each));
+  const scoped = shellDirs.reduce(
     (acc, from) => {
       const next = refineReadScope(acc.result, readRoots, from);
       return { result: next.result, notes: [...acc.notes, ...next.notes] };
@@ -7314,13 +7330,10 @@ function classifyForHookAsRead(
   // of the working directory and the scratch roots. Last in the chain because
   // it is the narrowest, and because nothing after it would re-read a segment
   // it has already tightened.
-  const written = credentialCwds.filter((each) => isAbsolute(each)).reduce(
-    (acc, from) => {
-      const next = refineWriteScope(acc.result, resolveWriteRoots(cwd), from, landings.writeTarget);
-      return { result: next.result, notes: [...acc.notes, ...next.notes] };
-    },
-    refineWriteScope(scoped.result, resolveWriteRoots(cwd), cwd, landings.writeTarget),
-  );
+  // The write scope from where the shell stands is the write-landing pass's:
+  // a relative write is spelled again from the gate root there and judged
+  // against the write roots (build-2, shell-cwd).
+  const written = refineWriteScope(scoped.result, resolveWriteRoots(cwd), cwd, landings.writeTarget);
   // APRV-502. Touches only the two skill-script rules, which no pass above
   // reads, so its place in the chain changes nothing for any other segment.
   const scripted = refineSkillScripts(written.result, cwd, protectedPaths);
@@ -10834,7 +10847,11 @@ function describeToolCallNow(
     // pass spells it again from the gate root). Where the harness should have
     // said and did not, the shell's directory is unknown: fail closed.
     const shellUnknown = shellCwd === null ? unplacedShellCwd(adapter, input) : null;
-    const callScope = shellUnknown === null ? writeScope : { ...writeScope, shellCwdUnknown: shellUnknown };
+    const callScope: WriteScopeContext = {
+      ...writeScope,
+      ...(shellUnknown === null ? {} : { shellCwdUnknown: shellUnknown }),
+      ...(shellCwd === null && adapter.kind !== "codex" && adapter.kind !== "hermes" ? { spellFromGateRoot: true } : {}),
+    };
     const refined = classifyForHook(
       raw,
       protectedPaths,
@@ -11134,6 +11151,39 @@ function describeToolCallNow(
   };
 }
 
+/** Is this absolute path a directory on this disk (a link to one included)? */
+function isDirectoryHere(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the directory the shell stands in cannot be placed from this event, or
+ * `null` when it can (build-2, shell-cwd). Only for a harness whose event
+ * `cwd` IS the shell's directory and that always sends it: Claude Code (and
+ * the Agent SDK recipe, which fills it in), Cursor (`Shell` carries `cwd`),
+ * Grok Build, and Muse when its call carries no `workdir` (its `cwd` is the
+ * session root the command runs in). There an absent or relative `cwd` is a
+ * malformed event, and the strict answer is to place no relative word. Muse
+ * with a relative `workdir` runs in a directory no field names. An absolute
+ * `cwd` that is not a directory here is placed as reported: no shell stands
+ * in it, so a relative word there writes nothing this hook must name (and
+ * every class from the hook's own directory stays). Codex binds its own
+ * directory and Hermes refuses an unbound call before this.
+ */
+function unplacedShellCwd(adapter: HarnessAdapter, input: HookInput): string | null {
+  if (adapter.kind === "codex" || adapter.kind === "hermes") return null;
+  if (adapter.shellCwdKey !== undefined && Object.hasOwn(input.toolInput, adapter.shellCwdKey)) {
+    return `the call's \`${adapter.shellCwdKey}\` is not an absolute path, so the directory the command runs in is not known`;
+  }
+  if (input.cwd.length === 0) return "the event carries no `cwd`, so the directory the shell stands in is not known";
+  if (!isAbsolute(input.cwd)) return `the event's \`cwd\` (${JSON.stringify(input.cwd)}) is not an absolute path, so the directory the shell stands in is not known`;
+  return null;
+}
+
 /**
  * The classes a shell command's PATHS take once they are resolved the way the
  * shell and the filesystem will resolve them (APRV-445 refutation B2 and L10,
@@ -11195,32 +11245,6 @@ function describeToolCallNow(
  * and every class either reading finds is added: a fold can change which
  * class a landing path takes, and both are judged.
  */
-/**
- * Why the directory the shell stands in cannot be placed from this event, or
- * `null` when it can (build-2, shell-cwd). Only for a harness whose event
- * `cwd` IS the shell's directory and that always sends it: Claude Code (and
- * the Agent SDK recipe, which fills it in), Cursor (`Shell` carries `cwd`),
- * Grok Build, and Muse when its call carries no `workdir` (its `cwd` is the
- * session root the command runs in). There an absent, relative or gone `cwd`
- * is a malformed event, and the strict answer is to place no relative word.
- * Muse with a relative `workdir` runs in a directory no field names. Codex
- * binds its own directory and Hermes refuses an unbound call before this.
- */
-function unplacedShellCwd(adapter: HarnessAdapter, input: HookInput): string | null {
-  if (adapter.kind === "codex" || adapter.kind === "hermes") return null;
-  if (adapter.shellCwdKey !== undefined && Object.hasOwn(input.toolInput, adapter.shellCwdKey)) {
-    return `the call's \`${adapter.shellCwdKey}\` is not an absolute path, so the directory the command runs in is not known`;
-  }
-  if (input.cwd.length === 0) return "the event carries no `cwd`, so the directory the shell stands in is not known";
-  if (!isAbsolute(input.cwd)) return `the event's \`cwd\` (${JSON.stringify(input.cwd)}) is not an absolute path, so the directory the shell stands in is not known`;
-  try {
-    if (statSync(input.cwd).isDirectory()) return null;
-  } catch {
-    // Absent or unreadable: not placed.
-  }
-  return `the event's \`cwd\` (${input.cwd}) is not a directory this hook can read, so where the shell stands is not known`;
-}
-
 function resolvedPathClasses(
   raw: string,
   segments: readonly ClassifiedSegment[],
