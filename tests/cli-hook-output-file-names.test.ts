@@ -1,0 +1,173 @@
+/**
+ * #729's new shape (lead ruling L67634, L67637): a guarded name on a sed
+ * line, or on a git line with an output option, takes that file's class. No
+ * sed script is parsed.
+ *
+ * - sed: the name counts in any word that is a script under BSD's or GNU's
+ *   reading of the options (the first word that is no option, each `-e` /
+ *   `--expression` value, attached forms), and anywhere on an in-place line
+ *   (`-i`, `-Ei`, `-I`, `--in-place` prefixes). A name that is only an input
+ *   file of a sed that edits nothing answers as main (`sed -n 1,40p
+ *   APPROVAL.md` is a read).
+ * - git with `--output` (any verb): a name in any word.
+ * - "Appears in": the word's text, the text with the shell's backslashes
+ *   taken out, `$'…'` decoded; folded as the protected list folds; a glob or
+ *   brace piece read by the write-pattern machinery; a piece placed from the
+ *   line's own `cd`; and, in the hook, a piece that is a symbolic link, by its
+ *   real path.
+ *
+ * Plan's read of e4870f19 (READ-APRV729-e4870f19): M1 (a GNU label ended by a
+ * blank hid a `w`), M2 (a `w` inside a `bash -c` string), M3 (`-Ei` on the
+ * approval home's env file lost policy.core), and the three shapes of plan's
+ * answer L67635.
+ *
+ * In-process hook chain (classifyForHook) in a scratch checkout under a
+ * scratch HOME; and the spawned built hook for the decisions. No line is run.
+ */
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { classifyForHook } from "../src/cli/hook.js";
+
+const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
+const base = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-output-file-names-")));
+after(() => rmSync(base, { recursive: true, force: true }));
+const HOME = join(base, "home");
+process.env["HOME"] = HOME;
+for (const name of ["HERMES_HOME", "APPROVAL_HERMES_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_SCRATCHPAD_DIR", "CLAUDE_CODE_SCRATCHPAD_DIR", "APPROVAL_HUMAN"]) delete process.env[name];
+const ws = join(HOME, "ws");
+mkdirSync(ws, { recursive: true });
+spawnSync("git", ["init", "-q"], { cwd: ws });
+for (const path of ["APPROVAL.md", "README.md", "f", ".approval/env", ".claude/settings.json"]) {
+  mkdirSync(dirname(join(ws, path)), { recursive: true });
+  writeFileSync(join(ws, path), "x\n", "utf8");
+}
+// A link whose own name is not guarded (the lead's link close, L67637).
+symlinkSync("APPROVAL.md", join(ws, "lnk"));
+const WS = realpathSync(ws);
+
+/** The hook chain's classes, or `REF:<code>` for a refused line. */
+function classes(command: string): string[] {
+  const result = classifyForHook(command, [], WS).result;
+  return result.ok ? [...result.classes] : [`REF:${result.code}`];
+}
+
+/** Each line takes policy.core (a guarded write the line names). */
+const CORE: readonly string[] = [
+  // M1: a GNU label ended by a blank.
+  "sed -i 'b x w APPROVAL.md' README.md",
+  "sed -Ei 'b x w APPROVAL.md' README.md",
+  "sed -Ei 'b x w .claude/settings.json' README.md",
+  "sed -Ei -e 'b x w APPROVAL.md' -e ':x' README.md",
+  "sed -i -e 'b x w APPROVAL.md' -e ':x' README.md",
+  "sed --in-place 't x w APPROVAL.md' README.md",
+  "sed -i 's/a/b/;t x w APPROVAL.md' README.md",
+  // M2: inside a -c string, the dropped backslash.
+  "bash -c \"sed -i '' 's/a\\/b/w/;w APPROVAL.md' README.md\"",
+  "bash -c \"sed -Ei 's/a\\/b/w/;w APPROVAL.md' README.md\"",
+  "sh -c \"sed -Ei '/a\\/b/s/x/y/w APPROVAL.md' README.md\"",
+  // M3: the approval home's env file, in place by a cluster.
+  "sed -Ei s/a/b/ .approval/env",
+  "sed -nEi s/a/b/ .approval/env",
+  // Plan's three shapes (L67635): case, a split inside -c, a glob or brace piece.
+  "sed -n 'w approval.md' f",
+  "bash -c \"sed -i '' 'w APPR''OVAL.md' f\"",
+  "sed -n w\\ {APPROVAL,x}.md f",
+  // S3's two survivors at e4870f19.
+  'sed -i "s/a/b/;1a $T;w APPROVAL.md" README.md',
+  "sed -i '' $'1a\\\\\\nfoo\\nw APPROVAL.md' README.md",
+  // Escapes and splits.
+  "sed -n $'w \\x41PPROVAL.md' f",
+  "sed -n 'w APPR''OVAL.md' f",
+  'sed -n "w APPROVAL\\.md" f',
+  // A name completed by the line's own cd.
+  "cd .claude && sed -n 'w settings.json' f",
+  "cd .claude && sed -i 'b x w settings.json' ../README.md",
+  // git with an output option: a name in any word.
+  "git log --output=APPROVAL.md",
+  "git log -p --output=out.txt -- APPROVAL.md",
+];
+
+/** Lines that answer as main does (reads of a guarded file, git without an output option). */
+const AS_MAIN: readonly (readonly [string, string[]])[] = [
+  ["sed -n 1,40p APPROVAL.md", ["read.shell"]],
+  ["sed -n 5p .claude/settings.json", ["read.shell"]],
+  ["git log -p -- APPROVAL.md", ["read.shell"]],
+  ["git diff --stat APPROVAL.md", ["read.shell"]],
+  ["sed -n 'p' README.md", ["read.shell"]],
+];
+
+test("a guarded name in a script word, or anywhere on an in-place line, takes policy.core", () => {
+  const wrong: string[] = [];
+  for (const line of CORE) {
+    const got = classes(line);
+    if (!got.includes("policy.core") && !got.includes("REF:unclassified")) wrong.push(`${line}: ${got.join(",")}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("a glob piece that can name a guarded file takes the guarded answer", () => {
+  const got = classes("sed -n w\\ APPROV* f");
+  assert.ok(got.includes("policy.core") || got.includes("files.write.guarded"), got.join(","));
+});
+
+test("a piece that is a link takes its real file's class (hook)", () => {
+  assert.ok(classes("sed -n 'w lnk' f").includes("policy.core"), classes("sed -n 'w lnk' f").join(","));
+});
+
+test("M3: every in-place spelling of the env file carries what its -i twin carries", () => {
+  for (const spelling of ["-Ei", "-nEi", "-ri", "-zi", "-E -i", "--in-place -E"]) {
+    const got = classes(`sed ${spelling} s/a/b/ .approval/env`);
+    const twin = classes("sed -i s/a/b/ .approval/env");
+    for (const cls of twin) assert.ok(got.includes(cls), `${spelling}: ${got.join(",")} lacks ${cls}`);
+  }
+});
+
+test("reads of a guarded file and git without an output option answer as main", () => {
+  for (const [line, expected] of AS_MAIN) assert.deepEqual(classes(line), expected, line);
+});
+
+// The spawned built hook: decisions under a policy whose default and read.* are autonomous.
+function runCli(args: string[], cwd: string, input = ""): { code: number; stdout: string; stderr: string } {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME };
+  delete env["APPROVAL_HUMAN"];
+  const result = spawnSync(process.execPath, [CLI_ENTRY, ...args], { cwd, encoding: "utf8", env, input });
+  assert.equal(result.error, undefined, `spawn failed: ${String(result.error)}`);
+  return { code: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
+}
+
+let calls = 0;
+function hookVerdict(dir: string, command: string): string {
+  calls += 1;
+  const body = JSON.stringify({ hook_event_name: "PreToolUse", session_id: "names", tool_use_id: `names-${String(calls)}`, cwd: dir, tool_name: "Bash", tool_input: { command } });
+  const run = runCli(["hook", "claude-code", "--as", "agent:cc", "--dir", dir, "--timeout", "1s"], dir, body);
+  assert.equal(run.code, 0, run.stderr);
+  const nested = (JSON.parse(run.stdout) as { hookSpecificOutput?: Record<string, unknown> }).hookSpecificOutput ?? {};
+  const permission = String(nested["permissionDecision"]);
+  if (permission !== "deny") return permission;
+  const why = String(nested["permissionDecisionReason"]);
+  return `deny ${why.slice(0, why.indexOf(":"))}`;
+}
+
+test("the built hook refuses the M1, M2 and M3 originals and allows the reads", () => {
+  const policy = ["# Policy", "", "```yaml approval-policy", 'version: "0.1"', "defaults:", "  autonomy: autonomous", '  approval_ttl: "1h"', "  on_expiry: reject", "classes:", "  read.*:", "    autonomy: autonomous", "  files.write.workspace:", "    autonomy: autonomous", "  policy.core:", "    autonomy: human-only", "  account.credential:", "    autonomy: manual", "```", ""].join("\n");
+  writeFileSync(join(WS, "APPROVAL.md"), policy, "utf8");
+  const attested = runCli(["policy", "attest", "--as", "human:alice"], WS);
+  assert.equal(attested.code, 0, attested.stderr);
+  const wrong: string[] = [];
+  for (const line of ["sed -Ei 'b x w APPROVAL.md' README.md", "bash -c \"sed -Ei 's/a\\/b/w/;w APPROVAL.md' README.md\"", "sed -Ei s/a/b/ .approval/env"]) {
+    const verdict = hookVerdict(WS, line);
+    if (!verdict.startsWith("deny")) wrong.push(`${line}: ${verdict}`);
+  }
+  for (const line of ["sed -n 1,40p APPROVAL.md", "sed -n 5p .claude/settings.json", "git log -p -- APPROVAL.md", "git diff --stat APPROVAL.md"]) {
+    const verdict = hookVerdict(WS, line);
+    if (verdict !== "allow") wrong.push(`${line}: ${verdict}, expected allow`);
+  }
+  assert.deepEqual(wrong, []);
+});
