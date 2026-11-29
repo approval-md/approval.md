@@ -238,6 +238,30 @@ test("review-a's second read (S1, S2): an in-place script's w targets come from 
   ]);
 });
 
+test("the w parse reads only a script that is the shell's bytes: a backslash kept in double quotes cannot hide a w", () => {
+  // Inside double quotes the lexer drops the backslash of `\/`, which the
+  // shell keeps: sed is handed `s/a\/b/w/;w APPROVAL.md`, an s with no flag
+  // and then the command `w APPROVAL.md` (this Mac's sed wrote the file). The
+  // lexer's text `s/a/b/w/;w APPROVAL.md` parses as an s whose w flag takes
+  // the rest of the line, a file named `/;w APPROVAL.md`. Such a script keeps
+  // main's every-word reading.
+  holdAll([
+    ['sed -i "" "s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" "s/x\\/y/w/;w .claude/settings.json" README.md', "policy.core"],
+    ['sed -i "" "s|a\\|b|w|;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -Ei "" "s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" -e "s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" -e"s/a\\/b/w/;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" "s/a\\/b/w/;w .approval/log/events.jsonl" README.md', "log.mutate"],
+    // GNU's file reading of the script word stays judged (main's operand pass).
+    ["sed -Ei '' APPROVAL.md README.md", "policy.core"],
+    ["sed -i '' APPROVAL.md README.md", "policy.core"],
+    ["sed -I '' x APPROVAL.md", "policy.core"],
+  ]);
+  // A double-quoted script that IS the shell's bytes is still parsed: main's answer.
+  assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
+});
+
 test("everyday sed lines answer as on main defb3f70, the in-place clusters as the workspace writes they are", () => {
   // Read from main's build in this fixture, except the clusters main read as reads (M1), whose read.shell rides beside.
   const want: Readonly<Record<string, string>> = {
