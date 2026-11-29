@@ -277,6 +277,10 @@ test("main's own passes keep main's w reading, a $ alone leaves a script parsed,
     "sed -i 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
     'sed -i "s/v=.*/v=${VER}/" README.md': "vcs.history.rewrite",
+    // Both programs read `APPROVAL` as the script here (and fail: this Mac's sed, invalid command code A):
+    // no file `APPROVAL`, so no backup `APPROVAL.md`.
+    "sed -i.md APPROVAL README.md": "files.write.workspace",
+    "sed --in-place=.md APPROVAL README.md": "files.write.workspace",
   };
   const changed: string[] = [];
   for (const [line, classes] of Object.entries(asMain)) {
