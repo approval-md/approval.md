@@ -18,6 +18,7 @@ import { test } from "node:test";
 
 import { globSegmentMatches, mayNameGitDirectory } from "../src/core/command-class.js";
 import { foldNameLower } from "../src/core/name-fold.js";
+import { leastOfThree, spelling } from "./cost-runner.js";
 
 /** The matcher this replaced, from src/core/command-class.ts at a521a91d: the oracle. */
 function oracleSegmentMatches(pattern: string, name: string): boolean {
@@ -269,6 +270,8 @@ test("cost: a long `*` run is matched in bounded CPU time", () => {
       mayNameGitDirectory(`x/${pattern}/y`);
     }
   });
+  // Measuring only (#720's list): the reading, printed before it is judged.
+  console.log(`# cost-line: CGS long star run: ${ms.toFixed(1)} CPU ms (bound 500, not stretched; node ${process.version})`);
   assert.ok(ms < 500, `${ms.toFixed(1)} CPU ms, bound 500`);
 });
 
@@ -287,18 +290,50 @@ test("cost: a run of unclosed `[` is scanned once, not once per `[` (codex S1 on
       }
     }
   });
+  // Measuring only (#720's list): the reading, printed before it is judged.
+  console.log(`# cost-line: CGS unclosed bracket runs: ${ms.toFixed(1)} CPU ms (bound 500, not stretched; node ${process.version})`);
   assert.ok(ms < 500, `${ms.toFixed(1)} CPU ms, bound 500`);
 });
 
-test("cost: a class of many members is matched in bounded CPU time", () => {
-  const names = Array.from({ length: 20 }, (_, index) => `${"a".repeat(5_000)}Y${String(index)}`);
-  const ms = cpuMs(() => {
-    for (const members of [5_000, 50_000]) {
-      for (const name of names) assert.equal(globSegmentMatches(`*[${"z".repeat(members)}]X`, name), false);
+/**
+ * The class-of-many-members block at `size` (the names' run of `a`, and the
+ * smaller class; the larger is ten times it), spelled for its `k`-th call: k =
+ * 0 as the test writes it, each further k the pattern's last letter changed
+ * (review-a's N2 on #720), the same shape and length. The text is built
+ * before it is timed; with `check` each answer is asserted.
+ */
+function classBlock(size: number, k: number, check: boolean): () => void {
+  const names = Array.from({ length: 20 }, (_, index) => `${"a".repeat(size)}Y${String(index)}`);
+  const patterns = [size, size * 10].map((members) => `*[${"z".repeat(members)}]${spelling("X", k).toUpperCase()}`);
+  return () => {
+    for (const pattern of patterns) {
+      for (const name of names) {
+        const matched = globSegmentMatches(pattern, name);
+        if (check) assert.equal(matched, false);
+      }
     }
-  });
+  };
+}
+
+test("cost: a class of many members is matched in bounded CPU time", () => {
+  const block = (k: number): (() => void) => classBlock(5_000, k, true);
   // A guard: the `.git` reader tests each character with one cached
   // one-character expression, so this was never P x N. About 7 CPU ms here
   // (#680's walk); the bound is 20x.
-  assert.ok(ms < 150, `${ms.toFixed(1)} CPU ms, bound 150`);
+  // It keeps its fixed bound (#720's list, section E): CI read it at 1.46
+  // times plain patterns of the same lengths, but no walk of it was ever
+  // measured (it was never P x N), so no ratio can be shown to sit under
+  // half of one. The bound is unchanged; since #720 the reading is the least
+  // of three readings of the block, because one cold call read up to three
+  // times a warm one and reddened unchanged code on slow runners. Each
+  // reading spells its patterns its own way (review-a's N2 on #720), so a
+  // cost paid only on a pattern's first reading is paid by every reading.
+  // It stays on its fixed 150 CPU ms after #720's fold (the seat's ruling): a
+  // control of the block at a thirty-second reads under a millisecond (0.568
+  // CPU ms on CI), too small to carry a bound of its own, and its walk could
+  // only be shown by arithmetic. CI read the cell at 27.6 and 7.8 CPU ms on
+  // the least of three (run 46152103873), 5.4 and 19 times under 150.
+  const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
+  console.log(`# cost-line: CGS class of many members: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound 150, not stretched; node ${process.version})`);
+  assert.ok(least < 150, `the least of 3 readings ${least.toFixed(1)} CPU ms, bound 150`);
 });
