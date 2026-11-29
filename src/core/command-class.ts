@@ -7392,6 +7392,35 @@ function namesUploadPack(ctx: RuleContext): boolean {
   );
 }
 
+const NPM_LIST_ROW: Refinement = { class: "read.shell", rule: "npm-list" };
+
+/** `npm config`'s verbs that only read the configuration. */
+const NPM_CONFIG_READS: readonly string[] = ["get", "list", "ls"];
+
+/**
+ * The package managers' read row, unless the line runs a program npm takes
+ * from its configuration, or writes that configuration (the sweep after
+ * review-a's M1 on #721): `npm config edit` runs the editor (`--editor=<prog>`
+ * names it on the line; npm 11.19.1 ran a marker so), `npm help` with the
+ * browser viewer runs the browser (`--browser=<prog>`), and `npm config set`
+ * or `delete` (any verb but get, list and ls) writes the file npm reads
+ * `editor`, `browser` and `script-shell` from, the last of which every later
+ * `npm run` runs.
+ */
+function refineNpmList(ctx: RuleContext): Refinement {
+  if (ctx.sub === "config") {
+    const verb = ctx.positionals[1];
+    if (verb === "edit") return { opaque: `${ctx.bin} config edit runs the editor, which --editor or the configuration names` };
+    if (verb !== undefined && !NPM_CONFIG_READS.includes(verb)) {
+      return { opaque: `${ctx.bin} config ${verb} writes the configuration ${ctx.bin} takes the programs it runs from (editor, browser, script-shell)` };
+    }
+  }
+  if (ctx.sub === "help" && ctx.args.some((arg) => namesLongOption(arg, "--viewer") || namesLongOption(arg, "--browser"))) {
+    return { opaque: `${ctx.bin} help --viewer or --browser runs the browser it names, or the configured one` };
+  }
+  return NPM_LIST_ROW;
+}
+
 /** OpenSSL's options that load a module (a shared library) into the command, spelled `-x`, `--x` or `-x=v`. */
 const OPENSSL_MODULE_OPTIONS: readonly string[] = ["engine", "provider", "provider-path"];
 
@@ -9175,7 +9204,7 @@ export const COMMAND_RULES: readonly CommandRule[] = [
   { id: "npm-remove", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["uninstall", "remove", "rm", "un"], class: "deps.remove" },
   { id: "npm-link", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["link"], class: "deps.add" },
   { id: "npm-network", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["audit", "outdated", "view", "search", "info", "login", "whoami"], class: "network.call" },
-  { id: "npm-list", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["ls", "list", "config", "help"], class: "read.shell" },
+  { id: "npm-list", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["ls", "list", "config", "help"], class: "read.shell", refine: refineNpmList },
   { id: "npm-script", bins: ["npm", "pnpm", "yarn", "bun"], subs: ["run", "run-script", "test", "start", "build", "lint", "exec"], class: "files.write.workspace" },
 
   // -- harness self-update (APRV-228) --------------------------------------
