@@ -5809,18 +5809,36 @@ export function readWriteTargets(bin: string, args: readonly string[]): string[]
 }
 
 /**
- * The first of sed's letters that take a value (`e`, `f`, `i`, `I`) in a
- * short option word, and the rest of the word after it (its attached value):
- * `-ne` is `e` with nothing joined, `-Ei.bak` is `i` with `.bak`. The letters
- * before it are flags sed takes alone (`E H a l n r s u z`) or ones it does
- * not know, which change nothing here: the word is still read as that
- * option (fail closed). Null for a long option, a word that is no option,
- * and a cluster with none of the four.
+ * BSD's reading of a short option word, letter by letter: the first of its
+ * letters that take a value (`e`, `f`, `i`, `I`), and the rest of the word
+ * after it (its attached value): `-ne` is `e` with nothing joined, `-Ei.bak`
+ * is `i` with `.bak`. The letters before it are flags BSD takes alone
+ * (`E H a l n r u`) or ones it does not know, which change nothing here: the
+ * word is still read as that option (fail closed). `gnuLength` says an `l`
+ * came first: GNU's `-l` takes the rest of the word as its value (`-l5e` is
+ * `-l 5e` to GNU, and `-le` is `-l e`), so GNU reads no `e`, `f` or `i`
+ * there ({@link sedGnuShort}). Null for a long option, a word that is no
+ * option, and a cluster with none of the four.
  */
-function sedShortValue(arg: string): { letter: string; rest: string } | null {
+function sedShortValue(arg: string): { letter: string; rest: string; gnuLength: boolean } | null {
   if (!arg.startsWith("-") || arg.startsWith("--")) return null;
   const at = arg.search(/[efiI]/u);
-  return at === -1 ? null : { letter: arg[at] as string, rest: arg.slice(at + 1) };
+  return at === -1 ? null : { letter: arg[at] as string, rest: arg.slice(at + 1), gnuLength: arg.slice(1, at).includes("l") };
+}
+
+/**
+ * GNU's reading of a short option word, letter by letter: the first of its
+ * letters that take a value (`e`, `f`, `l`, and `i` with an optional joined
+ * suffix), the rest of the word after it, and whether it takes the next word
+ * (an `e`, `f` or `l` with nothing joined). GNU has no `-I`. Null where it
+ * has none of them.
+ */
+function sedGnuShort(arg: string): { letter: string; rest: string; next: boolean } | null {
+  if (!arg.startsWith("-") || arg.startsWith("--")) return null;
+  const at = arg.search(/[efil]/u);
+  if (at === -1) return null;
+  const rest = arg.slice(at + 1);
+  return { letter: arg[at] as string, rest, next: arg[at] !== "i" && rest.length === 0 };
 }
 
 /**
@@ -5896,11 +5914,15 @@ function sedReading(args: readonly string[]): { files: string[]; bsd: string; gn
       files.add(arg);
       continue;
     }
-    const inPlace = sedInPlace(arg);
-    if (inPlace !== null) gnu = inPlace.suffix;
-    else if (arg.startsWith("--")) {
-      if (!arg.includes("=") && (spellsLongOption(arg, "--expression", 3) || spellsLongOption(arg, "--file", 3))) at += 1;
-    } else if (sedShortValue(arg)?.rest === "") at += 1;
+    if (arg.startsWith("--")) {
+      const inPlace = sedInPlace(arg);
+      if (inPlace !== null) gnu = inPlace.suffix;
+      else if (!arg.includes("=") && (spellsLongOption(arg, "--expression", 3) || spellsLongOption(arg, "--file", 3))) at += 1;
+      continue;
+    }
+    const short = sedGnuShort(arg);
+    if (short?.letter === "i") gnu = short.rest;
+    else if (short?.next === true) at += 1;
   }
   return { files: [...files].filter((file) => file.length > 0 && file !== "-"), bsd, gnu };
 }
@@ -6183,14 +6205,17 @@ function sedScripts(args: readonly string[]): string[] {
       ? all ? spellsLongOption(arg, "--file", 3) : arg === "--file" || arg.startsWith("--file=")
       : short?.letter === "f" && (all || /^-[nEralsuz]*f/u.test(arg));
     const joined = long ? (arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : undefined) : short !== null && short.rest.length > 0 ? short.rest : undefined;
-    if (expression || file) afterScriptOption ||= first === undefined;
+    // BSD reads `-le X` as `-l -e X` and GNU as `-l e`, X its first word (or
+    // its script): both readings, the value a script and nothing used up.
+    const gnuLength = all && short?.gnuLength === true;
+    if ((expression || file) && !gnuLength) afterScriptOption ||= first === undefined;
     if (expression) {
       const value = joined ?? args[at + 1];
       if (value !== undefined) scripts.push(value);
-      if (joined === undefined) at += 1;
+      if (joined === undefined && !gnuLength) at += 1;
     } else if (file) {
-      fromFile = true;
-      if (all ? joined === undefined : arg === "-f" || arg === "--file") at += 1;
+      fromFile ||= !gnuLength;
+      if (!gnuLength && (all ? joined === undefined : arg === "-f" || arg === "--file")) at += 1;
     } else if (all && sedInPlace(arg)?.next === true) {
       // BSD sed's `-i` takes the next word as its suffix (`-i ""`, `-i .bak`)
       // and GNU's takes none, so that word is read both ways: a suffix, and

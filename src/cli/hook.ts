@@ -11694,8 +11694,9 @@ function resolvedPathClassesAsRead(
     } else if (bin === "sed" && sedEditsInPlace(shape.args)) {
       // The classifier's in-place and file readings (review-a's M1 on #729,
       // and the coordinator's read): BSD's `-I`, a GNU prefix, and every word
-      // either sed edits, the script word over-included.
-      for (const operand of sedFileOperands(shape.args)) judgeWrite(operand);
+      // either sed edits, beside this pass's own operands (a union; the script
+      // word over-included).
+      for (const operand of new Set([...operands, ...sedFileOperands(shape.args)])) judgeWrite(operand);
     } else if (bin === "dd") {
       for (const arg of shape.args) {
         if (arg.startsWith("of=")) judgeWrite(arg.slice(3));
