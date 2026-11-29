@@ -201,7 +201,8 @@ test("the sweep: an output named by an option or a landing is judged with its tr
     ["tsc --outFile=APPROVAL.md", "APPROVAL.md"],
     ["vitest run --outputFile=.approval/log/events.jsonl", ".approval/log/events.jsonl"],
     ["jest --outputFile=APPROVAL.md", "APPROVAL.md"],
-    ["cd .claude && file -C -m x", ".claude/x.mgc"],
+    // A new name under .claude is a workspace write on main (only its named files are guarded): the log folder is.
+    ["cd .approval/log && file -C -m x", ".approval/log/magic.mgc"],
   ];
   for (const [line, file] of rows) covers(line, `echo x > ${file}`);
   holds("tar --create --file=APPROVAL.md README.md", "policy.core");
@@ -216,14 +217,18 @@ test("the coordinator's security reads: gh's words in any order, named download 
     ["gh release -R o/r download --output=APPROVAL.md v1", "APPROVAL.md"],
     ["gh release download --skip-existing -D .claude v1", ".claude/settings.json"],
     // The real-program differential: sed -i's backup suffix (GNU reads a `*` as the file's name), file -C's magic.mgc.
-    ["sed -i'.claude/*' 's/a/b/' README.md", ".claude/README.md"],
+    ["sed -i'.claude/*' 's/a/b/' settings.json", ".claude/settings.json"],
+    // BSD's backup is the file and the suffix joined: .clau + de/settings.json is .claude/settings.json.
+    ["sed -i de/settings.json s/a/b/ .clau", ".claude/settings.json"],
     ["sed --in-place='.approval/log/*' 's/a/b/' events.jsonl", ".approval/log/events.jsonl"],
-    ["cd .claude && file -C -m ../src/a.ts", ".claude/magic.mgc"],
+    ["cd .approval/log && file --compile -m x", ".approval/log/magic.mgc"],
     // The fourth to sixth reads: long-option prefixes, letters in a cluster before -i, words after --, wget's host folder.
-    ["sed --in='.claude/*' 's/a/b/' README.md", ".claude/README.md"],
-    ["sed -bi'.claude/*' 's/a/b/' README.md", ".claude/README.md"],
-    ["sed -i'.claude/*' -- 's/a/b/' -notes.md", ".claude/-notes.md"],
-    ["cd .claude && file --comp -m ../src/a.ts", ".claude/magic.mgc"],
+    ["sed --in=de/settings.json s/a/b/ .clau", ".claude/settings.json"],
+    ["sed -bide/settings.json s/a/b/ .clau", ".claude/settings.json"],
+    ["sed -i de/settings.json -- s/a/b/ -/../.clau", ".claude/settings.json"],
+    ["cd .approval/log && file --comp -m x", ".approval/log/magic.mgc"],
+    ["gh run download --skip-existing --dir=.claude 1", ".claude/settings.json"],
+    ["npx eslint --output-file=$D/APPROVAL.md src", "APPROVAL.md"],
     ["F=APPROVAL.md; npx eslint --output-file=$F src", "APPROVAL.md"],
     ["npx eslint --output-file={APPROVAL.md,x} src", "APPROVAL.md"],
     // Named folders a download writes into (main's own reading, unchanged).
@@ -243,7 +248,9 @@ test("the coordinator's security reads: gh's words in any order, named download 
   holds("curl --frobnicate -o .approval/log/events.jsonl https://x.invalid/a", "log.mutate");
   holds("wget --frobnicate -O .approval/log/events.jsonl https://x.invalid/a", "log.mutate");
   // file takes any unique prefix of --compile (file 5.41 here: --co compiled, --c was refused).
-  covers("cd .claude && file --co -m ../src/a.ts", "echo x > .claude/magic.mgc");
+  covers("cd .approval/log && file --co -m x", "echo x > .approval/log/magic.mgc");
+  holds("cd .approval/log && file --co -m x", "log.mutate");
+  holds("sed -i de/settings.json s/a/b/ .clau", "policy.core");
   // A gh flag before the noun is refused on main (unclassified); a refusal, or the folder's class.
   const ghFirst = hook("gh -R o/r run download --dir=.claude 1");
   assert.ok(typeof ghFirst === "string" || ghFirst.includes("policy.core"), JSON.stringify(ghFirst));
