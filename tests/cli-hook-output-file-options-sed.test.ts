@@ -266,6 +266,19 @@ test("the w parse reads only a script that is the shell's bytes: a backslash kep
   assert.deepEqual(hook("cd .claude && sed -i '' 's/the settings.json wording/new/' ../README.md"), ["read.shell", "files.write.workspace"]);
   // A double-quoted script that IS the shell's bytes is still parsed: main's answer.
   assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
+  // An expansion outside a regex or replacement may end what the parse read
+  // as one text: with T=$'y\n', GNU sed 4.9 ends `1a $T` at the newline and
+  // runs `;w APPROVAL.md` (the container wrote APPROVAL.md; a label's value
+  // with a newline did the same). Such a script keeps the every-word reading.
+  holdAll([
+    ['sed -i "1a $T;w APPROVAL.md" README.md', "policy.core"],
+    ["T=$'y\\n'; sed -i \"1a $T;w APPROVAL.md\" README.md", "policy.core"],
+    ['sed "1i $T;w APPROVAL.md" -e p README.md', "policy.core"],
+    ['sed -i "" "# $C;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" "s/a/b/;w ${X}APPROVAL.md" README.md', "policy.core"],
+  ]);
+  // An expansion inside a regex or a replacement, with every w target literal, is still parsed.
+  assert.deepEqual(hook("sed -i '' 's#path = .*#path = \"'$P'/w\"#' notes.md"), ["files.write.workspace", "files.write.guarded"]);
 });
 
 test("main's own passes keep main's w reading, a $ alone leaves a script parsed, and each program's backup takes its own suffix", () => {
