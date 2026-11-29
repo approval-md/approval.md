@@ -482,6 +482,13 @@ test("symlinked stands: a relative delete, copy or write takes the strictest of 
     // Only the lexical reading finds these: a copy's source is no landing, so the write pass does not judge it, and its text names no guarded folder.
     [claudeOut, "../settings.json", join(dir, ".claude", "settings.json"), join(home, "settings.json")],
     [workflowsOut, "../ci.yml", join(dir, ".github", "workflows", "ci.yml"), join(home, "ci.yml")],
+    // From inside the gate, a word that climbs out, by `..`, by `~` and through a link out: judged where it lands.
+    [join(dir, "src"), "../../.ssh/id_ed25519", join(home, ".ssh", "id_ed25519"), join(home, ".ssh", "id_ed25519")],
+    [join(dir, "src"), "~/.ssh/id_ed25519", join(home, ".ssh", "id_ed25519"), join(home, ".ssh", "id_ed25519")],
+    [join(dir, "src"), "../../other/notes.txt", join(other, "notes.txt"), join(other, "notes.txt")],
+    [outOfGate, "../.ssh/id_ed25519", join(dir, ".ssh", "id_ed25519"), join(home, ".ssh", "id_ed25519")],
+    // A copy's source inside the gate is no landing of the write pass: the guarded list judges it here.
+    [join(dir, ".git"), "config", join(dir, ".git", "config"), join(dir, ".git", "config")],
     [intoSub, "../id_ed25519", join(home, "id_ed25519"), join(home, ".ssh", "id_ed25519")],
     [sshOut, "../id_ed25519", join(home, ".ssh", "id_ed25519"), join(home, "id_ed25519")],
     [sshIn, "../id_ed25519", join(home, ".ssh", "id_ed25519"), join(dir, "id_ed25519")],
