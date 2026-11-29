@@ -10367,6 +10367,40 @@ function wrappedProgram(basename: string, args: readonly string[]): WrappedProgr
   return { kind: "none", at: -1, basename };
 }
 
+/**
+ * Where in `args` the program a segment runs behind words the classifier has
+ * no rule for starts ({@link wrappedProgram}: `nice cp`, `stdbuf -o0 tee`,
+ * `command -p rm`), or -1: the segment's own program has a rule or a copy
+ * table, or no word after it is a program the classifier knows. For the
+ * hook's resolved pass (review-b's S1 and N2 on #714), which judges that
+ * program's own line beside the wrapped one.
+ */
+export function wrappedProgramIndex(bin: string, args: readonly string[]): number {
+  const found = wrappedProgram(pathSegments(bin).slice(-1)[0] ?? bin, args);
+  return found.kind === "none" ? -1 : found.at;
+}
+
+/**
+ * The words a copy program's argv WRITES as its table reads them ({@link
+ * copyPlan}): its destinations, the files an option names as written
+ * (rsync's `--log-file=`) and the directories any name may land in. With
+ * an option the table does not know, only the `-t`/`--target-directory`
+ * values (review-b's M2 on #714: those are destinations whatever else the
+ * argv holds). `null` where `program` has no table or a word may still
+ * become an option. For the hook's resolved pass, where the program's own
+ * line is refused (`install` has a table and no rule): the words it writes
+ * are judged as writes, and the words it reads are not (review-b's S1 on
+ * #714).
+ */
+export function copyWrittenWords(program: string, args: readonly string[]): string[] | null {
+  const name = pathSegments(program).slice(-1)[0] ?? program;
+  if (COPY_OPTION_TABLES[name] === undefined) return null;
+  const plan = copyPlan(name, args);
+  if (plan === null || copyArgvUnknown(args) !== null) return null;
+  if (plan.unknown !== null) return plan.targets === undefined || plan.targets.length === 0 ? null : [...new Set(plan.targets)];
+  return [...new Set([...plan.dests, ...plan.files, ...plan.anyName])];
+}
+
 function credentialWrites(
   basename: string,
   args: readonly string[],
@@ -17705,6 +17739,13 @@ export interface CommandSegmentShape {
   args: string[];
   /** What the shell may still do to each of `args` (APRV-511 fix round 3). */
   argFlags: ArgExpansion[];
+  /**
+   * Does each of `args` hold a `$` the shell reads as text (single-quoted,
+   * escaped: {@link LexWord.literalDollars})? `'$X'` and `"$X"` have the same
+   * text; only the second expands. Read by the hook's program line behind a
+   * wrapper (review-b's S1 on #714). Absent: every `$` may be text.
+   */
+  argLiteralDollars?: boolean[];
   writes: string[];
   /** Paths read through `<` (APRV-445 recheck 3, SF3c). */
   reads: string[];
@@ -17802,6 +17843,7 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       bin: words[cursor] ?? null,
       args: words.slice(cursor + 1),
       argFlags: segment.words.slice(cursor + 1).map((word) => ({ splits: word.splits, expands: word.expands })),
+      argLiteralDollars: segment.words.slice(cursor + 1).map((word) => (word.literalDollars?.length ?? 0) > 0),
       writes: segment.redirects
         .filter((redirect) => redirect.op !== "<")
         .map((redirect) => redirect.target.text)
