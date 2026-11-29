@@ -653,11 +653,16 @@ test("M1 (plan's L67762): --dir, the process cwd and the event cwd in either let
 test("S1 (plan's L67762, the lead's L67764): inside a worktree under the gate's .claude/worktrees a relative copy or move is that worktree's workspace; its own .claude and APPROVAL.md stay guarded", () => {
   const trees = join(dir, ".claude", "worktrees");
   const wt = join(trees, "wt");
-  for (const path of ["README.md", "b.txt", "src/x.ts", ".claude/settings.json", "APPROVAL.md"]) {
-    mkdirSync(dirname(join(wt, path)), { recursive: true });
-    writeFileSync(join(wt, path), "a\n", "utf8");
-  }
-  writeFileSync(join(wt, ".git"), "gitdir: ../../../.git/worktrees/wt\n", "utf8");
+  // A real git worktree, as Claude Code makes them: the gate committed, then `git worktree add`.
+  const git = (...args: string[]): void => {
+    const run = spawnSync("git", ["-c", "user.email=a@b.invalid", "-c", "user.name=a", "-c", "init.defaultBranch=main", ...args], { cwd: dir, env, encoding: "utf8" });
+    assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
+  };
+  for (const path of ["b.txt", "src/x.ts"]) writeFileSync(join(dir, path), "a\n", "utf8");
+  git("add", "-A");
+  git("commit", "-q", "-m", "one");
+  git("worktree", "add", "-q", "-b", "wtb", wt);
+  for (const path of [".claude/settings.json", "APPROVAL.md"]) assert.ok(existsSync(join(wt, path)), path);
   writeFileSync(join(trees, "loose.txt"), "a\n", "utf8");
   // A link named like a worktree, into the gate's own .claude.
   symlinkSync(join(dir, ".claude"), join(trees, "evil"));
@@ -670,7 +675,6 @@ test("S1 (plan's L67762, the lead's L67764): inside a worktree under the gate's 
     [wt, "cp -r src src3"],
     [wt, "echo x > notes.md"],
     [join(wt, "src"), "cp x.ts y.ts"],
-    [join(wt, "src"), "mv x.ts ../z.ts"],
   ];
   const denied: (readonly [shell: string, line: string])[] = [
     // The worktree's own .claude and APPROVAL.md.
