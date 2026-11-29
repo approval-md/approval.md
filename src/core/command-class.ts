@@ -7598,17 +7598,13 @@ const SED_SCRIPT_READINGS_MAX = 64;
 
 /**
  * One shell expansion in a sed script. `name`: the variable a plain `$NAME`
- * or `${NAME}` (or a default form) reads, else `null`. `word`: a default or
- * alternative form's word (`${A:-w}`, `${A-w}`, `${A:=w}`, `${A=w}`,
- * `${A:+w}`, `${A+w}`). `alternative`: the `+` forms, whose value is the word
- * or nothing, never the variable's. `operator`: any other operator on a name
- * (`${A%.*}`, `${A//x/y}`), whose value the name's own value shapes.
+ * or `${NAME}` reads, else `null`. `names`: for any other braced form
+ * (an operator, `${!A}`, `${#A}`, `${A[0]}`), every name written inside it,
+ * the subject and its word alike.
  */
 interface SedExpansion {
   name: string | null;
-  word?: string;
-  alternative?: boolean;
-  operator?: boolean;
+  names?: readonly string[];
 }
 type SedScriptPiece = string | SedExpansion;
 
@@ -7698,15 +7694,8 @@ function bracedExpansionEnd(script: string, at: number): number | null {
 /** What a `${…}` body reads ({@link SedExpansion}). */
 function bracedExpansion(body: string): SedExpansion {
   if (body === SUBSTITUTION_SENTINEL.slice(2, -1)) return { name: null };
-  const plain = /^([A-Za-z_][A-Za-z0-9_]*)(?:(:?)([-=+])([\s\S]*))?$/u.exec(body);
-  if (plain !== null) {
-    const name = plain[1] as string;
-    if (plain[3] === undefined) return { name };
-    return { name, word: plain[4] as string, alternative: plain[3] === "+" };
-  }
-  const operated = /^([A-Za-z_][A-Za-z0-9_]*)[^A-Za-z0-9_]/u.exec(body);
-  if (operated !== null) return { name: operated[1] as string, operator: true };
-  return { name: null };
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/u.test(body)) return { name: body };
+  return { name: null, names: body.match(/[A-Za-z_][A-Za-z0-9_]*/gu) ?? [] };
 }
 
 /** A value the shell would hand as it is written: no expansion, quote mark the lexer kept, or marker in it. */
@@ -7716,46 +7705,44 @@ function isLiteralShellValue(value: string): boolean {
 
 /**
  * The readings of one sed script {@link sedScriptRuns} reads: each expansion
- * as {@link SED_EXPANSION_PLACEHOLDER}; then, where a value is visible on the
- * line, once per such value. A value is visible where the line assigns the
- * name a literal (`A=e; sed "s/a/b/$A"`; every literal assigned to it, since
- * the order is not known) or a default or alternative form spells its word
- * (`"${A:-1e ./x;#}p"`). The shell hands every `$A` the same value, so a
- * value is read for every expansion of its name at once, the other names as
- * placeholders, and then all names together (the k-th value of each). A computed
- * value (`V=$(git describe)`, `A=$B`) keeps the placeholder: what it could
- * hold is not modelled, as for every other reader (`rg "$P"`, review-a's N6).
- * An operator form on a name the line assigns a literal (`A=x; … ${A%.*}`)
- * is refused rather than computed. More than {@link SED_SCRIPT_READINGS_MAX}
- * readings is refused.
+ * as {@link SED_EXPANSION_PLACEHOLDER}; then, for each plain `$NAME` or
+ * `${NAME}` the line assigns a literal (`A=e; sed "s/a/b/;${A}p"`), once per
+ * such literal (every one, since the order is not known; `$'…'` as the
+ * lexer decodes it), for every expansion of the name at once, the other names
+ * as placeholders, and then all names together (the k-th value of each). A
+ * computed value (`V=$(git describe)`, `A=$B`) keeps the placeholder: what it
+ * could hold is not modelled, as for every other reader (`rg "$P"`,
+ * review-a's N6). Any other braced form (an operator, `${!A}`, `${#A}`,
+ * `${A[0]}`) is not computed: refused where any name written inside it has an
+ * assignment on the line, literal or not; a placeholder otherwise. More than
+ * {@link SED_SCRIPT_READINGS_MAX} readings is refused.
  */
 function sedScriptReadings(
   pieces: readonly SedScriptPiece[],
   lineAssigned: ReadonlyMap<string, readonly string[]> | undefined,
 ): { text: string; placeholderAt: ReadonlySet<number> }[] | string {
-  // The shell hands every `$A` on the line the same value: the values are per name (an alternative form's word, per form).
+  // The shell hands every `$A` on the line the same value: the values are per name.
   const keys: (string | null)[] = [];
-  const candidates = new Map<string, string[]>();
-  const add = (key: string, value: string): void => {
-    const list = candidates.get(key) ?? [];
-    if (!list.includes(value)) list.push(value);
-    candidates.set(key, list);
-  };
-  for (const [index, piece] of pieces.entries()) {
-    if (typeof piece === "string" || piece.name === null) {
+  const candidates = new Map<string, readonly string[]>();
+  for (const piece of pieces) {
+    if (typeof piece === "string") {
       keys.push(null);
       continue;
     }
-    const assigned = (lineAssigned?.get(piece.name) ?? []).filter(isLiteralShellValue);
-    if (piece.operator === true) {
-      if (assigned.length > 0) return "sed: an expansion that changes a value the line assigns, which this classifier does not compute";
+    if (piece.names !== undefined) {
+      if (piece.names.some((name) => lineAssigned?.has(name) === true)) {
+        return "sed: a shell expansion other than $NAME or ${NAME} names a variable the line assigns, which this classifier does not compute";
+      }
       keys.push(null);
       continue;
     }
-    const key = piece.alternative === true ? `+${String(index)}` : piece.name;
-    keys.push(key);
-    if (piece.alternative !== true) for (const value of assigned) add(key, value);
-    if (piece.word !== undefined && isLiteralShellValue(piece.word)) add(key, piece.word);
+    if (piece.name === null) {
+      keys.push(null);
+      continue;
+    }
+    keys.push(piece.name);
+    const literal = (lineAssigned?.get(piece.name) ?? []).filter(isLiteralShellValue);
+    if (literal.length > 0) candidates.set(piece.name, [...new Set(literal)]);
   }
   const widest = Math.max(0, ...[...candidates.values()].map((list) => list.length));
   const singles = [...candidates.values()].reduce((sum, list) => sum + list.length, 0);
