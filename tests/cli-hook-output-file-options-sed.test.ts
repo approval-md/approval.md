@@ -262,6 +262,42 @@ test("the w parse reads only a script that is the shell's bytes: a backslash kep
   assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
 });
 
+test("main's own passes keep main's w reading, a $ alone leaves a script parsed, and each program's backup takes its own suffix", () => {
+  // Read from main defb3f70 in this fixture. Main's hook lands every sed
+  // line's w words (in-place too) and judges `s/x/$` (the text split at `{`)
+  // unreadable: that pass keeps main's reading, so these stay guarded.
+  // A script whose only shell part is an unquoted `$V` is parsed (main never
+  // modelled a value's content), so S1's script with a `w` letter in its
+  // replacement is main's answer, not every protected class.
+  // BSD's `sed -i 's/…/' f` takes the script word for its suffix and `f` for
+  // its script, and fails (this Mac's sed: invalid command code); GNU's bare
+  // `-i` writes no backup. No backup name then, so no unreadable one.
+  const asMain: Readonly<Record<string, string>> = {
+    "sed -i.bak 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
+    "sed -i 's/x/${HOME}/w out' README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
+    'sed -i "s/v=.*/v=${VER}/" README.md': "vcs.history.rewrite",
+  };
+  const changed: string[] = [];
+  for (const [line, classes] of Object.entries(asMain)) {
+    const got = hook(line);
+    const text = typeof got === "string" ? got : got.join(",");
+    if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
+  }
+  assert.deepEqual(changed, []);
+  // Real backups, each program's own (this Mac's sed wrote APPROVAL.md for `-i .md s/a/b/ APPROVAL`).
+  holdAll([
+    ["sed -i .md s/a/b/ APPROVAL", "policy.core"],
+    ["sed -i .md -e p APPROVAL", "policy.core"],
+    ["sed -i.md s/a/b/ APPROVAL", "policy.core"],
+    ["sed -i.md -e p APPROVAL", "policy.core"],
+    ["sed -n -i.md p APPROVAL", "policy.core"],
+    ["sed --in-place=.md -e p APPROVAL", "policy.core"],
+    ["sed -l 5 -i.md s/a/b/ APPROVAL", "policy.core"],
+    ["sed -i.x -i.md s/a/b/ APPROVAL", "policy.core"],
+  ]);
+});
+
 test("everyday sed lines answer as on main defb3f70, the in-place clusters as the workspace writes they are", () => {
   // Read from main's build in this fixture, except the clusters main read as reads (M1), whose read.shell rides beside.
   const want: Readonly<Record<string, string>> = {
