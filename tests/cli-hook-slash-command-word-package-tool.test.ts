@@ -45,6 +45,10 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-package-too
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const HOME = join(scratch, "home");
 mkdirSync(HOME, { recursive: true });
+// The in-process reads take the fixture HOME too. Under the runner's own HOME
+// the gate (a temp folder) can lie outside it, and npx's landing class
+// (files.write.guarded) then reads differently from the spawned hook's.
+process.env["HOME"] = HOME;
 
 function runCli(args: string[], cwd: string, input = ""): { code: number; stdout: string; stderr: string } {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME };

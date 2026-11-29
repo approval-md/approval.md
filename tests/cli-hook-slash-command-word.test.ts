@@ -33,9 +33,9 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -44,7 +44,9 @@ import { cpuSeconds, scaledBound } from "./cost-runner.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-slash-command-word-")));
+// The disk's own spelling: the walk compares its end with the kernel's real path,
+// which on a case-insensitive volume keeps the disk's case, not the TMPDIR's.
+const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "approval-md-slash-command-word-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const HOME = join(scratch, "home");
 mkdirSync(HOME, { recursive: true });
@@ -609,6 +611,68 @@ test("systemProgramAt: Linux's merged /usr, uutils, alternatives and busybox, by
       "usr/bin/c?t": false,
     },
   );
+});
+
+/**
+ * A folder whose path from `/` crosses an entry this user owns, with no group-
+ * or other-write anywhere on it: the real ownership test refuses there by the
+ * owner alone. The temp folder first (macOS's `/var/folders/<x>/<y>` is the
+ * user's, mode 755), else this checkout (CI's `/tmp` is world-writable, so the
+ * mode alone would refuse there and the owner would go untested).
+ */
+function folderTheOwnerRefuses(): string | null {
+  for (const candidate of [tmpdir(), dirname(fileURLToPath(import.meta.url))]) {
+    let at = realpathSync.native(candidate);
+    const entries: string[] = [];
+    while (at !== dirname(at)) {
+      entries.push(at);
+      at = dirname(at);
+    }
+    const stats = entries.map((entry) => lstatSync(entry));
+    if (stats.every((stat) => (stat.mode & 0o022) === 0) && stats.some((stat) => stat.uid !== 0)) return realpathSync.native(candidate);
+  }
+  return null;
+}
+
+/**
+ * The REAL ownership test (no predicate handed in), on its refusing side:
+ * review of abe27679, S-1. A root-bin link reaching a file of another name
+ * through a folder this user owns is a script, by the owner alone (the
+ * fixture is otherwise sound: the same chain under "every entry is the
+ * owner's, no group or other write" is the program). On its accepting side
+ * the real chains of this machine: `/bin/sh` (a same-name file on macOS;
+ * a link to `dash` on Ubuntu, walked) and `/usr/bin/tar` (a link to `bsdtar`
+ * on macOS, walked; a same-name file on Ubuntu).
+ */
+test("systemProgramAt: the real ownership test refuses a chain through a folder that is not root's", (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip("run as root, every scratch entry is root's: the refusing side cannot be built");
+    return;
+  }
+  const base = folderTheOwnerRefuses();
+  if (base === null) {
+    t.skip("neither the temp folder nor this checkout lies under a user-owned folder free of group and other write");
+    return;
+  }
+  const root = mkdtempSync(join(base, ".approval-md-root-held-"));
+  try {
+    chmodSync(root, 0o755);
+    script(join(root, "lib", "multicall"));
+    chmodSync(join(root, "lib"), 0o755);
+    link("../lib/multicall", join(root, "bin", "cat"));
+    chmodSync(join(root, "bin"), 0o755);
+    const options = { dirs: [join(root, "bin")], rootDirs: [join(root, "bin")], cellars: [], kegs: [], ownRoots: [] };
+    assert.equal(systemProgramAt([], options)(join(root, "bin", "cat")), false);
+    const ownerIgnored = (_path: string, stat: Stats): boolean => stat.isSymbolicLink() || (stat.mode & 0o022) === 0;
+    assert.equal(systemProgramAt([], { ...options, rootOnly: ownerIgnored })(join(root, "bin", "cat")), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  if (process.platform === "darwin" || process.platform === "linux") {
+    const at = systemProgramAt([], { ownRoots: [] });
+    assert.equal(at("/bin/sh"), true);
+    assert.equal(at("/usr/bin/tar"), true);
+  }
 });
 
 /**
