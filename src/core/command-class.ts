@@ -6013,15 +6013,12 @@ function namesSedScriptFile(arg: string): boolean {
  * - A script main's own reading takes ({@link sedScripts} under main's
  *   rules), in a pass main has (`mainPass`): main's every-word answer
  *   ({@link sedWriteFiles}), so nothing main gives is lost.
- * - Any other script whose word may still expand (`expands`: a `$` or a
- *   backtick outside single quotes): nothing. A value can hold a delimiter,
- *   a backslash or a newline and move every part of the script (with
- *   T=$'y\n', GNU sed ends `1a $T` at the newline and runs `;w F`), so #729
- *   reads no such script and adds nothing main does not.
  * - Any other script whose text is what sed is handed (`parseable`;
  *   {@link sedUnparsedWords}): a parse ({@link sedParsedWrites}), so a word of
  *   its text is a target only where a real `w` command or `s///w` flag names
- *   it; main's every-word reading where the parse fails.
+ *   it. Where its word may still expand (`expands`), only with every
+ *   expansion inside a regex, a replacement or a y operand and no file name
+ *   holding one. Main's every-word reading where the parse does not hold.
  * - Else (a double-quoted backslash, a glob): main's every-word reading.
  */
 export interface SedWriteReading {
@@ -6060,8 +6057,7 @@ function ownOutputs(bin: string, args: readonly string[], reading: SedWriteReadi
       const mains = reading?.mainPass === true ? new Set(sedScripts(args, false)) : null;
       return sedScripts(args).flatMap((script) => {
         if (reading === null || mainRulesOnly || mains?.has(script) === true) return sedWriteFiles(script);
-        if (reading.expands(script)) return [];
-        return reading.parseable(script) ? (sedParsedWrites(script) ?? sedWriteFiles(script)) : sedWriteFiles(script);
+        return reading.parseable(script) ? (sedParsedWrites(script, reading.expands(script)) ?? sedWriteFiles(script)) : sedWriteFiles(script);
       });
     }
     default:
@@ -6328,22 +6324,43 @@ function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
  * newline in a regex or replacement, a `w` with no file) is `null`: the
  * caller reads it as before ({@link sedWriteFiles}, every word a target).
  * One pass over the text per reading.
- * Only a script whose bytes are known is parsed ({@link SedWriteReading}).
+ *
+ * Where the script's word may still expand (`expands`: a `$` or a backtick
+ * outside single quotes), each expansion is opaque text, and the parse holds
+ * only where every `$` and backtick sits inside a regex, a replacement or a
+ * y operand and no `w` file name holds one: an expansion in a label, a
+ * comment, an a/i/c text, a command position, the flags or a file name
+ * could be, or end, a `w` of its own, so such a script is `null` too (the
+ * coordinator's rule after e2abe45d; with T=$'y\n', GNU sed 4.9 ends `1a $T`
+ * at the newline and runs `;w F`). A hostile value holding the delimiter, a
+ * backslash or a newline inside a regex or replacement is outside the model,
+ * as main's own reading of `rg "$P"` (ruled for #721 at L67507/L67522).
  */
-function sedParsedWrites(script: string): string[] | null {
+function sedParsedWrites(script: string, expands = false): string[] | null {
   const out = new Set<string>();
   for (const gnuLabels of [true, false]) {
     for (const brackets of [true, false]) {
-      const found = sedParseOnce(script, gnuLabels, brackets);
+      const spans: [number, number][] = [];
+      const found = sedParseOnce(script, gnuLabels, brackets, spans);
       if (found === null) return null;
+      if (expands) {
+        if (found.some((file) => /[$`]/u.test(file))) return null;
+        for (const hit of script.matchAll(/[$`]/gu)) {
+          if (!spans.some(([from, to]) => hit.index >= from && hit.index < to)) return null;
+        }
+      }
       for (const file of found) out.add(file);
     }
   }
   return [...out];
 }
 
-/** One reading of {@link sedParsedWrites}: its targets, or `null` where it cannot parse the script. */
-function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[] | null {
+/**
+ * One reading of {@link sedParsedWrites}: its targets, or `null` where it
+ * cannot parse the script. Each regex, replacement and y operand it reads is
+ * pushed to `spans` (text offsets, the end exclusive).
+ */
+function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean, spans: [number, number][] = []): string[] | null {
   const files: string[] = [];
   const n = s.length;
   let at = 0;
@@ -6418,7 +6435,9 @@ function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[
       const d = c === "/" ? "/" : s[at + 1];
       if (d === undefined || d === "\n" || d === "\\") return false;
       at += c === "/" ? 1 : 2;
+      const from = at;
       if (!delimited(d, true)) return false;
+      spans.push([from, at]);
       while (s[at] === "I" || s[at] === "M") at += 1;
       return true;
     }
@@ -6519,7 +6538,9 @@ function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[
         const d = s[at];
         if (d === undefined || d === "\n" || d === "\\") return null;
         at += 1;
+        const from = at;
         if (!delimited(d, true) || !delimited(d, false)) return null;
+        spans.push([from, at]);
         for (;;) {
           const flag = s[at];
           if (flag !== undefined && "gpiImMe0123456789".includes(flag)) {
@@ -6541,7 +6562,9 @@ function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[
         const d = s[at];
         if (d === undefined || d === "\n" || d === "\\") return null;
         at += 1;
+        const from = at;
         if (!delimited(d, false) || !delimited(d, false)) return null;
+        spans.push([from, at]);
         break;
       }
       default:
@@ -17527,13 +17550,13 @@ export interface CommandSegmentShape {
  * shell keeps (`"s/a\/b/w/;w F"` is handed to sed as `s/a\/b/w/` then the
  * command `w F`; this Mac's sed writes F, and the lexer's text reads as an s
  * whose w flag takes the rest of the line). Such a word keeps main's
- * every-word reading. A word with a `$` or backtick is not parsed either: it
- * is read by no pass of #729's ({@link SedWriteReading}.expands).
+ * every-word reading. A word with a `$` or backtick is parsed only as
+ * {@link sedParsedWrites} allows for `expands`.
  */
 /**
  * The words of a segment the shell may still expand: not `exact` to the lexer,
  * and holding a `$` (a parameter, or the `$(…)` / backtick sentinel) or a
- * backtick. #729 reads no sed script in such a word ({@link SedWriteReading}).
+ * backtick ({@link SedWriteReading}.expands).
  */
 function sedExpandingWords(words: readonly LexWord[]): string[] {
   return words.filter((word) => !word.exact && /[$`]/u.test(word.text)).map((word) => word.text);
