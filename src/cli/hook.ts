@@ -113,6 +113,9 @@ import {
   FIND_WRITE_PRIMARIES,
   gitWriteTargets,
   guardedNameCandidates,
+  guardedNameFilePaths,
+  guardedNameFilePieces,
+  lineCarriesGuardedName,
   ownWriteTargets,
   pieceNames,
   PIECE_NAME_LETTERS,
@@ -6461,8 +6464,13 @@ export function refineWriteLandings(
       if (names.over) {
         guarded = { kind: "guarded", rule: WRITE_UNREADABLE_RULE, path: shape.text.slice(0, 80), why: "it names more guarded places than this hook reads" };
       }
+      // A relative piece lands where the shell stands only if its word may
+      // name a file ({@link guardedNameFilePaths}: `cd $D && sed -n 10,20p f`
+      // names none); an absolute or `~` one is read from any word.
+      const fileNames = new Set(guardedNameFilePaths(bin, shape.args, guardNames, protectedPaths));
       for (const word of names.paths) {
         if (guarded !== undefined) break;
+        if (!/^[/~$]/u.test(word) && !fileNames.has(word)) continue;
         const named = judgeWord(word, index);
         if (named.kind === "guarded" && named.rule === WRITE_GUARDED_RULE) guarded = named;
       }
@@ -6812,6 +6820,9 @@ export function refineNameLinks(
     }
   };
   let dirs: string[] | null = [...new Set(cwds.filter((each) => isAbsolute(each)))];
+  // Only a line that holds a guarded name asks for a relative name past a cd
+  // this pass cannot follow (RULED L67821: elsewhere main's answer stands).
+  const carriesName = lineCarriesGuardedName(command, protectedPaths);
   let pairs = 0;
   let capped = false;
   for (const shape of shapes) {
@@ -6837,7 +6848,7 @@ export function refineNameLinks(
     }
     if (bin !== "sed" && bin !== "git") continue;
     const names = new Set<string>();
-    for (const piece of guardedNameCandidates(bin, shape.args, [], protectedPaths).pieces) {
+    for (const piece of guardedNameFilePieces(bin, shape.args)) {
       if (/[$`*?[]/u.test(piece) || piece.includes(SUBSTITUTION_SENTINEL)) continue;
       const each = pieceNames(piece);
       if (each.over) guardedWhy.push(`\`${piece.slice(0, 80)}\` holds more than ${String(PIECE_NAME_LETTERS)} letters a file name may follow`);
@@ -6852,7 +6863,7 @@ export function refineNameLinks(
       // follow is guarded (never unchecked).
       const absolute = isAbsolute(spelled);
       if (!absolute && dirs === null) {
-        if (/[^-]/u.test(name)) guardedWhy.push(`\`${name}\` in \`${shape.text.slice(0, 80)}\` is relative, after a cd this hook cannot follow`);
+        if (carriesName && /[^-]/u.test(name)) guardedWhy.push(`\`${name}\` in \`${shape.text.slice(0, 80)}\` is relative, after a cd this hook cannot follow`);
         continue;
       }
       for (const dir of absolute ? ["/"] : (dirs ?? [])) {

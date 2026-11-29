@@ -6614,6 +6614,27 @@ function guardedNameWords(basename: string, args: readonly string[], scripts = f
   return [];
 }
 
+/**
+ * The words of a sed or git-output segment that may NAME a file the program
+ * opens, as opposed to words the name rule only searches for a guarded name
+ * (review-a's count at 10459164, causes A to C; RULED L67821). A sed script
+ * opens a file only through its `w`/`W` commands and the `w` flag of `s`
+ * (writes) and `r`/`R` (reads), so a script word holding none of `letters`
+ * names no file (`10,20p`, `/foo/p`, `s/\.git$//`): it is not placed from a
+ * `cd`, not looked up as a link, and does not make an unfollowable `cd` ask.
+ * An in-place line's file operands do name files (main judges them too); a
+ * git output line's words are all read. No parse: a letter anywhere in the
+ * word keeps it.
+ */
+export function guardedNameFileWords(basename: string, args: readonly string[], letters: RegExp = /[wW]/u): string[] {
+  if (basename === "sed") {
+    const scripts = sedScripts(args, true).filter((word) => letters.test(word));
+    return sedEditsInPlace(args) ? [...new Set([...scripts, ...sedFileOperands(args)])] : scripts;
+  }
+  if (basename === "git" && gitOutputSpelled(args)) return [...args];
+  return [];
+}
+
 /** Does a git argv spell `--output` (or a prefix of it from `--o`) before its `--`? {@link gitWriteTargets}' reading. */
 function gitOutputSpelled(args: readonly string[]): boolean {
   for (const arg of args) {
@@ -6669,11 +6690,12 @@ function guardedNameScan(
   args: readonly string[],
   names: readonly string[],
   scripts = false,
+  only?: readonly string[],
 ): { paths: string[]; files: { name: string; path: string }[]; pieces: string[]; over: boolean } {
   const paths = new Set<string>();
   const pieces = new Set<string>();
   const files: { name: string; path: string }[] = [];
-  const words = guardedNameWords(basename, args, scripts);
+  const words = only ?? guardedNameWords(basename, args, scripts);
   if (words.length === 0) return { paths: [], files, pieces: [], over: false };
   const anchors = names.map((name) => ({ name, folded: foldNameLower(name), file: GUARDED_NAME_FILES.includes(name) }));
   let over = false;
@@ -6738,6 +6760,37 @@ export function guardedNameCandidates(
 ): { paths: string[]; pieces: string[]; over: boolean } {
   const scan = guardedNameScan(basename, args, [...guardedNames(protectedPaths), ...more]);
   return { paths: scan.paths, pieces: scan.pieces, over: scan.over };
+}
+
+/** {@link guardedNameCandidates}' paths of the words that may name a file only ({@link guardedNameFileWords}). */
+export function guardedNameFilePaths(
+  basename: string,
+  args: readonly string[],
+  more: readonly string[] = [],
+  protectedPaths: readonly ProtectedPathEntry[] = [],
+): string[] {
+  const words = guardedNameFileWords(basename, args);
+  return words.length === 0 ? [] : guardedNameScan(basename, args, [...guardedNames(protectedPaths), ...more], false, words).paths;
+}
+
+/** The pieces of the words that may name a file ({@link guardedNameFileWords}): the hook's link pass looks these up. */
+export function guardedNameFilePieces(basename: string, args: readonly string[]): string[] {
+  const words = guardedNameFileWords(basename, args);
+  return words.length === 0 ? [] : guardedNameScan(basename, args, [], false, words).pieces;
+}
+
+/**
+ * Does a line's text hold a guarded name (the name rule's own list, folded
+ * as the protected list folds)? Only such a line takes the guarded ask for a
+ * relative name after a `cd` the hook cannot place (review-a's A at
+ * 10459164, RULED L67821: `cd $V && sed -n 10,20p f` answers as main).
+ */
+export function lineCarriesGuardedName(text: string, protectedPaths: readonly ProtectedPathEntry[] = []): boolean {
+  const folded = foldNameLower(text);
+  return guardedNames(protectedPaths).some((name) => {
+    const anchor = foldNameLower(name);
+    return anchor.length > 0 && folded.includes(anchor);
+  });
 }
 
 /** The most `w`/`W` letters of one piece whose rest {@link pieceNames} offers; past it, the guarded ask. */
@@ -6823,12 +6876,24 @@ function guardedNameWrite(
     const own = protectedPathClass(name, protectedPaths);
     if (own !== null) take(own, path);
   }
-  const placed = guardedNamePlaced(scan.paths, shellDir);
+  // As written, every path the scan finds; placed from the line's `cd`, only
+  // those of a word that may name a file ({@link guardedNameFileWords}).
+  const placeScan = guardedNameScan(basename, args, guardedNames(protectedPaths), false, guardedNameFileWords(basename, args));
+  const placed = [...scan.paths, ...guardedNamePlaced(placeScan.paths, shellDir).slice(placeScan.paths.length)];
   // A whole word that is the path is sed's file (an in-place edit's is the
   // write main calls `policy.core`) or a script no sed runs: a script reads a
   // file only through a command before its name (`r .approval/env`).
   const wholeWords = new Set(args);
-  for (const path of guardedNamePlaced(guardedNameScan(basename, args, guardedNames(protectedPaths), true).paths.filter((path) => !wholeWords.has(path)), shellDir)) {
+  const readScan = guardedNameScan(basename, args, guardedNames(protectedPaths), true);
+  const readPlaced = guardedNameScan(
+    basename,
+    args,
+    guardedNames(protectedPaths),
+    true,
+    guardedNameWords(basename, args, true).filter((word) => /[wWrR]/u.test(word)),
+  ).paths;
+  const credentialPaths = [...readScan.paths, ...guardedNamePlaced(readPlaced, shellDir).slice(readPlaced.length)];
+  for (const path of credentialPaths.filter((path) => !wholeWords.has(path))) {
     if (isCredentialPathAsRead(path)) {
       take(CREDENTIAL_CLASS, path);
       break;
@@ -16633,12 +16698,16 @@ function classifySegmentWithVerb(
         for (let at = word.text.indexOf("$"); at !== -1; at = word.text.indexOf("$", at + 1)) if (!literal.has(at)) return true;
         return false;
       });
+    // Placed from the line's `cd` and read through main's S3 rule: only the
+    // paths of a word that may name a file (review-a's B and D at 10459164:
+    // `sed -n "$V p"`, `sed -E 's#\.git$##'` after `cd $V` name none).
+    const fileGitPaths = gitPaths.length === 0 ? [] : guardedNameScan(basename, args, [".git"], false, guardedNameFileWords(basename, args)).paths;
     const git =
       gitPaths.length === 0
         ? null
-        : (sedLiteralGitWrite(gitPaths, context.shellDir, false) ??
+        : (sedLiteralGitWrite(gitPaths, undefined, false) ??
           sedLiteralGitWrite(
-            context.lineNamesGit === true && !shellExpands() ? gitPaths.filter((path) => !/[$`]/u.test(path)) : gitPaths,
+            context.lineNamesGit === true && !shellExpands() ? fileGitPaths.filter((path) => !/[$`]/u.test(path)) : fileGitPaths,
             context.shellDir,
             context.lineNamesGit === true,
           ) ??

@@ -327,6 +327,34 @@ test("plan's three surviving mutants at 10459164: a glued lower-case name, the l
   assert.ok(classes(`sed -i '' 's/a/b/w${HOME}/.zshrc' f`).includes("files.write.guarded"));
 });
 
+test("review-a's real-line causes A to D (RULED L67821): a word that names no file adds nothing, wherever the shell stands", () => {
+  // Each line holds no guarded name and no word sed opens a file through: no class main does not give.
+  const rows: readonly (readonly [string, readonly string[]])[] = [
+    // A: a cd the hook cannot place, then a print or a plain in-place edit.
+    ["cd $V && sed -n 10,20p notes.md", ["files.write.guarded"]],
+    ["V=/Users/x/proj; cd $V; sed -n 1,40p notes.md", ["files.write.guarded"]],
+    [`V=${WS}/sub; cd $V; sed -n 5p notes.md`, ["files.write.guarded"]],
+    // B: a variable address on a line that spells nothing of .git.
+    ['sed -n "${V%-*},${V#*-}p" CLAIMS.md', ["vcs.history.rewrite"]],
+    ['sed -n "$V p" CLAIMS.md', ["vcs.history.rewrite"]],
+    // C: a print after a cd into a protected tree.
+    ["cd .hermes/hermes-agent && sed -n 10,20p run_agent.py", ["policy.core"]],
+    ["cd .claude/commands && sed -n 1,5p x.md", ["policy.core"]],
+    // D: the remote's name trimmed inside a substitution after a cd the hook cannot place.
+    ["cd $V && R=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\\.git$##')", ["REF:opaque", "vcs.history.rewrite"]],
+  ];
+  const wrong: string[] = [];
+  for (const [line, never] of rows) {
+    const got = classes(line);
+    for (const cls of never) if (got.includes(cls)) wrong.push(`${line}: ${got.join(",")} has ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
+  // ... while a line that carries a guarded name, or a word that may name a file, still asks or takes its class.
+  assert.ok(classes("D=.claude; cd $D && sed -i -e s/a/b/ settings.json").includes("files.write.guarded"));
+  assert.ok(classes("cd .claude && sed -n 'w settings.json' f").includes("policy.core"));
+  assert.ok(classes("cd .approval && sed -n 'r env' f").includes("account.credential"));
+});
+
 test("main's every-word reading of a read's script stays (the boundary: main's passes unchanged, the name rule beside)", () => {
   // Main defb3f70's answers in this fixture, each kept whole.
   const main: readonly (readonly [string, string[]])[] = [
