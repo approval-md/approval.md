@@ -180,7 +180,9 @@ test("rule 2: literal text and a substitution's output that join into .git name 
   ]);
   assert.deepEqual(pure("echo x >> .g{x,$(printf it)}/config"), ["policy.core redirect-protected", DIR_WRITE, "policy.edit redirect-protected", "vcs.history.rewrite redirect-protected"]);
   // git's own write option, and a script a shell wrapper runs.
-  assert.deepEqual(pure("git log --output=.g$(printf it)/config"), [DIR_WRITE]);
+  // build-2's output-file options: git's --output is judged with every class
+  // the guarded paths it could be take, as its redirection twin above is.
+  assert.deepEqual(pure("git log --output=.g$(printf it)/config"), ["policy.core protected-path", DIR_WRITE, "policy.edit protected-path", "vcs.history.rewrite protected-path"]);
   assert.deepEqual(pure("bash -lc 'cd $(printf .gi)t && echo x >> config'"), ["account.credential credential-path", DIR_WRITE, READ_SHELL]);
   // The backtick form was refused before and is still.
   assert.deepEqual(pure("echo x >> `printf .gi`t/config"), ["refused opaque"]);

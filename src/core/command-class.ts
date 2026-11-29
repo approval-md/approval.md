@@ -5794,8 +5794,40 @@ function isLongAttachedOption(word: string): boolean {
  */
 export function readWriteTargets(bin: string, args: readonly string[]): string[] {
   const named = ownOutputs(bin, args);
-  // A sed script read from a file (`-f`, `--file`) may write any file.
-  return bin === "sed" && args.some(namesSedScriptFile) ? [...named, SUBSTITUTION_SENTINEL] : named;
+  if (bin !== "sed") return named;
+  // A sed script read from a file (`-f`, `--file`) may write any file; an
+  // in-place edit's backup suffix names one more file per operand.
+  return [...named, ...sedBackups(args), ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : [])];
+}
+
+/**
+ * The backups `sed -i SUFFIX` writes (the real-program differential: BSD
+ * `sed -i -e 'w O' f` takes `-e` as the suffix and writes `f-e`): for each
+ * operand `F`, `F` + the suffix (BSD and GNU), and where the suffix holds a
+ * `*`, GNU's name with each `*` the file's own name, from the working folder
+ * and from the file's. The suffix is attached (`-i.bak`, `-in`, `-ni.bak`,
+ * `--in-place=.bak`) or, BSD's, the next word (`-i ''`, `-i -e`). Every word
+ * that is no option is taken for an operand (over-included).
+ */
+function sedBackups(args: readonly string[]): string[] {
+  const suffixes: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    const attached = /^-[nEralsuz]*[iI](.*)$/u.exec(arg);
+    if (arg.startsWith("--in-place=")) suffixes.push(arg.slice("--in-place=".length));
+    else if (attached !== null && (attached[1] as string).length > 0) suffixes.push(attached[1] as string);
+    else if (attached !== null && args[at + 1] !== undefined) suffixes.push(args[at + 1] as string);
+  }
+  const named = suffixes.filter((suffix) => suffix.length > 0);
+  if (named.length === 0) return [];
+  const operands = args.filter((arg) => !arg.startsWith("-") && arg.length > 0);
+  return operands.flatMap((file) =>
+    named.flatMap((suffix) => {
+      if (!suffix.includes("*")) return [`${file}${suffix}`];
+      const own = suffix.replaceAll("*", file.slice(file.lastIndexOf("/") + 1));
+      return [`${file}${suffix}`, own, `${file.slice(0, file.lastIndexOf("/") + 1)}${own}`];
+    }),
+  );
 }
 
 /** Does this sed word read a script from a file (`-f`, `-nf`, `--file`, `--fi=`)? */
@@ -5904,7 +5936,8 @@ function gunzipOutputs(args: readonly string[]): string[] {
 function fileCompileOutputs(args: readonly string[]): string[] {
   if (!args.some((arg) => arg === "--compile" || /^-[A-Za-z]*C/u.test(arg))) return [];
   const magic = optionOutputs(args, "m", "eFfMP", ["--magic-file"], ["--exclude", "--separator", "--files-from", "--parameter"]);
-  const names = (magic.length === 0 ? ["magic"] : magic).flatMap((value) => value.split(":"));
+  // This Mac's file 5.41 writes `magic.mgc` beside the named ones (the real-program differential).
+  const names = ["magic", ...magic.flatMap((value) => value.split(":"))];
   return names.filter((name) => name.length > 0).map((name) => `${name.slice(name.lastIndexOf("/") + 1)}.mgc`);
 }
 
@@ -5919,10 +5952,11 @@ function fileCompileOutputs(args: readonly string[]): string[] {
 function ghDownloadOutputs(args: readonly string[]): string[] {
   const release = args.includes("release");
   if (!args.includes("download") || (!release && !args.includes("run"))) return [];
-  const skipping = ["--name", "--pattern", "--repo", "--archive", "--skip-existing"];
+  // No option is taken to consume the next word: a value that looks like
+  // `-D` only adds an answer (`--skip-existing` is a boolean).
   const values = [
-    ...optionOutputs(args, "D", "npRAO", ["--dir"], skipping),
-    ...(release ? optionOutputs(args, "O", "npRAD", ["--output"], skipping) : []),
+    ...optionOutputs(args, "D", "", ["--dir"], []),
+    ...(release ? optionOutputs(args, "O", "", ["--output"], []) : []),
   ];
   return values.flatMap((value) => (value.startsWith("=") ? [value, value.slice(1)] : [value]));
 }
@@ -10230,18 +10264,9 @@ export function fetchOutputs(
   /** Fix round 3 (S(open)): the word at `at`, in `slot`, may become an option. */
   const unknowable = (at: number, slot: "option" | "value"): boolean =>
     at < args.length && argvWordUnknowable(args[at] as string, flags[at] ?? LITERAL_ARG, slot);
-  // The operands (the URLs), and the options seen by name, for the file a
-  // URL itself names (build-2's sweep): `curl -O URL` and `wget URL` write
-  // the URL's last path segment.
+  // The operands (the URLs), for the file a URL itself names (build-2's
+  // sweep): `curl -O URL` and `wget URL` write the URL's path.
   const operands: string[] = [];
-  // Each boolean wget reads below by its long name, on or off as its last spelling left it.
-  const seen = new Set<string>();
-  const shortNames: Readonly<Record<string, string>> = { "-x": "force-directories", "-r": "recursive", "-m": "mirror", "-p": "page-requisites", "-nd": "no-directories" };
-  const mark = (spelled: string, on: boolean): void => {
-    const name = bin === "wget" ? (shortNames[spelled] ?? spelled) : spelled;
-    if (on) seen.add(name);
-    else seen.delete(name);
-  };
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (arg === "--") {
@@ -10262,10 +10287,7 @@ export function fetchOutputs(
         unknown ??= arg;
         continue;
       }
-      // A name matched only as `no-<option>` turns that boolean OFF (`wget
-      // --no-spider` downloads): the last spelling of each one counts.
       const resolved = Object.keys(longTable).find((known) => longTable[known] === option) ?? name;
-      mark(resolved, fetchLongOption(longTable, name) !== null || !name.startsWith("no-"));
       let value: string | undefined;
       if (option.value) {
         value = eq === -1 ? args[at + 1] : arg.slice(eq + 1);
@@ -10292,7 +10314,6 @@ export function fetchOutputs(
           // `-nv`, `-nc`, `-nd`, `-nH`, `-np`: wget reads every letter after
           // `n` as one of those; any other letter there is not a known form.
           if (!/^[vcdHp]+$/u.test(letters.slice(index + 1))) unknown ??= arg;
-          for (const each of letters.slice(index + 1)) mark(`-n${each}`, true);
           break;
         }
         const option = shortTable[letter];
@@ -10300,7 +10321,6 @@ export function fetchOutputs(
           unknown ??= arg;
           break;
         }
-        mark(`-${letter}`, true);
         if (option.value) {
           const rest = letters.slice(index + 1);
           let value: string | undefined = rest;
@@ -10334,20 +10354,20 @@ export function fetchOutputs(
   // and a `wget` with no `-O` write the URL's last path segment into the
   // folder (`curl -O https://e/APPROVAL.md` writes `./APPROVAL.md`; wget
   // keeps an existing file and writes `.1` beside it, except with `-c`,
-  // `-N` or a recursion, so the name is judged). wget's `-x`, and a
-  // recursion without `-nd`, write the URL's path below the folder, with and
-  // without its host (`-nH`). A URL the text cannot read, or that curl may
-  // glob, is a file the text cannot name. A rule main has not: off in main's
-  // pass, and main's pass joins the line wherever one is read (the seam).
+  // `-N` or a recursion, so the name is judged). wget's options are NOT
+  // modelled (`-x`, `-nd`, `-nH`, `--cut-dirs`, a recursion, `--spider`,
+  // booleans given `=on`/`=off`, the last of each winning): every wget URL
+  // is judged at every landing it may take, each tail of its path and its
+  // host and path, the stricter reading. A name the server chooses (`-J`,
+  // `--content-disposition`, a recursion, `-i`) lands in the folder, which
+  // main judges as `directories`. A URL the text cannot read, or that curl
+  // may glob, is a file the text cannot name. A rule main has not: off in
+  // main's pass, and main's pass joins the line wherever one is read.
   const landingDir = (directory as string | null) ?? ".";
-  if (!mainRulesOnly && ((bin === "curl" && remote) || (bin === "wget" && !named && !seen.has("spider")))) {
+  if (!mainRulesOnly && ((bin === "curl" && remote) || (bin === "wget" && !named))) {
     if (operands.length > 0) markGlobWriteFired();
-    const tree =
-      bin === "wget" &&
-      ["force-directories", "recursive", "mirror", "page-requisites"].some((name) => seen.has(name)) &&
-      !seen.has("no-directories");
     for (const operand of operands) {
-      for (const name of urlLandings(operand, tree, seen.has("cut-dirs"))) {
+      for (const name of urlLandings(operand, bin === "wget")) {
         files.push(landingDir === "." ? name : `${landingDir.replace(/\/+$/u, "")}/${name}`);
       }
     }
@@ -10357,14 +10377,15 @@ export function fetchOutputs(
 
 /**
  * The names a download of `url` lands under, relative to its folder: the
- * last path segment, as written and percent-decoded, and with `tree` the
- * whole path, with its host and without. `[]` for a URL with no path (a
- * default page, or curl's refusal). {@link SUBSTITUTION_SENTINEL} for one
- * the text cannot read (a variable, a substitution, curl's `{…}` and
- * `[…]` globs) or a `--cut-dirs` it cannot count.
+ * last path segment, as written and percent-decoded, and with `tree` every
+ * tail of the path and the host and path (`--cut-dirs`, `-nH`, `-x`).
+ * `[]` for a URL with no path (a default page, or curl's refusal).
+ * {@link SUBSTITUTION_SENTINEL} for one the text cannot read (a variable, a
+ * substitution, curl's `{…}` and `[…]` globs) or with more than
+ * {@link URL_LANDING_PARTS} parts to its path.
  */
-function urlLandings(url: string, tree: boolean, cut: boolean): string[] {
-  if (/[$`{}[\]]/u.test(url) || (tree && cut)) return [SUBSTITUTION_SENTINEL];
+function urlLandings(url: string, tree: boolean): string[] {
+  if (/[$`{}[\]]/u.test(url)) return [SUBSTITUTION_SENTINEL];
   const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.exec(url);
   const rest = scheme === null ? url : url.slice(scheme[0].length);
   const slash = rest.indexOf("/");
@@ -10380,9 +10401,16 @@ function urlLandings(url: string, tree: boolean, cut: boolean): string[] {
   };
   const name = path.slice(path.lastIndexOf("/") + 1);
   const out = name.length === 0 ? [] : spellings(name);
-  if (tree && path.length > 0) for (const each of spellings(path)) out.push(each, `${rest.slice(0, slash)}/${each}`);
+  if (!tree || path.length === 0) return out;
+  const parts = path.split("/");
+  if (parts.length > URL_LANDING_PARTS) return [...out, SUBSTITUTION_SENTINEL];
+  for (let at = 0; at < parts.length - 1; at += 1) out.push(...spellings(parts.slice(at).join("/")));
+  out.push(...spellings(`${rest.slice(0, slash)}/${path}`));
   return out;
 }
+
+/** The most parts of a URL's path whose every tail is judged (a cost bound; past it, a name the text cannot read). */
+const URL_LANDING_PARTS = 64;
 
 /**
  * The file an upload or request-body option value reads, for each reading of
@@ -16026,8 +16054,10 @@ function classifySegmentWithVerb(
   // A writer's `--option=value` (`eslint --output-file=F`, `tsc --outFile=F`,
   // `tar --create --file=F`): the value is judged as the same word spelled
   // after the option is (`--output-file F`, a positional), with the prose skip.
+  // The shell globs the whole word, `--opt=` and all, so a `*` or `?` in the
+  // value expands to nothing (`npm test -- --grep=*`); a brace does expand.
   const joinedValues = mainRulesOnly || !cls.startsWith("files.write.") ? [] : args.filter((arg) => arg.startsWith("--") && arg.includes("=")).map((arg) => arg.slice(arg.indexOf("=") + 1));
-  const joinedWritten = joinedValues.length === 0 ? null : strictestProtectedWrite(joinedValues, protectedPaths, inexact, true, glob);
+  const joinedWritten = joinedValues.length === 0 ? null : strictestProtectedWrite(joinedValues, protectedPaths, (word) => word.includes("{") && inexact(word), true, glob);
   if (joinedWritten !== null) markGlobWriteFired();
   const ownWritten = strongerProtected(outputWritten, joinedWritten);
 
