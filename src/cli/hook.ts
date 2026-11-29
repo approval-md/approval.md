@@ -6724,7 +6724,8 @@ export function refineNameLinks(
     // A landing inside a git directory takes main's class for that spelling (`.git/config` written directly).
     const git = reached.split("/").some((part) => foldNameLower(part) === ".git") ? ["vcs.history.rewrite"] : [];
     for (const cls of [...protectedPathClasses(reached, protectedPaths), ...git]) {
-      if (found.some((each) => each.class === cls)) continue;
+      // A class the line already carries (the git-dir pass's `.git` write, say) is not added twice.
+      if (result.classes.includes(cls) || found.some((each) => each.class === cls)) continue;
       found.push({ text: shape.text, class: cls, rule: WRITE_RESOLVED_RULE, path: name });
       notes.push(`${WRITE_RESOLVED_RULE}: \`${name}\` in \`${shape.text.slice(0, 80)}\` reaches ${reached}, which is ${cls}`);
     }
