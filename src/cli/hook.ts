@@ -6482,12 +6482,28 @@ export function refineWriteLandings(
    * relative one is the workspace delete it is. Every other class a reading
    * finds (the policy, the log, a credential, the guarded list) counts from
    * every reading, inside the gate or out.
+   *
+   * The guarded list is judged per landing, not per stand: each operand's
+   * absolute spelling is judged unless it, by its spelling and its real path,
+   * is inside the gate and the write pass judges that operand itself (every
+   * operand of a delete, move, lock or touch; only the destination of a copy,
+   * install, link or rsync, whose sources are no landing). A word that climbs
+   * out of the gate (`../../.ssh/id_ed25519`) or a copy's source is judged here.
    */
   const TWIN_BINS: ReadonlySet<string> = new Set(["rm", "rmdir", "unlink", "shred", "mv", "cp", "ln", "install", "chmod", "chown", "chgrp", "rsync", "touch", "truncate"]);
   const twinContext = { scratchRoots: resolveScratchRoots(hookCwd, env) };
   const twinLines = new Map<string, readonly string[] | null>();
   const scopeClass = (cls: string): boolean => /^files\.(?:write|delete)\.(?:out_of_scope|scratch)$/u.test(cls);
   const inGateForm = (form: string): boolean => gateForms.some((gate) => form === gate || form.startsWith(gate.endsWith("/") ? gate : `${gate}/`));
+  /** A path's real spelling: its own, else its folder's joined to its name, else as written. */
+  const realLanding = (path: string): string => {
+    const bare = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+    const own = resolvedPath(bare);
+    if (own !== null) return own;
+    const folder = resolvedPath(dirname(bare));
+    return folder === null ? bare : join(folder, basename(bare));
+  };
+  const COPY_BINS: ReadonlySet<string> = new Set(["cp", "install", "ln", "rsync"]);
   const outsideTwinClasses = (shape: CommandSegmentShape, at: number): ResolvedClass[] => {
     if (knownGateRoot === null || shape.bin === null || standing === null) return [];
     const bin = basename(shape.bin);
@@ -6504,12 +6520,14 @@ export function refineWriteLandings(
     }
     const out: ResolvedClass[] = [];
     const ended = shape.args.indexOf("--");
+    // A copy's sources are no landing of the write pass; with a target-directory flag, no operand is known to be its destination.
+    const targetFlag = bin !== "rsync" && shape.args.some((arg, index) => (ended === -1 || index < ended) && (arg.startsWith("--target-directory") || /^-[A-Za-z]*t[A-Za-z]*$/u.test(arg)));
     for (const { from, physical, stand } of readings.slice(0, 16)) {
       const inside = inGateForm(from);
       const scoped = physical && !inside;
       let changed: string | null = null;
       let operandSeen = false;
-      const spelledAbsolutely: string[] = [];
+      const landings: string[] = [];
       const argv = shape.args.map((arg, index) => {
         const operand = arg.length > 0 && ((ended !== -1 && index > ended) || (!arg.startsWith("-") && arg !== "--"));
         if (!operand) return arg;
@@ -6524,9 +6542,9 @@ export function refineWriteLandings(
         }
         if (spelling.startsWith("~") || /[$`]/u.test(spelling)) return arg;
         const absolute = isAbsolute(spelling) ? spelling : resolvePathSegments(from, spelling) + (spelling.endsWith("/") ? "/" : "");
+        landings.push(absolute);
         if (absolute !== arg) {
           changed ??= absolute;
-          spelledAbsolutely.push(absolute);
         }
         return absolute;
       });
@@ -6544,10 +6562,11 @@ export function refineWriteLandings(
         if (!scoped && scopeClass(cls)) continue;
         if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: changed, why: how });
       }
-      // Outside the gate, the guarded list as the absolute spelling's own landing judges it (`~/.ssh/id_ed25519`); inside, the write pass judges it.
-      if (inside) continue;
-      for (const absolute of spelledAbsolutely) {
+      // The guarded list, as each absolute spelling's own landing judges it (`~/.ssh/id_ed25519`), but where the write pass judges that operand inside the gate.
+      for (const [index, absolute] of landings.entries()) {
         if (/[*?[]/u.test(absolute)) continue;
+        const writePassJudges = !COPY_BINS.has(bin) || (!targetFlag && index === landings.length - 1);
+        if (writePassJudges && inGateForm(absolute) && inGateForm(realLanding(absolute))) continue;
         const landing = judgeWriteLanding(absolute, scope);
         if (landing.kind !== "guarded") continue;
         const cls = landing.rule === WRITE_UNREADABLE_RULE ? DECISION_B_UNREADABLE_CLASS : WRITE_GUARDED_CLASS;
