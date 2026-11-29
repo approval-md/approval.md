@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-29 12:09'
-updated_date: '2026-11-29 13:07'
+updated_date: '2026-11-29 13:08'
 labels:
   - classifier
   - security
@@ -49,4 +49,6 @@ Four security reviews of earlier cuts closed the rule. (1) Time of check against
 Basename sites swept (main line numbers): command-class.ts 14981 changed (the tables' one name). Left as they are, since each only adds a class or a refusal, or follows a cd on a line the segment's own refusal already denies: command-class.ts 5696 (nextShellDir), 6685 (printerCommand), 9444 (wrappedProgram, credential writes), 10313 (lineMaySetDotglob), 14754 (git/gh dollar-quote refusal), 14841 (credential beside a protected redirect); hook.ts 3303, 4593, 4665, 5670, 5781, 6017, 6276, 6822, 11245, 11719.
 
 Not covered: a PATH assignment in front of a bare name. PATH=.:$PATH cat f and PATH=. cat f are allowed on main and here; export PATH=.:$PATH; cat f is refused on both.
+
+node_modules/.bin (the lead's ruling and bar, a separate commit): a RELATIVE command word spelled [./]<dirs>/node_modules/.bin/<name>, with no `..` and no empty part, is a package's tool (PACKAGE_TOOL_DIRS and isPackageToolSpelling in src/core/command-class.ts). A name the workspace-tool row holds (npx tsx ts-node tsc oxlint eslint prettier vitest jest backlog make) answers as main answers it, line for line. Any other listed name answers as npx <name> does on main (packageToolOutcome, one place), with the class the bare name gives on main beside the runner's and a refusal from either standing, so it is never lighter than npx <name> and never lighter than main: node_modules/.bin/cat f is files.write.workspace with read.shell beside it, node_modules/.bin/git push origin main keeps vcs.push.main, node_modules/.bin/env cat f stays opaque, an unlisted name stays refused. The form is read from the spelling alone, with no directory and no disk: the word names what a package runner would run from where the shell stands, workspace code wherever that is, so a cd the hook cannot follow, a swap earlier on the line, a missing file or a link out of node_modules gives the same answer the runner or bare form gives on the same line (tested with both security reviews' shapes). Behind a variable or a tilde, spelled absolute, or holding `..`, it is a script. A venv's bin is not on the list: main refuses python -m and every venv runner as unclassified.
 <!-- SECTION:NOTES:END -->

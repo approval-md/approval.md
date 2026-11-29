@@ -176,8 +176,7 @@ const AS_THE_SCRIPT: readonly string[] = [
   "./npm install left-pad",
   "./npx tsc",
   "./make",
-  "./node_modules/.bin/tsc",
-  "node_modules/.bin/eslint .",
+  // (node_modules/.bin: tests/cli-hook-slash-command-word-package-tool.test.ts)
   // network, interpreter, harnesses, the gate's own CLI, cd
   "./curl https://example.invalid",
   "./node x.js",

@@ -3515,6 +3515,12 @@ export interface ClassifierContext {
    * `./foo` does. Left unset (the pure classifier, which has no disk), the
    * last path part names the program, as before. Never called for a word the
    * shell may still change by an expansion.
+   *
+   * The one relative form that is not a script (the lead's ruling on
+   * node_modules/.bin): a package's tool spelled into a `node_modules/.bin`
+   * ({@link isPackageToolSpelling}). A name the workspace-tool row holds
+   * answers as main answers it; any other answers as `npx <name>` does
+   * ({@link packageToolOutcome}).
    */
   programAt?: (word: string) => boolean;
   /**
@@ -14631,23 +14637,103 @@ interface ProtectedBeside {
 }
 
 /**
+ * The directories a package manager puts its packages' tools in, as spelled
+ * (the lead's ruling on node_modules/.bin). ONE constant.
+ */
+const PACKAGE_TOOL_DIRS: readonly (readonly string[])[] = [["node_modules", ".bin"]];
+
+/**
+ * Is a RELATIVE command word spelled as a package's tool: `[./]<dirs>/
+ * node_modules/.bin/<name>`, with no `..` and no empty part? Read from the
+ * spelling alone, with no directory and no disk: the word names the tool a
+ * package runner would run from where the shell stands, which is workspace
+ * code wherever that is, so neither a `cd` the hook cannot follow nor a swap
+ * earlier on the line makes the answer lighter than the runner's.
+ */
+function isPackageToolSpelling(bin: string): boolean {
+  if (bin.startsWith("/")) return false;
+  const parts = (bin.startsWith("./") ? bin.slice(2) : bin).split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return false;
+  return PACKAGE_TOOL_DIRS.some(
+    (dirs) => parts.length > dirs.length && dirs.every((dir, at) => parts[parts.length - 1 - dirs.length + at] === dir),
+  );
+}
+
+/**
  * What a segment's command word `bin` runs, for the tables (lead ruling
  * L67606): `"named"` when the tables may read it by its last path part (a bare
  * name, a classifier with no {@link ClassifierContext.programAt}, or an
  * absolute word the hook found to be the system program it is named),
- * `"script"` for any other word holding a slash, every relative one among
- * them. ONE place, so a further kind of command word is added here and
- * nowhere else.
+ * `"package-tool"` for a relative word spelled as a package's tool ({@link
+ * isPackageToolSpelling}), `"script"` for any other word holding a slash.
+ * ONE place, so a further kind of command word is added here and nowhere else.
  */
-function commandWordProgram(word: LexWord | undefined, bin: string, context: ClassifierContext): "named" | "script" {
+function commandWordProgram(word: LexWord | undefined, bin: string, context: ClassifierContext): "named" | "script" | "package-tool" {
   if (context.programAt === undefined || !bin.includes("/")) return "named";
   // Exact, or inexact only as a pattern the program finder reads as one (`/bin/[`).
   const readable =
     word !== undefined &&
     word.text === bin &&
     (word.exact || (!word.splits && word.substitutions.length === 0 && !/[$`~\\]/u.test(bin)));
-  if (!readable || !bin.startsWith("/")) return "script";
+  if (!readable) return "script";
+  if (!bin.startsWith("/")) return isPackageToolSpelling(bin) ? "package-tool" : "script";
   return context.programAt(bin) ? "named" : "script";
+}
+
+/**
+ * The runner a package's tool answers through: `node_modules/.bin/cat`
+ * answers as `npx cat` does (the lead's ruling on node_modules/.bin).
+ */
+const PACKAGE_TOOL_RUNNER = "npx";
+
+/** The row whose tools a package installs (tsc, eslint, vitest, …): theirs keep main's answer. */
+const PACKAGE_TOOL_ROW = "workspace-tool";
+
+/**
+ * Does a package's tool of this name keep the answer main gives it (the lead's
+ * bar: the workspace-tool row's names, `tsc`, `eslint`, `vitest`, `oxlint`,
+ * `tsx` and kin, answer line for line as on main)? Every other name a list
+ * holds (a reader, a writer, git) answers through {@link PACKAGE_TOOL_RUNNER}.
+ */
+function packageToolKeepsItsRow(name: string): boolean {
+  return COMMAND_RULES.some((rule) => rule.id === PACKAGE_TOOL_ROW && rule.bins.includes(name));
+}
+
+/**
+ * A package tool's answer when its name is not the workspace-tool row's (the
+ * lead's ruling on node_modules/.bin): the segment as `npx <name> …`, the
+ * same words around it, with the class the bare name gives on main beside it.
+ * A refusal from either stands; a class the runner's answer lacks rides beside
+ * it as one more classified segment over the same text. So
+ * `node_modules/.bin/cat f` is `npx cat f`'s class with read.shell beside it,
+ * never read.shell alone, and `node_modules/.bin/git push origin main` keeps
+ * the `vcs.push.main` main gives it.
+ */
+function packageToolOutcome(
+  segment: LexSegment,
+  cursor: number,
+  protectedPaths: readonly ProtectedPathEntry[],
+  context: ClassifierContext,
+): SegmentOutcome {
+  const word = segment.words[cursor] as LexWord;
+  const name = pathSegments(word.text).slice(-1)[0] ?? word.text;
+  const around = (...replacement: LexWord[]): LexSegment => ({
+    ...segment,
+    words: [...segment.words.slice(0, cursor), ...replacement, ...segment.words.slice(cursor + 1)],
+  });
+  const runner = classifySegmentWithVerb(around({ ...word, text: PACKAGE_TOOL_RUNNER }, { ...word, text: name }), protectedPaths, context);
+  const own = classifySegmentWithVerb(around({ ...word, text: name }), protectedPaths, context);
+  if (!runner.ok) return runner;
+  if (!own.ok) return own;
+  const more = [...(runner.more ?? [])];
+  const beside = (entry: { class: string; rule: string; path?: string }): void => {
+    if (entry.class === runner.class || more.some((have) => have.class === entry.class)) return;
+    more.push({ class: entry.class, rule: entry.rule, ...(entry.path === undefined ? {} : { path: entry.path }) });
+  };
+  beside(own);
+  if (own.also !== undefined) beside(own.also);
+  for (const entry of own.more ?? []) beside(entry);
+  return more.length === 0 ? runner : { ...runner, more };
 }
 
 function classifySegment(
@@ -15019,7 +15105,14 @@ function classifySegmentWithVerb(
   // segment answers as `./foo` does. A word the shell may still change
   // (`"$PWD/cat"`, `~/bin/cat`) is never looked up: it is a script.
   const spelledName = pathSegments(bin).slice(-1)[0] ?? bin;
-  const scriptPath = commandWordProgram(segment.words[cursor], bin, context) === "script";
+  const program = commandWordProgram(segment.words[cursor], bin, context);
+  // The lead's bar on node_modules/.bin: a tool the workspace-tool row names
+  // (tsc, eslint, vitest, …) answers as main answers it; any other listed
+  // name answers through its runner ({@link packageToolOutcome}).
+  if (program === "package-tool" && !packageToolKeepsItsRow(spelledName)) {
+    return packageToolOutcome(segment, cursor, protectedPaths, context);
+  }
+  const scriptPath = program === "script";
   const basename = scriptPath ? bin : spelledName;
   const args = words.slice(cursor + 1);
 
