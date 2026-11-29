@@ -530,3 +530,47 @@ test("symlinked stands: a relative delete, copy or write takes the strictest of 
   const scratch = classes("cd /var/tmp; rm -f approval-md-none.o", dir);
   assert.ok(typeof scratch !== "string" && !scratch.includes("files.delete.out_of_scope"), String(scratch));
 });
+
+test("a copy or move into a target directory, however its flag is spelled, answers as its absolute twin from inside or outside the gate", () => {
+  const src = join(dir, "src");
+  const ssh = join(home, ".ssh");
+  // [shell, line, its absolute twin]
+  const rows: (readonly [shell: string, line: string, twin: string])[] = [
+    // From inside the gate: into a guarded folder, and climbing out of the gate.
+    [src, "cp --targ ../.claude x.ts", `cp --targ ${dir}/.claude ${src}/x.ts`],
+    [src, "cp --target-dir=../.claude x.ts", `cp --target-dir=${dir}/.claude ${src}/x.ts`],
+    [src, "mv -t../.claude x.ts", `mv -t${dir}/.claude ${src}/x.ts`],
+    [src, "install -t ../.claude x.ts", `install -t ${dir}/.claude ${src}/x.ts`],
+    [src, "cp -vt ../.claude a b", `cp -vt ${dir}/.claude ${src}/a ${src}/b`],
+    [src, "cp -vt ../../.ssh a b", `cp -vt ${ssh} ${src}/a ${src}/b`],
+    [src, "cp --targ ../../.ssh a", `cp --targ ${ssh} ${src}/a`],
+    [src, "mv -t../../.ssh a", `mv -t${ssh} ${src}/a`],
+    [src, "cp -vt ../.claude ../../.ssh/id_ed25519", `cp -vt ${dir}/.claude ${ssh}/id_ed25519`],
+    [src, "cp -t . ../../.ssh/id_ed25519", `cp -t ${src} ${ssh}/id_ed25519`],
+    // From outside the gate: into it, and into a guarded folder outside it.
+    [home, "cp --targ gate/.claude x", `cp --targ ${dir}/.claude ${home}/x`],
+    [home, "mv -tgate/.claude x", `mv -t${dir}/.claude ${home}/x`],
+    [home, "install -t gate/.claude x", `install -t ${dir}/.claude ${home}/x`],
+    [home, "cp -vt gate/.claude .ssh/id_ed25519", `cp -vt ${dir}/.claude ${ssh}/id_ed25519`],
+    [home, "cp -vt .ssh a b", `cp -vt ${ssh} ${home}/a ${home}/b`],
+    [other, "cp --targ ../gate/.claude x", `cp --targ ${dir}/.claude ${other}/x`],
+  ];
+  const wrong: string[] = [];
+  for (const [shell, line, twin] of rows) {
+    for (const [shape, of, decide] of [
+      ["live", classesLive, verdictLive],
+      ["event cwd", classes, verdict],
+    ] as const) {
+      const need = of(twin, shell);
+      if (typeof need === "string") continue;
+      const have = of(line, shell);
+      if (typeof have === "string") continue; // refused outright: stricter still
+      // Scope aside (an absolute spelling inside the gate is out of scope by rm's own rule), every protected class of the twin.
+      const counted = need.filter((cls) => PROTECTED.includes(cls) && !cls.endsWith(".out_of_scope"));
+      const missing = counted.filter((cls) => !have.includes(cls));
+      if (missing.length > 0) wrong.push(`${shape}, shell ${shell.slice(home.length)}: ${line} lacks ${missing.join(",")} (${have.join(",")})`);
+      if (counted.length > 0 && decide(twin, shell).startsWith("deny:") && !decide(line, shell).startsWith("deny:")) wrong.push(`${shape}, shell ${shell.slice(home.length)}: ${line} is not denied where ${twin} is`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
