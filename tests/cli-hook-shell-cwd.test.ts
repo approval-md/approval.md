@@ -30,7 +30,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -575,6 +575,127 @@ test("a copy or move into a target directory, however its flag is spelled, answe
       const missing = counted.filter((cls) => !have.includes(cls));
       if (missing.length > 0) wrong.push(`${shape}, shell ${shell.slice(home.length)}: ${line} lacks ${missing.join(",")} (${have.join(",")})`);
       if (counted.length > 0 && decide(twin, shell).startsWith("deny:") && !decide(line, shell).startsWith("deny:")) wrong.push(`${shape}, shell ${shell.slice(home.length)}: ${line} is not denied where ${twin} is`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+/**
+ * The hook's verdict with the three directories apart: the process in `proc`, the event's `cwd`, and `--dir`
+ * (plan's VERDICT L67762 on #730: each spelled in either letter case, or either Unicode form).
+ */
+function verdictAt(command: string, proc: string, cwd: string, gate: string): string {
+  calls += 1;
+  const event = { hook_event_name: "PreToolUse", session_id: "shell-cwd-case", tool_use_id: `scc-${String(process.pid)}-${String(calls)}`, tool_name: "Bash", tool_input: { command }, transcript_path: "/dev/null", permission_mode: "default", cwd };
+  const run = spawnSync(process.execPath, [CLI_ENTRY, "hook", "claude-code", "--as", "agent:cc", "--dir", gate], { cwd: proc, env, encoding: "utf8", input: JSON.stringify(event) });
+  if (run.stdout.trim() === "" && run.status === 0) return "allow";
+  const out = JSON.parse(run.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
+  const decision = out.hookSpecificOutput?.permissionDecision ?? "?";
+  const reason = out.hookSpecificOutput?.permissionDecisionReason ?? "";
+  const cls = /class ([a-z_.]+) resolves to human-only/u.exec(reason)?.[1] ?? /^(?:autonomous: )?([a-z_.]+)/u.exec(reason)?.[1] ?? "";
+  return `${decision}:${cls}`;
+}
+
+/** Is `spelled` the directory `path` is, on this volume (its own answer, by the name it stores)? */
+function sameOnDisk(spelled: string, path: string): boolean {
+  return existsSync(spelled) && realpathSync.native(spelled) === realpathSync.native(path);
+}
+
+/** A gate root at `root`, with the guarded files the case rows write. */
+function makeGate(root: string): void {
+  for (const path of [".claude/settings.json", ".approval/log/x", "README.md"]) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), "a\n", "utf8");
+  }
+  writeFileSync(join(root, "APPROVAL.md"), POLICY, "utf8");
+  spawnSync("git", ["init", "-q"], { cwd: root, env });
+  const attested = spawnSync(process.execPath, [CLI_ENTRY, "policy", "attest", "--as", "human:alice"], { cwd: root, env, encoding: "utf8" });
+  assert.equal(attested.status, 0, attested.stderr);
+}
+
+test("M1 (plan's L67762): --dir, the process cwd and the event cwd in either letter case or Unicode form answer as one gate where the volume folds them", () => {
+  const caseGate = join(base, "Case", "Gate");
+  makeGate(caseGate);
+  const nfc = join(base, "Uni", "gâte");
+  makeGate(nfc);
+  const spellings: (readonly [label: string, disk: string, other: string])[] = [];
+  // Another letter case of two components, as this Mac's `Private` is typed `private`.
+  const lower = join(base, "case", "gate");
+  if (sameOnDisk(lower, caseGate)) spellings.push(["case", caseGate, lower]);
+  else assert.equal(existsSync(lower) && realpathSync.native(lower) === realpathSync.native(caseGate), false, "a volume that does not fold case answers another spelling as another place");
+  // The decomposed form of the same name (NFD), where the volume normalises it.
+  const nfd = join(base, "Uni", "gâte");
+  if (sameOnDisk(nfd, nfc)) spellings.push(["unicode", nfc, nfd]);
+  const rows: (readonly [folder: string, line: string, want: string])[] = [
+    [".claude", "echo x > settings.json", "deny:policy.core"],
+    [".claude", "printf '{}' > settings.json", "deny:policy.core"],
+    [join(".approval", "log"), "echo x >> events.jsonl", "deny:log.mutate"],
+  ];
+  const wrong: string[] = [];
+  for (const [label, disk, other] of spellings) {
+    for (const procRoot of [disk, other]) {
+      for (const cwdRoot of [disk, other]) {
+        for (const gate of [disk, other]) {
+          for (const [folder, line, want] of rows) {
+            const got = verdictAt(line, join(procRoot, folder), join(cwdRoot, folder), gate);
+            if (got !== want) wrong.push(`${label}: proc ${procRoot === disk ? "disk" : "other"}, cwd ${cwdRoot === disk ? "disk" : "other"}, --dir ${gate === disk ? "disk" : "other"}, ${folder}: ${line} -> ${got}`);
+          }
+        }
+      }
+    }
+    // Controls: an ordinary write in the root, in each spelling.
+    assert.match(verdictAt("echo x > notes.md", other, other, disk), /^allow:/u);
+    assert.match(verdictAt("echo x > notes.md", disk, disk, other), /^allow:/u);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("S1 (plan's L67762, the lead's L67764): inside a worktree under the gate's .claude/worktrees a relative copy or move is that worktree's workspace; its own .claude and APPROVAL.md stay guarded", () => {
+  const trees = join(dir, ".claude", "worktrees");
+  const wt = join(trees, "wt");
+  for (const path of ["README.md", "b.txt", "src/x.ts", ".claude/settings.json", "APPROVAL.md"]) {
+    mkdirSync(dirname(join(wt, path)), { recursive: true });
+    writeFileSync(join(wt, path), "a\n", "utf8");
+  }
+  writeFileSync(join(wt, ".git"), "gitdir: ../../../.git/worktrees/wt\n", "utf8");
+  writeFileSync(join(trees, "loose.txt"), "a\n", "utf8");
+  // A link named like a worktree, into the gate's own .claude.
+  symlinkSync(join(dir, ".claude"), join(trees, "evil"));
+  const allowed: (readonly [shell: string, line: string])[] = [
+    [wt, "cp README.md b2.txt"],
+    [wt, "mv b.txt c.txt"],
+    [wt, "mkdir -p build && cp README.md build/"],
+    [wt, "ln -s README.md link"],
+    [wt, "rsync -a src/ src2/"],
+    [wt, "cp -r src src3"],
+    [wt, "echo x > notes.md"],
+    [join(wt, "src"), "cp x.ts y.ts"],
+    [join(wt, "src"), "mv x.ts ../z.ts"],
+  ];
+  const denied: (readonly [shell: string, line: string])[] = [
+    // The worktree's own .claude and APPROVAL.md.
+    [wt, "echo x > .claude/settings.json"],
+    [wt, "cp README.md .claude/settings.json"],
+    [wt, "cp README.md APPROVAL.md"],
+    [join(wt, ".claude"), "echo x > settings.json"],
+    [join(wt, ".claude"), "cp ../README.md settings.json"],
+    // Out of the worktree by `..`, and the worktrees folder itself.
+    [wt, "cp README.md ../x.txt"],
+    [wt, "cp README.md ../../settings.json"],
+    [trees, "cp loose.txt l2.txt"],
+    // A link named like a worktree is the folder it points at.
+    [join(trees, "evil"), "echo x > settings.json"],
+    [join(trees, "evil"), "cp ../wt/README.md settings.json"],
+  ];
+  const wrong: string[] = [];
+  for (const [shell, line] of allowed) {
+    for (const [shape, got] of [["live", verdictLive(line, shell)], ["event cwd", verdict(line, shell)]] as const) {
+      if (!got.startsWith("allow")) wrong.push(`${shape}, ${shell.slice(dir.length)}: ${line} -> ${got}, main allows it`);
+    }
+  }
+  for (const [shell, line] of denied) {
+    for (const [shape, got] of [["live", verdictLive(line, shell)], ["event cwd", verdict(line, shell)]] as const) {
+      if (!got.startsWith("deny")) wrong.push(`${shape}, ${shell.slice(dir.length)}: ${line} -> ${got}, must deny`);
     }
   }
   assert.deepEqual(wrong, []);
