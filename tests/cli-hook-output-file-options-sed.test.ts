@@ -289,6 +289,8 @@ test("a script word with an expansion: its w targets read with the expansion opa
     "sed -i '' \"s/foo $V/bar with words/\" README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' \"s/approval.md $V/new wording/\" README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' \"y/$A/xyz/;s/q/w/\" README.md": "files.write.workspace,files.write.guarded",
+    // An expansion in a y operand, and a protected name merely in the text (ba3e8b88: policy.core).
+    "sed -i '' \"y/$A/xyz/;s/the approval.md file/new/\" README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' notes.md": "files.write.workspace,files.write.guarded",
     // A visible value holding the delimiter: the hook's resolved-word pass gives main's guarded (stated, not closed).
@@ -316,6 +318,8 @@ test("a script word with an expansion: its w targets read with the expansion opa
     ['sed -i "1a $T;w APPROVAL.md" README.md', "policy.core"],
     ['sed "1i $T;w APPROVAL.md" -e p README.md', "policy.core"],
     ['sed -i "" "# $C;w APPROVAL.md" README.md', "policy.core"],
+    // After a cd only the hook's spelling pass places the name, from its shapes' expanding words.
+    ['cd .claude && sed -i "1a $T;w settings.json" ../README.md', "policy.core"],
     ["sed -i '' 's/a/b/w APPROVAL.md' README.md", "policy.core"],
     ['sed -i "" "s/a/b/;w APPROVAL.md" README.md', "policy.core"],
     ["sed 'w APPROVAL.md' -e p README.md", "policy.core"],
