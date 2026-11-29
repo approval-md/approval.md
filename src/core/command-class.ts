@@ -5792,18 +5792,36 @@ function isLongAttachedOption(word: string): boolean {
  * folder it walks) is {@link SUBSTITUTION_SENTINEL}, which the hook judges as
  * the guarded write it judges `> $(…)` as.
  */
-export function readWriteTargets(bin: string, args: readonly string[]): string[] {
-  const named = ownOutputs(bin, args);
+export function readWriteTargets(
+  bin: string,
+  args: readonly string[],
+  /**
+   * Read a sed script's `w` targets by a parse ({@link sedParsedWrites})
+   * rather than main's every-word reading (review-a's S2 on ba3e8b88, ruled
+   * L67543): for an in-place line, which main never read for its `w`
+   * targets, so the parse answers nothing main did. A read-mode line keeps
+   * main's reading. Off in main's pass.
+   */
+  parsed: boolean = !mainRulesOnly && bin === "sed" && sedEditsInPlace(args),
+): string[] {
+  const named = ownOutputs(bin, args, parsed);
   // Every reading below main's table is a rule main has not: off in main's pass (the seam).
   if (bin !== "sed" || mainRulesOnly) return named;
   // A sed script read from a file (`-f`, `--file`) may write any file; an
   // in-place edit's backup suffix names one more file per operand.
   // An in-place edit writes each file sed reads, a word main took for an
   // option too (`sed -i '' s/a/b/ -/../F`: BSD's options ended at the script).
+  // A word sed may take for its script is left out of that reading
+  // (review-a's S1 on ba3e8b88): GNU reads it as a file only where `-i`
+  // takes no suffix, and there main's own scan of the segment's operands
+  // already judges it as a path, by its quoting; read here, a script with an
+  // unquoted expansion was a pattern over its whole text (`.*` in single
+  // quotes included), and took every guarded class.
+  const scripts = sedEditsInPlace(args) ? new Set(sedScripts(args)) : new Set<string>();
   return [
     ...named,
     ...sedBackups(args),
-    ...(sedEditsInPlace(args) ? sedFileOperands(args) : []),
+    ...(sedEditsInPlace(args) ? sedFileOperands(args).filter((word) => !scripts.has(word)) : []),
     ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : []),
   ];
 }
@@ -5963,7 +5981,7 @@ function namesSedScriptFile(arg: string): boolean {
 }
 
 /** {@link readWriteTargets}' table, a sed script file aside. */
-function ownOutputs(bin: string, args: readonly string[]): string[] {
+function ownOutputs(bin: string, args: readonly string[], parsed = false): string[] {
   switch (mainRulesOnly && ["tar", "base64", "gunzip", "file", "gh"].includes(bin) ? "" : bin) {
     case "tar":
       return tarOutputs(args);
@@ -5988,7 +6006,7 @@ function ownOutputs(bin: string, args: readonly string[]): string[] {
     case "uniq":
       return uniqOutput(args);
     case "sed":
-      return sedScripts(args).flatMap(sedWriteFiles);
+      return sedScripts(args).flatMap((script) => (parsed ? (sedParsedWrites(script) ?? sedWriteFiles(script)) : sedWriteFiles(script)));
     default:
       return [];
   }
@@ -6239,6 +6257,250 @@ function sedScripts(args: readonly string[]): string[] {
     scripts.push(...args.filter((arg) => !arg.startsWith("-")));
   }
   return scripts;
+}
+
+/**
+ * The files a sed script's `w` and `W` commands and `s///w` flags write, read
+ * by a parse of the script (review-a's S2 on ba3e8b88, ruled L67543): a word
+ * of the text is a target only where a real `w` names it, so `s/the old
+ * approval.md wording/x/` writes nothing. BSD and GNU read a script apart in
+ * two places that can hide a `w`: where a label ends (GNU at `;` or a
+ * newline, BSD at the line's end: `b end; w F` is GNU's `w F`), and whether
+ * a bracket expression holds the delimiter (`s/[/]/x/w F`). Each is read
+ * both ways, and every target any reading finds is taken. A script any
+ * reading cannot parse (an unknown command, an unclosed part or block, a raw
+ * newline in a regex or replacement, a `w` with no file) is `null`: the
+ * caller reads it as before ({@link sedWriteFiles}, every word a target).
+ * One pass over the text per reading.
+ */
+function sedParsedWrites(script: string): string[] | null {
+  const out = new Set<string>();
+  for (const gnuLabels of [true, false]) {
+    for (const brackets of [true, false]) {
+      const found = sedParseOnce(script, gnuLabels, brackets);
+      if (found === null) return null;
+      for (const file of found) out.add(file);
+    }
+  }
+  return [...out];
+}
+
+/** One reading of {@link sedParsedWrites}: its targets, or `null` where it cannot parse the script. */
+function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[] | null {
+  const files: string[] = [];
+  const n = s.length;
+  let at = 0;
+  let depth = 0;
+  const blank = (c: string | undefined): boolean => c === " " || c === "\t";
+  const digit = (c: string | undefined): boolean => c !== undefined && c >= "0" && c <= "9";
+  const skipBlanks = (): void => {
+    while (blank(s[at])) at += 1;
+  };
+  const restOfLine = (): string => {
+    const end = s.indexOf("\n", at);
+    const text = s.slice(at, end === -1 ? n : end);
+    at = end === -1 ? n : end;
+    return text;
+  };
+  /** A label: GNU's ends at `;` or a newline, BSD's at the line's end. */
+  const label = (): string => {
+    if (!gnuLabels) return restOfLine();
+    const from = at;
+    while (at < n && s[at] !== ";" && s[at] !== "\n") at += 1;
+    return s.slice(from, at);
+  };
+  /** Up to an unescaped `d` (a regex: a bracket expression, in that reading, is skipped whole). */
+  const delimited = (d: string, regex: boolean): boolean => {
+    while (at < n) {
+      const c = s[at] as string;
+      if (c === "\\") {
+        if (at + 1 >= n) return false;
+        at += 2;
+        continue;
+      }
+      if (c === "\n") return false;
+      if (regex && brackets && c === "[") {
+        at += 1;
+        if (s[at] === "^") at += 1;
+        if (s[at] === "]") at += 1;
+        while (at < n && s[at] !== "]") {
+          if (s[at] === "\n") return false;
+          if (s[at] === "[" && (s[at + 1] === ":" || s[at + 1] === "." || s[at + 1] === "=")) {
+            const close = s.indexOf(`${s[at + 1] as string}]`, at + 2);
+            if (close === -1) return false;
+            at = close + 2;
+            continue;
+          }
+          at += 1;
+        }
+        if (at >= n) return false;
+        at += 1;
+        continue;
+      }
+      at += 1;
+      if (c === d) return true;
+    }
+    return false;
+  };
+  /** One address, or none; `false` where one starts and cannot be read. */
+  const address = (): boolean => {
+    const c = s[at];
+    if (digit(c)) {
+      while (digit(s[at])) at += 1;
+      if (s[at] === "~") {
+        at += 1;
+        while (digit(s[at])) at += 1;
+      }
+      return true;
+    }
+    if (c === "$") {
+      at += 1;
+      return true;
+    }
+    if (c === "/" || c === "\\") {
+      const d = c === "/" ? "/" : s[at + 1];
+      if (d === undefined || d === "\n" || d === "\\") return false;
+      at += c === "/" ? 1 : 2;
+      if (!delimited(d, true)) return false;
+      while (s[at] === "I" || s[at] === "M") at += 1;
+      return true;
+    }
+    return true;
+  };
+  while (at < n) {
+    const first = s[at];
+    if (blank(first) || first === "\n" || first === ";") {
+      at += 1;
+      continue;
+    }
+    if (first === "#") {
+      restOfLine();
+      continue;
+    }
+    const start = at;
+    if (!address()) return null;
+    const addressed = at !== start;
+    skipBlanks();
+    if (addressed && s[at] === ",") {
+      at += 1;
+      skipBlanks();
+      if (s[at] === "+" || s[at] === "~") {
+        at += 1;
+        if (!digit(s[at])) return null;
+        while (digit(s[at])) at += 1;
+      } else {
+        const second = at;
+        if (!address() || at === second) return null;
+      }
+      skipBlanks();
+    }
+    while (s[at] === "!") {
+      at += 1;
+      skipBlanks();
+    }
+    const command = s[at];
+    if (command === undefined) return null;
+    at += 1;
+    switch (command) {
+      case "{":
+        depth += 1;
+        continue;
+      case "}":
+        if (depth === 0) return null;
+        depth -= 1;
+        break;
+      case "=": case "d": case "D": case "g": case "G": case "h": case "H": case "n": case "N": case "p": case "P": case "x": case "z": case "F":
+        break;
+      case "l": case "L": case "q": case "Q":
+        skipBlanks();
+        while (digit(s[at])) at += 1;
+        break;
+      case ":":
+        skipBlanks();
+        if (label().trim().length === 0) return null;
+        continue;
+      case "b": case "t": case "T":
+        skipBlanks();
+        label();
+        continue;
+      case "a": case "i": case "c": {
+        // Text, to the end of its line and on past each line that ends in an odd run of backslashes.
+        skipBlanks();
+        if (s[at] === "\\") {
+          at += 1;
+          skipBlanks();
+          if (s[at] === "\n") at += 1;
+        }
+        while (at < n) {
+          const end = s.indexOf("\n", at);
+          const stop = end === -1 ? n : end;
+          let back = 0;
+          for (let k = stop - 1; k >= at && s[k] === "\\"; k -= 1) back += 1;
+          at = stop;
+          if (back % 2 === 1 && end !== -1) {
+            at = end + 1;
+            continue;
+          }
+          break;
+        }
+        continue;
+      }
+      case "r": case "R": case "e":
+        restOfLine();
+        continue;
+      case "v":
+        label();
+        continue;
+      case "w": case "W": {
+        skipBlanks();
+        const file = restOfLine();
+        if (file.length === 0) return null;
+        files.push(file);
+        continue;
+      }
+      case "s": {
+        const d = s[at];
+        if (d === undefined || d === "\n" || d === "\\") return null;
+        at += 1;
+        if (!delimited(d, true) || !delimited(d, false)) return null;
+        for (;;) {
+          const flag = s[at];
+          if (flag !== undefined && "gpiImMe0123456789".includes(flag)) {
+            at += 1;
+            continue;
+          }
+          if (flag === "w") {
+            at += 1;
+            skipBlanks();
+            const file = restOfLine();
+            if (file.length === 0) return null;
+            files.push(file);
+          }
+          break;
+        }
+        break;
+      }
+      case "y": {
+        const d = s[at];
+        if (d === undefined || d === "\n" || d === "\\") return null;
+        at += 1;
+        if (!delimited(d, false) || !delimited(d, false)) return null;
+        break;
+      }
+      default:
+        return null;
+    }
+    // After a command: blanks, then the end, `;`, a newline, `}` or a comment.
+    skipBlanks();
+    const next = s[at];
+    if (next === undefined || next === ";" || next === "\n") {
+      at += 1;
+      continue;
+    }
+    if (next === "}" || next === "#") continue;
+    return null;
+  }
+  return depth === 0 ? files : null;
 }
 
 /**

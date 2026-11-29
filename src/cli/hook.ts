@@ -5900,8 +5900,13 @@ export function refineWriteLandings(
     }
     // A reader that writes through one of its own words (`sort -o`, `uniq in
     // out`, sed's `w`) and git's own write words (`git clone URL DIR`).
+    // A set beside the list (review-a's N2 on ba3e8b88): a line of many
+    // outputs (`sed -l 5 w0 … wN` makes every word a script) was a linear
+    // search per word.
+    const written = new Set(writes);
     for (const word of [...readWriteTargets(bin, shape.args), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
-      if (word.length === 0 || writes.includes(word)) continue;
+      if (word.length === 0 || written.has(word)) continue;
+      written.add(word);
       writes.push(word);
       changes.push({ word, kind: bin === "git" ? "link" : "write" });
     }
@@ -6269,7 +6274,7 @@ export function refineWriteLandings(
     // it would be. Only {@link readWriteTargets}' outputs: a download's folder
     // and a tree are main's own pass.
     const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
-    for (const word of readWriteTargets(basename(shape.bin), shape.args)) {
+    for (const word of readWriteTargets(basename(shape.bin), shape.args, true)) {
       if (spelledWords.has(word) || !candidates.has(word)) continue;
       for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
     }
