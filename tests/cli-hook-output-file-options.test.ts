@@ -238,6 +238,15 @@ test("the coordinator's security reads: negated booleans, --url, gh's words in a
     ["sed -i'.claude/*' 's/a/b/' README.md", ".claude/README.md"],
     ["sed --in-place='.approval/log/*' 's/a/b/' events.jsonl", ".approval/log/events.jsonl"],
     ["cd .claude && file -C -m ../src/a.ts", ".claude/magic.mgc"],
+    // The fourth to sixth reads: long-option prefixes, letters in a cluster before -i, words after --, wget's host folder.
+    ["sed --in='.claude/*' 's/a/b/' README.md", ".claude/README.md"],
+    ["sed -bi'.claude/*' 's/a/b/' README.md", ".claude/README.md"],
+    ["sed -i'.claude/*' -- 's/a/b/' -notes.md", ".claude/-notes.md"],
+    ["cd .claude && file --comp -m ../src/a.ts", ".claude/magic.mgc"],
+    ["wget -x --cut-dirs=1 https://.claude/a/settings.json", ".claude/settings.json"],
+    ["wget -x https://u:p@.claude/settings.json", ".claude/settings.json"],
+    ["F=APPROVAL.md; npx eslint --output-file=$F src", "APPROVAL.md"],
+    ["npx eslint --output-file={APPROVAL.md,x} src", "APPROVAL.md"],
     // A name the server chooses lands in the folder: a guarded folder takes its class.
     ["cd .claude && curl -OJ https://x.invalid/a", ".claude/settings.json"],
     ["curl -OJ --output-dir .claude https://x.invalid/a", ".claude/settings.json"],
@@ -248,11 +257,35 @@ test("the coordinator's security reads: negated booleans, --url, gh's words in a
   ];
   for (const [line, file] of rows) covers(line, `echo x > ${file}`);
   holds("wget --no-spider https://x.invalid/APPROVAL.md", "policy.core");
+  // A landing set by a config the hook cannot read (wget -e / --execute / --config, curl -K / --config): main's fetch-output-unknown.
+  holds("wget -e output_document=APPROVAL.md https://x.invalid/a", "policy.core");
+  holds("wget --execute=dir_prefix=.claude https://x.invalid/a", "policy.core");
+  holds("wget --config=cfg https://x.invalid/a", "policy.core");
+  holds("curl -K cfg -O https://x.invalid/a", "policy.core");
+  guarded("gunzip --na x.gz");
   holds("curl -O --url https://x.invalid/APPROVAL.md", "policy.core");
   // A gh flag before the noun is refused on main (unclassified); a refusal, or the folder's class.
   const ghFirst = hook("gh -R o/r run download --dir=.claude 1");
   assert.ok(typeof ghFirst === "string" || ghFirst.includes("policy.core"), JSON.stringify(ghFirst));
   holds("gh run -R o/r download --dir=.claude 1", "policy.core");
+});
+
+test("main's class rides beside each raise (the seam: no line loses a class main gives)", () => {
+  const rows: readonly (readonly [line: string, mainClass: string, raised: string])[] = [
+    ['sed -i "" "w APPROVAL.md" README.md', "files.write.workspace", "policy.core"],
+    ['sed -i "" "w .git/config" README.md', "files.write.workspace", "vcs.history.rewrite"],
+    ["git log --output=APPROVAL.md", "read.shell", "policy.core"],
+    ["git stash show --output=APPROVAL.md", "vcs.commit.branch", "policy.core"],
+    ["curl -O https://x.invalid/APPROVAL.md", "read.web", "policy.core"],
+    ["curl --output-dir .claude -O https://x.invalid/settings.json", "read.web", "policy.core"],
+    ["wget https://x.invalid/APPROVAL.md", "read.web", "policy.core"],
+    ["tar --create --file=APPROVAL.md README.md", "files.write.workspace", "policy.core"],
+    ["gh run download -D .claude 1", "read.vcs.remote", "policy.core"],
+  ];
+  for (const [line, mainClass, raised] of rows) {
+    holds(line, mainClass);
+    holds(line, raised);
+  }
 });
 
 test("everyday lines answer exactly as on main defb3f70", () => {
