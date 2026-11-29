@@ -190,6 +190,24 @@ test("an in-place spelling main reads as a read keeps main's every-word reading 
   assert.deepEqual(wrong, []);
 });
 
+test("one reading in place, the other a read: the classes of both (main's read classes kept)", () => {
+  // Main defb3f70's classes in this fixture; each line keeps them, and its in-place classes ride beside.
+  const main: readonly (readonly [string, string[]])[] = [
+    ["sed -I '' p .approval/env", ["account.credential"]],
+    ["sed -Ei '' s/a/b/ .approval/env", ["account.credential"]],
+    ["sed -n p -i .approval/env", ["policy.core"]],
+    ["sed -- -i .approval/env", ["policy.core"]],
+    ["sed -I '' s/a/b/ README.md", ["read.shell"]],
+  ];
+  const wrong: string[] = [];
+  for (const [line, want] of main) {
+    const got = classes(line);
+    for (const cls of want) if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(classes("sed -I '' p .approval/env").includes("policy.core"));
+});
+
 test("a write main gives its own class keeps it (a workspace .env is no credential path)", () => {
   assert.deepEqual(classes("sed -i '' 'w .env' f"), ["files.write.workspace"]);
 });
