@@ -7622,11 +7622,10 @@ type SedScriptPiece = string | SedExpansion;
  * starts no expansion (`/foo$/`, `s/x$/y/`) or at the end. With no lexed
  * word, the script is read as written, as before.
  *
- * A `${…}` ends where bash ends it only while its body holds nothing bash
- * reads differently from a brace count: so a body with a `{` that does not
- * open a nested `${`, a quote, a backslash, a backtick or a newline is
- * `null` (`"s/a/${A:-{}/e;#}/"`: bash ends at the first `}` and hands sed
- * `s/a/{/e;#}/`, the e flag). So is `$(` left in the text.
+ * A `${…}` body is read whole by {@link bracedExpansion}, up to the first
+ * `}`; a body it does not allow is refused (`"s/a/${A:-{}/e;#}/"`: bash ends
+ * at the first `}` and hands sed `s/a/{/e;#}/`, the e flag). `$(` left in
+ * the text is `null`.
  */
 function sedScriptPieces(script: string, word: LexWord | undefined, offset: number): SedScriptPiece[] | null {
   if (word === undefined || !script.includes("$")) return [script];
@@ -7674,61 +7673,47 @@ function sedScriptPieces(script: string, word: LexWord | undefined, offset: numb
   return pieces;
 }
 
-/** Where the `${…}` at `at` ends (the index after its `}`), or `null` where bash may end it elsewhere ({@link sedScriptPieces}). */
+/** Where the `${…}` at `at` ends: after its first `}` ({@link bracedExpansion} reads the body whole), or `null` without one. */
 function bracedExpansionEnd(script: string, at: number): number | null {
-  let depth = 1;
-  for (let scan = at + 2; scan < script.length; scan += 1) {
-    const char = script[scan] as string;
-    if (char === "$" && script[scan + 1] === "{") {
-      depth += 1;
-      scan += 1;
-    } else if (char === "}") {
-      depth -= 1;
-      if (depth === 0) return scan + 1;
-    } else if (char === "{" || char === "'" || char === '"' || char === "\\" || char === "`" || char === "\n") {
-      return null;
-    }
-  }
-  return null;
+  const close = script.indexOf("}", at + 2);
+  return close === -1 ? null : close + 1;
 }
 
+/** A name, as the shell spells one. */
+const SHELL_NAME = "[A-Za-z_][A-Za-z0-9_]*";
+
 /**
- * What a `${…}` body reads ({@link SedExpansion}). A form that can insert its
- * word as text (`${N:-w}`, `${N-w}`, `${N:=w}`, `${N=w}`, `${N:+w}`,
- * `${N+w}`, `${N:?w}`, `${N?w}`, and the replacement of `${N/p/r}`,
- * `${N//p/r}`, `${N/#p/r}`, `${N/%p/r}`) is read only where that word is
- * digits or nothing (`${A:-3}`); any other word is refused, not computed
- * (`"${A:-1e ./x;#}p"` runs ./x with A unset). A form that only removes or
- * measures (`${N%p}`, `${N%%p}`, `${N#p}`, `${N##p}`, `${#N}`,
- * `${N:off:len}`, `${N^}`, `${N^^}`, `${N,}`, `${N,,}`), `${!N}` and an array
- * `${N[…]}` are placeholders, refused where a name inside is assigned on the
- * line ({@link sedScriptReadings}). Any other form is refused.
+ * The braced forms a sed script's expansion may take besides `${NAME}`, each
+ * a whole-body pattern; the name, where there is one, in the first group. Each
+ * is read as {@link SED_EXPANSION_PLACEHOLDER}: a default or alternative of
+ * digits or nothing (`${A:-3}`), a length (`${#A}`), a removal of a suffix or
+ * prefix with no quote, brace, bracket, `$`, backslash, backtick or space
+ * (`${A%.*}`), a substring by numbers (`${A:2:3}`), a case change
+ * (`${A^^}`), and a special parameter alone (`${1}`, `${@}`, `${#}`).
+ */
+const SED_PLACEHOLDER_EXPANSIONS: readonly RegExp[] = [
+  new RegExp(`^(${SHELL_NAME}):?[-=+][0-9]*$`, "u"),
+  new RegExp(`^#(${SHELL_NAME})$`, "u"),
+  new RegExp(`^(${SHELL_NAME})(?:%%?|##?)[A-Za-z0-9._*?/-]*$`, "u"),
+  new RegExp(`^(${SHELL_NAME}):[0-9]+(?::[0-9]+)?$`, "u"),
+  new RegExp(`^(${SHELL_NAME})(?:\\^\\^?|,,?)$`, "u"),
+  /^(?:[0-9]+|[@*#?$!-])$/u,
+];
+
+/**
+ * What a `${…}` body reads ({@link SedExpansion}): `${NAME}` is plain; a body
+ * one of {@link SED_PLACEHOLDER_EXPANSIONS} matches whole is a placeholder,
+ * refused where its name is assigned on the line ({@link sedScriptReadings});
+ * any other body (indirection, an array, a replacement, a word other than
+ * digits, a nested expansion) is refused.
  */
 function bracedExpansion(body: string): SedExpansion {
   if (body === SUBSTITUTION_SENTINEL.slice(2, -1)) return { name: null };
-  if (/^[A-Za-z_][A-Za-z0-9_]*$/u.test(body)) return { name: body };
-  const names = body.match(/[A-Za-z_][A-Za-z0-9_]*/gu) ?? [];
-  const wordOnly = "sed: a shell expansion that can insert a word other than digits, which this classifier does not compute";
-  const subject = /^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])/u.exec(body);
-  if (subject !== null) {
-    let rest = body.slice(subject[0].length);
-    if (rest.startsWith("[")) {
-      const close = rest.indexOf("]");
-      if (close === -1) return { name: null, refused: "sed: a shell expansion form this classifier does not read" };
-      rest = rest.slice(close + 1);
-    }
-    if (rest === "") return { name: null, names };
-    const insert = /^:?[-=+?]([\s\S]*)$/u.exec(rest);
-    if (insert !== null) return /^[0-9]*$/u.test(insert[1] as string) ? { name: null, names } : { name: null, refused: wordOnly };
-    const replace = /^\/[/#%]?([\s\S]*)$/u.exec(rest);
-    if (replace !== null) {
-      const slash = (replace[1] as string).indexOf("/");
-      const word = slash === -1 ? "" : (replace[1] as string).slice(slash + 1);
-      return /^[0-9]*$/u.test(word) ? { name: null, names } : { name: null, refused: wordOnly };
-    }
-    if (/^(?:%%?|##?|\^\^?|,,?)[\s\S]*$/u.test(rest) || /^:[0-9 -]/u.test(rest)) return { name: null, names };
+  if (new RegExp(`^${SHELL_NAME}$`, "u").test(body)) return { name: body };
+  for (const pattern of SED_PLACEHOLDER_EXPANSIONS) {
+    const match = pattern.exec(body);
+    if (match !== null) return { name: null, names: match[1] === undefined ? [] : [match[1]] };
   }
-  if (/^#[A-Za-z_0-9@*#?$!-]/u.test(body) || /^![A-Za-z_]/u.test(body)) return { name: null, names };
   return { name: null, refused: "sed: a shell expansion form this classifier does not read" };
 }
 
@@ -7746,10 +7731,10 @@ function isLiteralShellValue(value: string): boolean {
  * as placeholders, and then all names together (the k-th value of each). A
  * computed value (`V=$(git describe)`, `A=$B`) keeps the placeholder: what it
  * could hold is not modelled, as for every other reader (`rg "$P"`,
- * review-a's N6). Any other braced form is not computed: one that can insert a
- * word other than digits is refused ({@link bracedExpansion}); the rest are
- * refused where any name written inside them has an assignment on the line,
- * literal or not, and a placeholder otherwise. More than
+ * review-a's N6). Any other braced form is not computed: one outside
+ * {@link SED_PLACEHOLDER_EXPANSIONS} is refused ({@link bracedExpansion}); one
+ * inside is refused where its name has an assignment on the line, literal or
+ * not, and a placeholder otherwise. More than
  * {@link SED_SCRIPT_READINGS_MAX} readings is refused.
  */
 function sedScriptReadings(
