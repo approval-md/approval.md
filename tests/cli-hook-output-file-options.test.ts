@@ -263,6 +263,13 @@ test("the coordinator's security reads: negated booleans, --url, gh's words in a
   holds("wget --config=cfg https://x.invalid/a", "policy.core");
   holds("curl -K cfg -O https://x.invalid/a", "policy.core");
   guarded("gunzip --na x.gz");
+  // The seventh read: a URL's file stricter than the unknown answer (the log) answers beside an unknown option.
+  holds("wget --frobnicate -x -nH https://x.invalid/.approval/log/events.jsonl", "log.mutate");
+  holds("wget -e x=y -x -nH https://x.invalid/.approval/log/events.jsonl", "log.mutate");
+  // and an unknown option beside an ordinary URL keeps main's answer and rule (command-class-hermes-home-organs pins it).
+  holds("wget --frobnicate https://x.invalid/APPROVAL.md", "policy.core");
+  // file takes any unique prefix of --compile (file 5.41 here: --co compiled, --c was refused).
+  covers("cd .claude && file --co -m ../src/a.ts", "echo x > .claude/magic.mgc");
   holds("curl -O --url https://x.invalid/APPROVAL.md", "policy.core");
   // A gh flag before the noun is refused on main (unclassified); a refusal, or the folder's class.
   const ghFirst = hook("gh -R o/r run download --dir=.claude 1");
