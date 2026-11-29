@@ -5835,7 +5835,7 @@ export function refineWriteLandings(
     } else if (bin === "curl" || bin === "wget") {
       // Main's own reader of the output words (`fetchOutputs`), no new table.
       const outputs = fetchOutputs(bin, shape.args, shape.argFlags);
-      for (const word of [...outputs.files, ...outputs.landings, ...outputs.directories]) {
+      for (const word of [...outputs.files, ...outputs.directories]) {
         writes.push(word);
         changes.push({ word, kind: "write" });
       }
@@ -6252,13 +6252,14 @@ export function refineWriteLandings(
       if (keyed !== null && candidates.has(keyed[2] as string)) return guarded(keyed[2] as string).map((spelling) => `${keyed[1] as string}${spelling}`);
       return [];
     });
-    // A file the program names from its words without spelling it as one
-    // (build-2's sweep: `curl -O URL`'s last segment, `gunzip F.gz`'s `F`,
-    // `file -C`'s `.mgc`): no argv word carries it, so it is judged as the
-    // redirection onto it would be.
+    // An output the program names from its words without spelling it as one
+    // (build-2's sweep: `gunzip F.gz`'s `F`, `file -C`'s `.mgc`, a sed
+    // backup): no argv word carries it, so it is judged as the redirection onto
+    // it would be. Only {@link readWriteTargets}' outputs: a download's folder
+    // and a tree are main's own pass.
     const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
-    for (const word of candidates) {
-      if (spelledWords.has(word)) continue;
+    for (const word of readWriteTargets(basename(shape.bin), shape.args)) {
+      if (spelledWords.has(word) || !candidates.has(word)) continue;
       for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
     }
     // A fold, not `Math.max(...)`: a line may hold more argv words than a call takes arguments (a spread over
@@ -11606,7 +11607,7 @@ function resolvedPathClassesAsRead(
       // Fix round 3 (S(open)): an output this argv cannot place (a `#1` glob
       // name, an option word the shell may still make) may be an organ.
       if (outputs.unknown !== null) add("policy.core");
-      for (const file of [...outputs.files, ...outputs.landings]) judgeWrite(file);
+      for (const file of outputs.files) judgeWrite(file);
       for (const directory of outputs.directories) judgeExtractInto(directory);
       // Fix round 5 (last): what an upload or body option reads is a read
       // (`-` is curl's standard input, no file); a source word the text cannot

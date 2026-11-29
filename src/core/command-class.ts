@@ -10220,16 +10220,13 @@ export function fetchOutputs(
   bin: string,
   args: readonly string[],
   flags: readonly ArgExpansion[] = [],
-): { files: string[]; directories: string[]; unknown: string | null; sources: string[]; sourceUnknown: string | null; landings: string[] } {
+): { files: string[]; directories: string[]; unknown: string | null; sources: string[]; sourceUnknown: string | null } {
   const files: string[] = [];
-  // The files a URL names (`curl -O`, `wget` with no `-O`): kept apart from
-  // the options' own outputs, so an unknown option keeps main's answer.
-  const landings: string[] = [];
   const directories: string[] = [];
   let unknown: string | null = null;
   const sources: string[] = [];
   let sourceUnknown: string | null = null;
-  if (bin !== "curl" && bin !== "wget") return { files, directories, unknown, sources, sourceUnknown, landings };
+  if (bin !== "curl" && bin !== "wget") return { files, directories, unknown, sources, sourceUnknown };
   const longTable = bin === "curl" ? CURL_LONG_OPTIONS : WGET_LONG_OPTIONS;
   const shortTable = bin === "curl" ? CURL_SHORT_OPTIONS : WGET_SHORT_OPTIONS;
   let remote = false;
@@ -10288,16 +10285,9 @@ export function fetchOutputs(
   /** Fix round 3 (S(open)): the word at `at`, in `slot`, may become an option. */
   const unknowable = (at: number, slot: "option" | "value"): boolean =>
     at < args.length && argvWordUnknowable(args[at] as string, flags[at] ?? LITERAL_ARG, slot);
-  // The operands (the URLs), for the file a URL itself names (build-2's
-  // sweep): `curl -O URL` and `wget URL` write the URL's path.
-  const operands: string[] = [];
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
-    if (arg === "--") {
-      operands.push(...args.slice(at + 1));
-      break;
-    }
-    if (!arg.startsWith("-") || arg === "-") operands.push(arg);
+    if (arg === "--") break;
     if (unknowable(at, "option")) {
       unknown ??= arg;
       continue;
@@ -10311,7 +10301,6 @@ export function fetchOutputs(
         unknown ??= arg;
         continue;
       }
-      const resolved = Object.keys(longTable).find((known) => longTable[known] === option) ?? name;
       let value: string | undefined;
       if (option.value) {
         value = eq === -1 ? args[at + 1] : arg.slice(eq + 1);
@@ -10320,8 +10309,6 @@ export function fetchOutputs(
           at += 1;
         }
       }
-      // curl's `--url URL` hands the URL over as an option value.
-      if (bin === "curl" && resolved === "url" && value !== undefined) operands.push(value);
       apply(
         option,
         value,
@@ -10374,71 +10361,8 @@ export function fetchOutputs(
     }
   }
   if (bin === "wget" && (!named || remote)) directories.push(directory ?? ".");
-  // The file a URL names (build-2's sweep): `curl -O` / `--remote-name(-all)`
-  // and a `wget` with no `-O` write the URL's last path segment into the
-  // folder (`curl -O https://e/APPROVAL.md` writes `./APPROVAL.md`; wget
-  // keeps an existing file and writes `.1` beside it, except with `-c`,
-  // `-N` or a recursion, so the name is judged). wget's options are NOT
-  // modelled (`-x`, `-nd`, `-nH`, `--cut-dirs`, a recursion, `--spider`,
-  // booleans given `=on`/`=off`, the last of each winning): every wget URL
-  // is judged at every landing it may take, each tail of its path and its
-  // host and path, the stricter reading. A name the server chooses (`-J`,
-  // `--content-disposition`, a recursion, `-i`) lands in the folder, which
-  // main judges as `directories`. A URL the text cannot read, or that curl
-  // may glob, is a file the text cannot name. A rule main has not: off in
-  // main's pass, and main's pass joins the line wherever one is read.
-  const landingDir = (directory as string | null) ?? ".";
-  if (!mainRulesOnly && ((bin === "curl" && remote) || (bin === "wget" && !named))) {
-    if (operands.length > 0) markGlobWriteFired();
-    for (const operand of operands) {
-      for (const name of urlLandings(operand, bin === "wget")) {
-        landings.push(landingDir === "." ? name : `${landingDir.replace(/\/+$/u, "")}/${name}`);
-      }
-    }
-  }
-  return { files: files.filter((file) => file !== "-"), directories, unknown, sources, sourceUnknown, landings };
+  return { files: files.filter((file) => file !== "-"), directories, unknown, sources, sourceUnknown };
 }
-
-/**
- * The names a download of `url` lands under, relative to its folder: the
- * last path segment, as written and percent-decoded, and with `tree` every
- * tail of the path and the host and path (`--cut-dirs`, `-nH`, `-x`).
- * `[]` for a URL with no path (a default page, or curl's refusal).
- * {@link SUBSTITUTION_SENTINEL} for one the text cannot read (a variable, a
- * substitution, curl's `{…}` and `[…]` globs) or with more than
- * {@link URL_LANDING_PARTS} parts to its path.
- */
-function urlLandings(url: string, tree: boolean): string[] {
-  if (/[$`{}[\]]/u.test(url)) return [SUBSTITUTION_SENTINEL];
-  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.exec(url);
-  const rest = scheme === null ? url : url.slice(scheme[0].length);
-  const slash = rest.indexOf("/");
-  if (slash === -1) return [];
-  const path = rest.slice(slash + 1).split(/[?#]/u)[0] ?? "";
-  const spellings = (text: string): string[] => {
-    try {
-      const decoded = decodeURIComponent(text);
-      return decoded === text ? [text] : [text, decoded];
-    } catch {
-      return [text];
-    }
-  };
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  const out = name.length === 0 ? [] : spellings(name);
-  if (!tree || path.length === 0) return out;
-  const parts = path.split("/");
-  if (parts.length > URL_LANDING_PARTS) return [...out, SUBSTITUTION_SENTINEL];
-  for (let at = 0; at < parts.length - 1; at += 1) out.push(...spellings(parts.slice(at).join("/")));
-  // With the host folder too, each tail (`-x --cut-dirs=N` keeps the host).
-  // wget names the folder by host and port, userinfo left out (`u:p@h:8080` is `h:8080`): both spellings.
-  for (const host of new Set([rest.slice(0, slash), rest.slice(0, slash).replace(/^.*@/u, "")])) {
-    for (let at = 0; at < parts.length; at += 1) out.push(...spellings(`${host}/${parts.slice(at).join("/")}`));
-  }
-  return out;
-}
-
-/** The most parts of a URL's path whose every tail is judged (a cost bound; past it, a name the text cannot read). */
-const URL_LANDING_PARTS = 64;
 
 /**
  * The file an upload or request-body option value reads, for each reading of
@@ -15964,8 +15888,6 @@ function classifySegmentWithVerb(
     false,
     glob,
   );
-  // The files the URLs name (build-2's sweep), judged beside main's outputs.
-  const landedProtected = fetched.landings.length === 0 ? null : strictestProtectedWrite(fetched.landings, protectedPaths, () => false, false, glob);
   const copyUnknown = copyFamily ? argvUnknown() : null;
   // The effectful scan by text, as `laterProtected` reads it: the positionals
   // (and an upload's sources) with the prose skip, and the `<` targets.
@@ -16011,19 +15933,13 @@ function classifySegmentWithVerb(
     if (deferredCredential !== null && outranking !== null) return outranking;
     return effectfulProtected();
   };
-  // A URL's file answers where main's outputs do, or alone where their
-  // target is known; beside an unknown one only where it is STRICTER than the
-  // unknown answer (the log, a credential), so main's answer stays as it was.
-  const named = fetchedProtected !== null || fetched.unknown === null || (landedProtected !== null && protectedRank(landedProtected.surface) < protectedRank("policy.core"))
-    ? strongerProtected(fetchedProtected, landedProtected)
-    : null;
-  if (named !== null) {
+  if (fetchedProtected !== null) {
     return {
       ok: true,
-      class: named.surface,
+      class: fetchedProtected.surface,
       rule: "protected-path",
-      path: named.path,
-      ...besideProtected(named.surface, foldedOnly(() => [named, laterProtected()])),
+      path: fetchedProtected.path,
+      ...besideProtected(fetchedProtected.surface, foldedOnly(() => [fetchedProtected, laterProtected()])),
     };
   }
   // APRV-511 review: a download whose output this table cannot know (an
@@ -16035,7 +15951,7 @@ function classifySegmentWithVerb(
       class: "policy.core",
       rule: "fetch-output-unknown",
       path: fetched.unknown,
-      ...besideProtected("policy.core", foldedOnly(() => [landedProtected, laterProtected()])),
+      ...besideProtected("policy.core", foldedOnly(() => [laterProtected()])),
     };
   }
   // Fix round 3 (S(open)): a copy, move or link argv word the shell may still
