@@ -27,6 +27,9 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { classifyForHook } from "../src/cli/hook.js";
+import { cpuSeconds, scaledBound } from "./cost-runner.js";
+
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-slash-command-word-")));
@@ -203,4 +206,25 @@ test("under abstain, a workspace script named like a listed program is refused, 
   assert.equal(hookVerdict(dir, "./cat f"), SCRIPT_REFUSED);
   assert.equal(hookVerdict(dir, "./env"), SCRIPT_REFUSED);
   assert.equal(hookVerdict(dir, "cat f"), "allow");
+});
+
+/**
+ * Cost: one real-path lookup per slash command word, kept once per resolved
+ * path for the call. 2,000 segments of `/bin/cat f` spelled 50 ways against
+ * 2,000 of `cat f`: the ratio row, and a bound of ten times what a laptop
+ * takes for the bare line (about 0.06 CPU s).
+ */
+test("cost: 2,000 slash command words cost about what 2,000 bare names cost", () => {
+  const dir = gateRoot("gate4", false);
+  const spelled = Array.from({ length: 2_000 }, (_, at) => `/bin/${"./".repeat(at % 50)}cat f`).join("; ");
+  const bare = Array.from({ length: 2_000 }, () => "cat f").join("; ");
+  let answer = "";
+  const slashSeconds = cpuSeconds(() => {
+    const result = classifyForHook(spelled, [], dir).result;
+    answer = result.ok ? "ok" : result.code;
+  });
+  const bareSeconds = cpuSeconds(() => void classifyForHook(bare, [], dir));
+  assert.equal(answer, "ok");
+  assert.ok(slashSeconds < scaledBound(0.6), `${slashSeconds.toFixed(3)} CPU s`);
+  assert.ok(slashSeconds < 4 * Math.max(bareSeconds, 0.02), `ratio ${(slashSeconds / Math.max(bareSeconds, 0.02)).toFixed(2)}`);
 });

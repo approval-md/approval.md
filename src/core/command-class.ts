@@ -3504,6 +3504,20 @@ export interface ClassifierContext {
    */
   shellDir?: ShellDir | null;
   /**
+   * Is a command word holding a slash (`./cat`, `bin/cat`, `/usr/bin/cat`) the
+   * program its last path part names (finding L67600, lead ruling L67606)?
+   * `src/cli/hook.ts` answers from the disk ({@link ClassifierContext} never
+   * reads it here): the word, resolved from where the shell stands (`shellDir`
+   * on the hook's directory) and by its real path, must be a file in a system
+   * program directory, outside the workspace and the user's own folders. When
+   * it answers `false`, the segment is the script it is: no table holds the
+   * spelled path, so it answers as `./foo` does. Left unset (the pure
+   * classifier, which has no disk), the last path part names the program, as
+   * before. Never called for a word the shell may still change by an
+   * expansion; a glob character is the finder's to judge.
+   */
+  programAt?: (word: string, shellDir: ShellDir | null) => boolean;
+  /**
    * Does the line itself spell a `.git` segment in an assignment's value, a
    * command substitution or a quoted string (second review, S3)? Set by
    * {@link classifyCommand} for the whole line and its inner scripts.
@@ -14978,7 +14992,23 @@ function classifySegmentWithVerb(
     return { ok: true, class: "read.shell", rule: "assignment" };
   }
 
-  const basename = pathSegments(bin).slice(-1)[0] ?? bin;
+  // Lead ruling L67606: a command word holding a slash is the listed program
+  // its last path part names only when the hook finds that program there (a
+  // system program directory, by real path); otherwise it is the script it is,
+  // and the spelled path, which no table holds, stands as its name. A word the
+  // shell may still change (`"$PWD/cat"`, `./c?t`) is never found there.
+  const commandWord = segment.words[cursor];
+  const scriptPath =
+    context.programAt !== undefined &&
+    bin.includes("/") &&
+    !(
+      commandWord !== undefined &&
+      commandWord.text === bin &&
+      // Exact, or inexact only as a pattern the program finder reads as one (`/bin/[`).
+      (commandWord.exact || (!commandWord.splits && commandWord.substitutions.length === 0 && !/[$`~\\]/u.test(bin))) &&
+      context.programAt(bin, context.shellDir === undefined ? SHELL_DIR_START : context.shellDir)
+    );
+  const basename = scriptPath ? bin : (pathSegments(bin).slice(-1)[0] ?? bin);
   const args = words.slice(cursor + 1);
 
   // `env` with nothing to run prints the whole environment, secrets included,

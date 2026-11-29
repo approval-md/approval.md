@@ -134,6 +134,7 @@ import {
   type CommandClassification,
   type CommandSegmentShape,
   type ProtectedPathEntry,
+  type ShellDir,
 } from "../core/command-class.js";
 import {
   consumeHarnessGrant,
@@ -2307,6 +2308,140 @@ function resolvedPath(candidate: string): string | null {
 function isBelow(candidate: string, root: string): boolean {
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
   return candidate.startsWith(prefix) && candidate.length > prefix.length;
+}
+
+// ---------------------------------------------------------------------------
+// A command word holding a slash (finding L67600, lead ruling L67606)
+// ---------------------------------------------------------------------------
+
+/**
+ * The directories whose files are system programs: the operating system's,
+ * and the package managers' that install for the machine (Homebrew, MacPorts,
+ * Nix, snap, Linuxbrew, Xcode's developer tools). A FIXED list, compared by
+ * real path: a file whose real path lies under one of these (and under none of
+ * {@link programExcludedRoots}) is the program it is named. Anything else is
+ * not, whatever its name: a version manager's shims under HOME (nvm, pyenv,
+ * asdf, volta, `~/.cargo/bin`, `~/.local/bin`) are the user's own folders, which
+ * an agent may write, so they are left out on purpose and fail closed.
+ * Homebrew's prefix is the user's to write on macOS too; a write there is a
+ * write outside the workspace, which the write scope judges.
+ */
+const SYSTEM_PROGRAM_DIRS: readonly string[] = [
+  "/bin",
+  "/sbin",
+  "/usr/bin",
+  "/usr/sbin",
+  "/usr/libexec",
+  "/usr/lib",
+  "/usr/lib64",
+  "/usr/local/bin",
+  "/usr/local/sbin",
+  "/usr/local/lib",
+  "/usr/local/libexec",
+  "/usr/local/Cellar",
+  "/usr/local/opt",
+  "/opt/homebrew/bin",
+  "/opt/homebrew/sbin",
+  "/opt/homebrew/lib",
+  "/opt/homebrew/libexec",
+  "/opt/homebrew/Cellar",
+  "/opt/homebrew/opt",
+  "/home/linuxbrew/.linuxbrew/bin",
+  "/home/linuxbrew/.linuxbrew/sbin",
+  "/home/linuxbrew/.linuxbrew/Cellar",
+  "/home/linuxbrew/.linuxbrew/opt",
+  "/opt/local/bin",
+  "/opt/local/sbin",
+  "/opt/local/libexec",
+  "/nix/store",
+  "/run/current-system/sw/bin",
+  "/snap/bin",
+  "/Library/Developer/CommandLineTools/usr/bin",
+  "/Applications/Xcode.app/Contents/Developer/usr/bin",
+  "/System/Volumes/Preboot/Cryptexes/OS/usr/bin",
+  "/System/Cryptexes/OS/usr/bin",
+];
+
+let systemProgramDirs: readonly string[] | null = null;
+
+/** {@link SYSTEM_PROGRAM_DIRS}, each by its real path, those that exist. */
+function realSystemProgramDirs(): readonly string[] {
+  if (systemProgramDirs !== null) return systemProgramDirs;
+  const dirs: string[] = [];
+  for (const dir of SYSTEM_PROGRAM_DIRS) {
+    const real = resolvedPath(dir);
+    if (real !== null && real !== "/" && !dirs.includes(real)) dirs.push(real);
+  }
+  systemProgramDirs = dirs;
+  return dirs;
+}
+
+const atOrBelow = (candidate: string, root: string): boolean => candidate === root || isBelow(candidate, root);
+
+/** Where the agent's own files live: no file there is a system program, even under a system directory. */
+function programExcludedRoots(cwd: string): string[] {
+  const roots = [...resolveWriteRoots(cwd)];
+  for (const candidate of [process.env["HOME"], tmpdir()]) {
+    if (typeof candidate !== "string" || !isAbsolute(candidate)) continue;
+    const real = resolvedPath(candidate);
+    if (real !== null && real !== "/" && !roots.includes(real)) roots.push(real);
+  }
+  return roots;
+}
+
+/** The directory a relative command word is read from: the hook's own, moved by each literal `cd` on the line; `null` when unknown. */
+function shellDirectory(cwd: string, dir: ShellDir | null): string | null {
+  if (dir === null) return null;
+  const [first, ...rest] = dir.segments;
+  if (dir.segments.some((segment) => /[*?[\]{}]/u.test(segment))) return null;
+  if (first === undefined) return cwd;
+  if (first === "~") return null;
+  if (first === "/") return resolvePathSegments("/", ...rest);
+  return resolvePathSegments(cwd, ...dir.segments);
+}
+
+/**
+ * Is the command word `word` (it holds a slash) the program its last path part
+ * names: a regular file whose real path lies in a {@link SYSTEM_PROGRAM_DIRS}
+ * directory and outside {@link programExcludedRoots}, named as spelled (or
+ * spelled from a system directory itself, where a link's name is the program a
+ * multi-call file runs: `/usr/bin/vi`)? Read from `cwd` and the line's `cd`s,
+ * symlinks followed. `false` for anything else, a missing path or a directory
+ * among them: the word is then the script it is (lead ruling L67606).
+ */
+export function systemProgramAt(cwd: string): (word: string, dir: ShellDir | null) => boolean {
+  const memo = new Map<string, boolean>();
+  let excluded: string[] | null = null;
+  return (word, dir) => {
+    // A pattern the shell would expand: `*`, `?`, a brace, or a `[` closed by
+    // a `]`. A lone `[` is the literal file name (`/bin/[`).
+    if (word.startsWith("~") || /[$`*?{}]/u.test(word) || /\[.*\]/u.test(word)) return false;
+    const from = isAbsolute(word) ? "/" : shellDirectory(cwd, dir);
+    if (from === null) return false;
+    const path = resolvePathSegments(from, word);
+    const known = memo.get(path);
+    if (known !== undefined) return known;
+    let answer = false;
+    const real = resolvedPath(path);
+    if (real !== null && realSystemProgramDirs().some((root) => isBelow(real, root))) {
+      let file = false;
+      try {
+        file = statSync(real).isFile();
+      } catch {
+        file = false;
+      }
+      excluded ??= programExcludedRoots(cwd);
+      const own = excluded.some((root) => atOrBelow(real, root));
+      if (file && !own) {
+        const spelledDir = resolvedPath(dirname(path));
+        answer =
+          basename(real) === basename(path) ||
+          (spelledDir !== null && realSystemProgramDirs().some((root) => atOrBelow(spelledDir, root)) && !excluded.some((root) => atOrBelow(spelledDir, root)));
+      }
+    }
+    memo.set(path, answer);
+    return answer;
+  };
 }
 
 /**
@@ -7243,6 +7378,8 @@ function classifyForHookAsRead(
     ...(readRoots.length === 0 ? {} : { readRoots }),
     ...(execCode ? { execCode: true } : {}),
     ...(noRuleSegments ? { noRuleSegments: true, noRuleCwds: [cwd, ...credentialCwds] } : {}),
+    // Lead ruling L67606: `./cat` is cat only when it is the system's.
+    programAt: systemProgramAt(cwd),
   });
   // APRV-518. A `git push` whose refs its remote configuration or its current
   // branch decides is answered from the checkout it runs in. First, because it
