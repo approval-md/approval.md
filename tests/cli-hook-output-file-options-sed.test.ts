@@ -257,7 +257,13 @@ test("the w parse reads only a script that is the shell's bytes: a backslash kep
     ["sed -Ei '' APPROVAL.md README.md", "policy.core"],
     ["sed -i '' APPROVAL.md README.md", "policy.core"],
     ["sed -I '' x APPROVAL.md", "policy.core"],
+    // After a cd only the hook's own spelling pass places the name (its shapes carry the same words).
+    ['cd .claude && sed -i "" "s/a\\/b/w/;w settings.json" ../README.md', "policy.core"],
+    ['cd .claude && sed -n "s/a\\/b/w/;w settings.json" ../README.md', "policy.core"],
+    ["cd .claude && sed -i '' 's/a/b/w settings.json' ../README.md", "policy.core"],
   ]);
+  // A word of the script text that no w names, after a cd: no file (main's answer, read from main defb3f70).
+  assert.deepEqual(hook("cd .claude && sed -i '' 's/the settings.json wording/new/' ../README.md"), ["read.shell", "files.write.workspace"]);
   // A double-quoted script that IS the shell's bytes is still parsed: main's answer.
   assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
 });
