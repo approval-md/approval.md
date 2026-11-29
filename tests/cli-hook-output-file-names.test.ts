@@ -77,6 +77,11 @@ writeFileSync(join(ws, "gate", "APPROVAL.md"), "x\n", "utf8");
 symlinkSync("elsewhere/inner", join(ws, "sub2"));
 symlinkSync("sub2/../../gate/APPROVAL.md", join(ws, "glink"));
 symlinkSync("sub2/../../nogate/x.md", join(ws, "glink2"));
+// A link to the git directory, and a folder link into the approval home
+// (`sub3/../env` is `.approval/env` to the kernel, `env` to the text).
+symlinkSync(".git", join(ws, "lngit"));
+mkdirSync(join(ws, ".approval", "inner"), { recursive: true });
+symlinkSync(".approval/inner", join(ws, "sub3"));
 const WS = realpathSync(ws);
 
 /** The hook chain's classes, or `REF:<code>` for a refused line. */
@@ -217,6 +222,12 @@ test("a piece that is a link takes its real file's class (hook), an attached nam
     // A `..` through a linked folder: by the real path, else the ask.
     ["sed -n 'w glink' f", "policy.core"],
     ["sed -n 'w glink2' f", "files.write.guarded"],
+    // A link into .git: main's read-mode reading (the git-dir pass's own walk) and, in place, the link pass.
+    ["sed -n 'w lngit/config' f", "vcs.history.rewrite"],
+    ["sed -i '' 'w lngit/config' f", "vcs.history.rewrite"],
+    // A `..` after a linked folder: the kernel's path is judged, existing or not.
+    ["sed -n 'w sub3/../env' f", "policy.core"],
+    ["sed -i '' 'w sub3/../newfile' f", "policy.core"],
     // Past an unfollowable cd an absolute link is still read.
     [`cd "$D" && sed -n 'w ${WS}/lnk' f`, "policy.core"],
     // Past a cd the pass cannot follow, a relative name is not left unchecked.

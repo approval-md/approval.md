@@ -6721,7 +6721,9 @@ export function refineNameLinks(
   const notes: string[] = [];
   const guardedWhy: string[] = [];
   const take = (shape: CommandSegmentShape, name: string, reached: string): void => {
-    for (const cls of protectedPathClasses(reached, protectedPaths)) {
+    // A landing inside a git directory takes main's class for that spelling (`.git/config` written directly).
+    const git = reached.split("/").some((part) => foldNameLower(part) === ".git") ? ["vcs.history.rewrite"] : [];
+    for (const cls of [...protectedPathClasses(reached, protectedPaths), ...git]) {
       if (found.some((each) => each.class === cls)) continue;
       found.push({ text: shape.text, class: cls, rule: WRITE_RESOLVED_RULE, path: name });
       notes.push(`${WRITE_RESOLVED_RULE}: \`${name}\` in \`${shape.text.slice(0, 80)}\` reaches ${reached}, which is ${cls}`);
@@ -6734,7 +6736,9 @@ export function refineNameLinks(
    * text's), only the real path counts: the real path of the folder the name
    * is made in, and `null` (the guarded ask) where that does not resolve.
    */
+  let diverged = false;
   const place = (base: string, text: string): string | null => {
+    diverged = false;
     const parts = text.split("/");
     if (!parts.includes("..")) return resolvePathSegments(base, text);
     let walked = text.startsWith("/") ? "" : base;
@@ -6748,6 +6752,7 @@ export function refineNameLinks(
       if (part.length > 0) walked = `${walked}/${part}`;
     }
     if (!diverges) return resolvePathSegments(base, text);
+    diverged = true;
     // The kernel's walk, one part at a time from a real folder (`realpath`
     // would cancel each `..` by text first): a `..` is the real parent, a
     // folder on the way must exist (a link in it followed), the last part
@@ -6862,10 +6867,12 @@ export function refineNameLinks(
           guardedWhy.push(`\`${name}\` holds a \`..\` that passes a link and does not resolve`);
           continue;
         }
+        // Walked by the real path (a `..` after a linked folder): that path is judged, whatever it is.
+        if (diverged) take(shape, name, lexical);
         const stat = lstatOf(lexical);
         if (stat === null) {
           const parent = realOf(dirname(lexical));
-          if (parent !== null && parent !== dirname(lexical)) take(shape, name, join(parent, basename(lexical)));
+          if (parent !== null && (diverged || parent !== dirname(lexical))) take(shape, name, join(parent, basename(lexical)));
           continue;
         }
         const real = realOf(lexical);
