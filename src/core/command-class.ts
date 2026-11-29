@@ -5284,9 +5284,17 @@ const READER_STEERING_NAMES: readonly string[] = [
 const READER_STEERING_SHAPE =
   /^(?:LD_|DYLD_|BASH_|XDG_|GH_|GIT_|OPENSSL_|LESS|LC_|PYTHON|PERL|RUBY|NODE_|npm_config_|NPM_CONFIG_|BUN_|DENO_)|(?:PAGER|EDITOR|BROWSER|ASKPASS)$/u;
 
+/**
+ * npm reads its configuration from `npm_config_*` in any case
+ * (`NPM_CONFIG_VIEWER`, `Npm_Config_Viewer`), and pnpm, yarn and bun read the
+ * same names; `viewer`, `browser`, `editor` and `script_shell` name a program
+ * (the lead's L67711 on #722).
+ */
+const NPM_CONFIG_NAME = /^npm_config_/iu;
+
 /** Is this a name that steers a reader ({@link READER_STEERING_NAMES})? */
 function isReaderSteeringName(name: string): boolean {
-  return READER_STEERING_NAMES.includes(name) || READER_STEERING_SHAPE.test(name) || isGitInheritedName(name);
+  return READER_STEERING_NAMES.includes(name) || READER_STEERING_SHAPE.test(name) || NPM_CONFIG_NAME.test(name) || isGitInheritedName(name);
 }
 
 /**
