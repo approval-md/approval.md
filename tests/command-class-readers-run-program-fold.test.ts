@@ -104,6 +104,9 @@ const EXPANDED: readonly string[] = [
   'sed -e "s/x/y/" -e "$S" README.md',
   'sed -n "$1p" README.md',
   'sed -n "$@p" README.md',
+  // Digits spliced where the delimiter is a digit: the value's digits can end the regex (planted fault f06).
+  'sed "s1$#1x1" README.md',
+  'sed "s1${#A}1x1" README.md',
 ];
 
 /** Lines whose answer is pinned: S1's numbers read again, `$` that is sed's own, the tools without a program word. */
@@ -113,6 +116,7 @@ const PINNED: readonly (readonly [string, string])[] = [
   ['sed -n "$?p" README.md', "read.shell sed-read"],
   ['sed -n "1,$$p" README.md', "read.shell sed-read"],
   ['sed -n "${#x}p" README.md', "read.shell sed-read"],
+  ['sed "s/a/b/$#" README.md', "read.shell sed-read"],
   // A `$` the shell leaves as it is.
   ["sed -n '$p' README.md", "read.shell sed-read"],
   ['sed -n "1,\\$p" README.md', "read.shell sed-read"],
@@ -160,7 +164,8 @@ test("N5 and S1: each refusal says which reading refused it", () => {
   assert.match(reason("sed 'k' README.md"), /cannot read to its end/u);
   assert.match(reason('sed "s/a/$B/" README.md'), /shell expansion/u);
   assert.match(reason("git ls-remote --exec=./x origin"), /--upload-pack|--exec/u);
-  assert.match(reason("npm config edit --editor=./x"), /editor/u);
+  assert.match(reason("npm config edit --editor=./x"), /config edit runs the editor/u);
+  assert.match(reason("npm config set editor ./x"), /config set writes the configuration/u);
 });
 
 // ---------------------------------------------------------------------------
