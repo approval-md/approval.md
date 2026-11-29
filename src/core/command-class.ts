@@ -6884,16 +6884,18 @@ function guardedNameWrite(
   // write main calls `policy.core`) or a script no sed runs: a script reads a
   // file only through a command before its name (`r .approval/env`).
   const wholeWords = new Set(args);
-  const readScan = guardedNameScan(basename, args, guardedNames(protectedPaths), true);
+  // A whole word is left out BEFORE it is placed, as 10459164 did: `cd .git
+  // && sed -n 'wco$nfig' x` places no `.git/co$nfig` read.
+  const readScan = guardedNameScan(basename, args, guardedNames(protectedPaths), true).paths.filter((path) => !wholeWords.has(path));
   const readPlaced = guardedNameScan(
     basename,
     args,
     guardedNames(protectedPaths),
     true,
     guardedNameWords(basename, args, true).filter((word) => /[wWrR]/u.test(word)),
-  ).paths;
-  const credentialPaths = [...readScan.paths, ...guardedNamePlaced(readPlaced, shellDir).slice(readPlaced.length)];
-  for (const path of credentialPaths.filter((path) => !wholeWords.has(path))) {
+  ).paths.filter((path) => !wholeWords.has(path));
+  const credentialPaths = [...readScan, ...guardedNamePlaced(readPlaced, shellDir).slice(readPlaced.length)];
+  for (const path of credentialPaths) {
     if (isCredentialPathAsRead(path)) {
       take(CREDENTIAL_CLASS, path);
       break;
