@@ -6483,27 +6483,30 @@ export function refineWriteLandings(
    * finds (the policy, the log, a credential, the guarded list) counts from
    * every reading, inside the gate or out.
    *
-   * The guarded list is judged per landing, not per stand: each operand's
-   * absolute spelling is judged unless it, by its spelling and its real path,
-   * is inside the gate and the write pass judges that operand itself (every
-   * operand of a delete, move, lock or touch; only the destination of a copy,
-   * install, link or rsync, whose sources are no landing). A word that climbs
-   * out of the gate (`../../.ssh/id_ed25519`) or a copy's source is judged here.
+   * The guarded list is judged per landing, from every reading, and never
+   * skipped: each operand's absolute spelling, and each target directory the
+   * classifier's own parser reads (`copyTargetDirectories`: `-tDIR`, `-vt DIR`,
+   * `--targ DIR`). The write pass judges its own words from the gate root,
+   * which is not always this reading's landing (`cp --targ ../gate/.claude x`
+   * from a project beside the gate), so no word is taken as judged there. A
+   * copy's source, a delete, and a word that climbs out of the gate
+   * (`../../.ssh/id_ed25519`) are judged here too. A target directory, and an
+   * existing directory a copy, move, link or install writes into, is judged as
+   * a tree written there.
    */
   const TWIN_BINS: ReadonlySet<string> = new Set(["rm", "rmdir", "unlink", "shred", "mv", "cp", "ln", "install", "chmod", "chown", "chgrp", "rsync", "touch", "truncate"]);
   const twinContext = { scratchRoots: resolveScratchRoots(hookCwd, env) };
   const twinLines = new Map<string, readonly string[] | null>();
   const scopeClass = (cls: string): boolean => /^files\.(?:write|delete)\.(?:out_of_scope|scratch)$/u.test(cls);
   const inGateForm = (form: string): boolean => gateForms.some((gate) => form === gate || form.startsWith(gate.endsWith("/") ? gate : `${gate}/`));
-  /** A path's real spelling: its own, else its folder's joined to its name, else as written. */
-  const realLanding = (path: string): string => {
-    const bare = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
-    const own = resolvedPath(bare);
-    if (own !== null) return own;
-    const folder = resolvedPath(dirname(bare));
-    return folder === null ? bare : join(folder, basename(bare));
+  const INTO_BINS: ReadonlySet<string> = new Set(["cp", "mv", "ln", "install", "rsync"]);
+  const isDirectory = (path: string): boolean => {
+    try {
+      return statSync(path).isDirectory();
+    } catch {
+      return false;
+    }
   };
-  const COPY_BINS: ReadonlySet<string> = new Set(["cp", "install", "ln", "rsync"]);
   const outsideTwinClasses = (shape: CommandSegmentShape, at: number): ResolvedClass[] => {
     if (knownGateRoot === null || shape.bin === null || standing === null) return [];
     const bin = basename(shape.bin);
@@ -6520,34 +6523,58 @@ export function refineWriteLandings(
     }
     const out: ResolvedClass[] = [];
     const ended = shape.args.indexOf("--");
-    // A copy's sources are no landing of the write pass; with a target-directory flag, no operand is known to be its destination.
-    const targetFlag = bin !== "rsync" && shape.args.some((arg, index) => (ended === -1 || index < ended) && (arg.startsWith("--target-directory") || /^-[A-Za-z]*t[A-Za-z]*$/u.test(arg)));
+    // The target directories as the classifier reads them (every spelling of `-t` and `--target-directory`).
+    const targetWords = bin === "cp" || bin === "mv" || bin === "ln" || bin === "install" ? copyTargetDirectories(shape.args) : [];
     for (const { from, physical, stand } of readings.slice(0, 16)) {
       const inside = inGateForm(from);
       const scoped = physical && !inside;
       let changed: string | null = null;
       let operandSeen = false;
-      const landings: string[] = [];
+      const landings: { word: string; absolute: string; tree: boolean }[] = [];
+      const spell = (word: string): string | null => {
+        let spelling = word;
+        if (/[$`~]/u.test(word)) {
+          const resolved = resolvedOrAssigned(word, at);
+          if ("unreadable" in resolved || resolved.spellings.length !== 1) return null;
+          spelling = resolved.spellings[0] as string;
+        }
+        if (spelling.length === 0 || spelling.startsWith("~") || /[$`]/u.test(spelling)) return null;
+        return isAbsolute(spelling) ? spelling : resolvePathSegments(from, spelling) + (spelling.endsWith("/") ? "/" : "");
+      };
       const argv = shape.args.map((arg, index) => {
         const operand = arg.length > 0 && ((ended !== -1 && index > ended) || (!arg.startsWith("-") && arg !== "--"));
         if (!operand) return arg;
         const first = !operandSeen;
         operandSeen = true;
         if (first && (bin === "chmod" || bin === "chown" || bin === "chgrp")) return arg;
-        let spelling = arg;
-        if (/[$`~]/u.test(arg)) {
-          const resolved = resolvedOrAssigned(arg, at);
-          if ("unreadable" in resolved || resolved.spellings.length !== 1) return arg;
-          spelling = resolved.spellings[0] as string;
-        }
-        if (spelling.startsWith("~") || /[$`]/u.test(spelling)) return arg;
-        const absolute = isAbsolute(spelling) ? spelling : resolvePathSegments(from, spelling) + (spelling.endsWith("/") ? "/" : "");
-        landings.push(absolute);
+        const absolute = spell(arg);
+        if (absolute === null) return arg;
+        landings.push({ word: arg, absolute, tree: targetWords.includes(arg) });
         if (absolute !== arg) {
           changed ??= absolute;
         }
         return absolute;
       });
+      for (const word of targetWords) {
+        const absolute = spell(word);
+        if (absolute !== null && !landings.some((each) => each.word === word)) landings.push({ word, absolute, tree: true });
+      }
+      // A copy, move, link or install into an existing directory writes a tree beneath it.
+      if (INTO_BINS.has(bin) && targetWords.length === 0) {
+        const last = landings[landings.length - 1];
+        if (last !== undefined && isDirectory(last.absolute)) last.tree = true;
+      }
+      // The guarded list, as each absolute spelling's own landing judges it (`~/.ssh/id_ed25519`).
+      for (const { absolute, tree } of landings) {
+        if (/[*?[]/u.test(absolute)) continue;
+        for (const mode of tree ? [false, true] : [false]) {
+          const landing = judgeWriteLanding(absolute, scope, guard, mode);
+          if (landing.kind !== "guarded") continue;
+          const cls = landing.rule === WRITE_UNREADABLE_RULE ? DECISION_B_UNREADABLE_CLASS : WRITE_GUARDED_CLASS;
+          if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: absolute, why: `from ${from}, ${landing.why}` });
+          break;
+        }
+      }
       if (changed === null) continue;
       const text = [quote(shape.bin), ...argv.map(quote)].join(" ");
       let found = twinLines.get(text);
@@ -6561,16 +6588,6 @@ export function refineWriteLandings(
       for (const cls of found ?? []) {
         if (!scoped && scopeClass(cls)) continue;
         if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: changed, why: how });
-      }
-      // The guarded list, as each absolute spelling's own landing judges it (`~/.ssh/id_ed25519`), but where the write pass judges that operand inside the gate.
-      for (const [index, absolute] of landings.entries()) {
-        if (/[*?[]/u.test(absolute)) continue;
-        const writePassJudges = !COPY_BINS.has(bin) || (!targetFlag && index === landings.length - 1);
-        if (writePassJudges && inGateForm(absolute) && inGateForm(realLanding(absolute))) continue;
-        const landing = judgeWriteLanding(absolute, scope);
-        if (landing.kind !== "guarded") continue;
-        const cls = landing.rule === WRITE_UNREADABLE_RULE ? DECISION_B_UNREADABLE_CLASS : WRITE_GUARDED_CLASS;
-        if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: absolute, why: `from ${from}, ${landing.why}` });
       }
     }
     return out;
