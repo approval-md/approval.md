@@ -112,6 +112,13 @@ import {
   fetchOutputs,
   FIND_WRITE_PRIMARIES,
   gitWriteTargets,
+  guardedNameCandidates,
+  guardedNameFilePaths,
+  guardedNameFilePieces,
+  lineCarriesGuardedName,
+  ownWriteTargets,
+  pieceNames,
+  PIECE_NAME_LETTERS,
   readWriteTargets,
   commandSegmentWords,
   CODE_EXECUTING_RULES,
@@ -127,6 +134,8 @@ import {
   protectedPathClass,
   protectedPathClassReadings,
   protectedPathClasses,
+  sedEditsInPlace,
+  sedFileOperands,
   SKILL_SCRIPT_RULE,
   SUBSTITUTION_SENTINEL,
   unionNameReadings,
@@ -223,6 +232,7 @@ import {
   TREE_AT_A_CHECKOUT_IS_GUARDED,
   guardedEntryBelow,
   guardedEntryOf,
+  GUARDED_ABSOLUTE_ENTRIES,
   HOOK_SCRIPT_ENTRY,
   isInWriteScope,
   WRITE_GUARDED_CLASS,
@@ -5145,6 +5155,18 @@ export function refineWriteLandings(
   );
   const shapes = units.map((unit) => unit.shape);
   const guard = currentGuard(env, scope.gateRoot);
+  // Where the guarded list's places start in a text, for #729's name rule:
+  // the home (`~`, `$HOME`, each spelling this guard knows), each config
+  // folder, and the first folder of each absolute entry (`/etc`, `/usr` ...).
+  // `.git` and `.claude` are the classifier's own names.
+  const guardNames = [
+    "~",
+    "$home",
+    "${home}",
+    ...guard.homes,
+    ...guard.configDirs,
+    ...new Set(GUARDED_ABSOLUTE_ENTRIES.map((entry) => `/${entry.segments[0] ?? ""}`)),
+  ];
   // One disk reading per spelling per line (a cost bound: the disk does not
   // change within the pass, and a line names the same target many times).
   const landingMemo = memo.paths;
@@ -5894,12 +5916,21 @@ export function refineWriteLandings(
       // included (over-included).
       metadata.push(...operands);
       for (const word of operands) changes.push({ word, kind: "write" });
-    } else if (bin === "chmod" || bin === "chown" || bin === "chgrp" || (bin === "sed" && (segment === null || segment.rule === "sed-in-place"))) {
+    } else if (
+      bin === "chmod" ||
+      bin === "chown" ||
+      bin === "chgrp" ||
+      // Main's rules read BSD's `-I` and a cluster as a read (review-a's M1 on
+      // #729): the in-place reading the classifier now gives lands them too.
+      (bin === "sed" && (segment === null || segment.rule === "sed-in-place" || (segment.rule === "sed-read" && sedEditsInPlace(shape.args))))
+    ) {
       // Every operand, the mode and the script included (over-included). A
       // recursive chmod of a word this pass cannot read stays guarded (lead
-      // ruling L62511, S-D; L62656).
-      writes.push(...operands);
-      for (const word of operands) changes.push({ word, kind: "write" });
+      // ruling L62511, S-D; L62656). Sed's are the classifier's file words
+      // ({@link sedFileOperands}): BSD's `-` words after its options end too.
+      const written = bin === "sed" ? [...new Set([...operands, ...sedFileOperands(shape.args)])] : operands;
+      writes.push(...written);
+      for (const word of written) changes.push({ word, kind: "write" });
     } else if (bin === "curl" || bin === "wget") {
       // Main's own reader of the output words (`fetchOutputs`), no new table.
       const outputs = fetchOutputs(bin, shape.args, shape.argFlags);
@@ -5957,8 +5988,13 @@ export function refineWriteLandings(
     }
     // A reader that writes through one of its own words (`sort -o`, `uniq in
     // out`, sed's `w`) and git's own write words (`git clone URL DIR`).
+    // A set beside the list (review-a's N2 on ba3e8b88): a line of many
+    // outputs (`sed -l 5 w0 … wN` makes every word a script) was a linear
+    // search per word.
+    const written = new Set(writes);
     for (const word of [...readWriteTargets(bin, shape.args), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
-      if (word.length === 0 || writes.includes(word)) continue;
+      if (word.length === 0 || written.has(word)) continue;
+      written.add(word);
       writes.push(word);
       changes.push({ word, kind: bin === "git" ? "link" : "write" });
     }
@@ -6369,6 +6405,16 @@ export function refineWriteLandings(
       if (keyed !== null && candidates.has(keyed[2] as string)) return guarded(keyed[2] as string).map((spelling) => `${keyed[1] as string}${spelling}`);
       return [];
     });
+    // An output the program names from its words without spelling it as one
+    // (build-2's sweep: `gunzip F.gz`'s `F`, `file -C`'s `.mgc`, a sed
+    // backup): no argv word carries it, so it is judged as the redirection onto
+    // it would be. Only {@link readWriteTargets}' outputs: a download's folder
+    // and a tree are main's own pass.
+    const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
+    for (const word of ownWriteTargets(basename(shape.bin), shape.args)) {
+      if (spelledWords.has(word) || !candidates.has(word)) continue;
+      for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
+    }
     // A fold, not `Math.max(...)`: a line may hold more argv words than a call takes arguments (a spread over
     // 160,000 words overflowed the stack, and the hook answered hook-io for a line main reads).
     const most = alternatives.reduce((longest, each) => Math.max(longest, each.length), 0);
@@ -6783,6 +6829,28 @@ export function refineWriteLandings(
         }
       }
     }
+    // #729's name rule (lead ruling L67634; the coordinator's read of the
+    // first build): a sed or git-output segment's words that name a place on
+    // the guarded list (`sed -i '' 'w ~/.ssh/authorized_keys' f`, `w
+    // .git/hooks/x`, `cd .git && sed -i '' 'w config' f`) are judged where
+    // they land, as written and from where the line's cds leave the shell.
+    // Only a landing on the list counts: the words are not known targets.
+    if (guarded === undefined && (bin === "sed" || bin === "git")) {
+      const names = guardedNameCandidates(bin, shape.args, guardNames, protectedPaths);
+      if (names.over) {
+        guarded = { kind: "guarded", rule: WRITE_UNREADABLE_RULE, path: shape.text.slice(0, 80), why: "it names more guarded places than this hook reads" };
+      }
+      // A relative piece lands where the shell stands only if its word may
+      // name a file ({@link guardedNameFilePaths}: `cd $D && sed -n 10,20p f`
+      // names none); an absolute or `~` one is read from any word.
+      const fileNames = new Set(guardedNameFilePaths(bin, shape.args, guardNames, protectedPaths));
+      for (const word of names.paths) {
+        if (guarded !== undefined) break;
+        if (!/^[/~$]/u.test(word) && !fileNames.has(word)) continue;
+        const named = judgeWord(word, index);
+        if (named.kind === "guarded" && named.rule === WRITE_GUARDED_RULE) guarded = named;
+      }
+    }
     // A tree at the destination itself: contents copied there, or a
     // destination that is not an existing directory (it becomes the tree).
     for (const { dir, tree, contents } of intoDirs) {
@@ -6963,6 +7031,259 @@ export function refineWriteLandings(
     notes.push(finding.note);
   }
   const all = [...result.segments, ...appended];
+  const classes: string[] = [];
+  for (const segment of all) if (!classes.includes(segment.class)) classes.push(segment.class);
+  return { result: { ok: true, segments: all, classes }, notes };
+}
+
+/** The most name-and-directory pairs of one line the link pass looks at ({@link refineNameLinks}); past it, the line is guarded. */
+const NAME_LINK_PIECES = 256;
+
+/** The most links of one chain the link pass reads ({@link refineNameLinks}); past it, guarded. */
+const NAME_LINK_HOPS = 8;
+
+/**
+ * #729's link close (lead ruling L67637; the coordinator's reads of the new
+ * shape): a name in a sed or git-output segment's name-rule words through
+ * which the kernel reaches another file than its spelling names takes that
+ * file's protected class (`ln -s APPROVAL.md lnk; sed -n 'w lnk' f`).
+ * - The names: each piece of the words ({@link guardedNameCandidates}: split
+ *   at blanks and semicolons) and, without a parse, the text after every `w`
+ *   or `W` in it ({@link pieceNames}: `wx`, `s/a/b/gwx`, `1!wx`); past
+ *   {@link PIECE_NAME_LETTERS} letters in one piece, the line is guarded.
+ * - A name that exists: its real path where that differs from its spelling
+ *   (the name, or a folder in it, is a link). A name that is itself a link:
+ *   also each hop of its chain, read with `readlink` and joined to the hop's
+ *   folder by that folder's real path, whether or not it exists (a dangling
+ *   link to `.claude/settings.local.json`): a hop that does not exist is
+ *   judged as spelled and from its folder's real path, and a hop whose folder
+ *   cannot be resolved, a link that cannot be read, or a chain longer than
+ *   {@link NAME_LINK_HOPS} makes the line guarded too. A `..` that passes
+ *   a linked folder is walked by the real path alone; where that does not
+ *   resolve, the line is guarded.
+ * - A name that does not exist: the folder it would be made in, by its real
+ *   path.
+ * - From each directory the shell may stand in (the hook's, then each
+ *   literal `cd`'s). Past a `cd` the pass cannot follow, a segment with any
+ *   relative name is guarded (unchecked is never the answer).
+ * Every name is judged to the caps: a guarded ask does not stop the pass, so
+ * a stricter class later on the line is found, and every class is listed.
+ * Symbolic links only: a hard link has no spelling of its own to read. A
+ * name holding an expansion or a pattern is not read (N6). At most
+ * {@link NAME_LINK_PIECES} name-directory pairs a line: past it the line is
+ * also `files.write.guarded`, never the lighter answer. It only adds.
+ */
+export function refineNameLinks(
+  result: CommandClassification,
+  command: string,
+  cwds: readonly string[],
+  protectedPaths: readonly ProtectedPathEntry[] = [],
+): RefinedClassification {
+  if (!result.ok) return { result, notes: [] };
+  const top = commandSegmentShapes(command);
+  if (top === null) return { result, notes: [] };
+  const shapes: CommandSegmentShape[] = [];
+  const visit = (shape: CommandSegmentShape, depth: number): void => {
+    if (depth <= 4) {
+      for (const text of [...shape.substitutions, ...(shape.script === null ? [] : [shape.script])]) {
+        for (const inner of commandSegmentShapes(text) ?? []) visit(inner, depth + 1);
+      }
+    }
+    shapes.push(shape);
+  };
+  for (const shape of top) visit(shape, 0);
+  const home = process.env["HOME"] ?? null;
+  const realOf = (path: string): string | null => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return null;
+    }
+  };
+  const lstatOf = (path: string): { isSymbolicLink(): boolean } | null => {
+    try {
+      return lstatSync(path) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const found: ClassifiedSegment[] = [];
+  const notes: string[] = [];
+  const guardedWhy: string[] = [];
+  const take = (shape: CommandSegmentShape, name: string, reached: string): void => {
+    // A landing inside a git directory takes main's class for that spelling (`.git/config` written directly).
+    const git = reached.split("/").some((part) => foldNameLower(part) === ".git") ? ["vcs.history.rewrite"] : [];
+    for (const cls of [...protectedPathClasses(reached, protectedPaths), ...git]) {
+      // A class the line already carries (the git-dir pass's `.git` write, say) is not added twice.
+      if (result.classes.includes(cls) || found.some((each) => each.class === cls)) continue;
+      found.push({ text: shape.text, class: cls, rule: WRITE_RESOLVED_RULE, path: name });
+      notes.push(`${WRITE_RESOLVED_RULE}: \`${name}\` in \`${shape.text.slice(0, 80)}\` reaches ${reached}, which is ${cls}`);
+    }
+  };
+  /**
+   * `text` placed from the folder `base` as the kernel walks it. Without a
+   * `..` part the text's own normal form. With one, where a folder before the
+   * `..` is reached through a link (the kernel's parent then differs from the
+   * text's), only the real path counts: the real path of the folder the name
+   * is made in, and `null` (the guarded ask) where that does not resolve.
+   */
+  let diverged = false;
+  const place = (base: string, text: string): string | null => {
+    diverged = false;
+    const parts = text.split("/");
+    if (!parts.includes("..")) return resolvePathSegments(base, text);
+    let walked = text.startsWith("/") ? "" : base;
+    let diverges = false;
+    for (const part of parts) {
+      if (part === "..") {
+        const prefix = walked.length === 0 ? "/" : walked;
+        const real = realOf(prefix);
+        if (real !== null && real !== resolvePathSegments(prefix)) diverges = true;
+      }
+      if (part.length > 0) walked = `${walked}/${part}`;
+    }
+    if (!diverges) return resolvePathSegments(base, text);
+    diverged = true;
+    // The kernel's walk, one part at a time from a real folder (`realpath`
+    // would cancel each `..` by text first): a `..` is the real parent, a
+    // folder on the way must exist (a link in it followed), the last part
+    // may not exist yet.
+    const kept = parts.filter((part) => part.length > 0 && part !== ".");
+    let at = text.startsWith("/") ? "/" : realOf(base);
+    for (const [index, part] of kept.entries()) {
+      if (at === null) return null;
+      if (part === "..") {
+        at = dirname(at);
+        continue;
+      }
+      const next = join(at, part);
+      const real = realOf(next);
+      if (real === null) return index === kept.length - 1 ? next : null;
+      at = real;
+    }
+    return at;
+  };
+  /** Each hop of a link chain from `start` (a link), judged; false where the chain cannot be read soundly. */
+  const chain = (shape: CommandSegmentShape, name: string, start: string): void => {
+    let at = start;
+    for (let hop = 0; ; hop += 1) {
+      if (hop >= NAME_LINK_HOPS) {
+        guardedWhy.push(`\`${name}\` is a chain of more than ${String(NAME_LINK_HOPS)} links`);
+        return;
+      }
+      let target: string;
+      try {
+        target = readlinkSync(at);
+      } catch {
+        guardedWhy.push(`the link \`${name}\` could not be read`);
+        return;
+      }
+      const folder = realOf(dirname(at));
+      if (folder === null) {
+        guardedWhy.push(`the folder of the link \`${at}\` could not be resolved`);
+        return;
+      }
+      const placed = place(folder, target);
+      if (placed === null) {
+        guardedWhy.push(`the link \`${name}\` reaches \`${target}\`, whose \`..\` passes a link and does not resolve`);
+        return;
+      }
+      at = placed;
+      take(shape, name, at);
+      const stat = lstatOf(at);
+      if (stat === null) {
+        // A hop that does not exist: as spelled (judged above) and from its folder's real path.
+        const parent = realOf(dirname(at));
+        if (parent === null) guardedWhy.push(`\`${name}\` reaches ${at}, whose folder cannot be resolved`);
+        else take(shape, name, join(parent, basename(at)));
+        return;
+      }
+      if (!stat.isSymbolicLink()) return;
+    }
+  };
+  let dirs: string[] | null = [...new Set(cwds.filter((each) => isAbsolute(each)))];
+  // Only a line that holds a guarded name asks for a relative name past a cd
+  // this pass cannot follow (RULED L67821: elsewhere main's answer stands).
+  const carriesName = lineCarriesGuardedName(command, protectedPaths);
+  let pairs = 0;
+  let capped = false;
+  for (const shape of shapes) {
+    if (capped) break;
+    const bin = shape.bin === null ? null : basename(shape.bin);
+    if (bin === null) continue;
+    if (bin === "cd" || bin === "pushd" || bin === "chdir") {
+      const target = shape.args.length === 1 ? (shape.args[0] as string) : null;
+      if (dirs === null || target === null || /[$`*?[{\\]/u.test(target) || target.startsWith("-") || target.includes(SUBSTITUTION_SENTINEL)) {
+        dirs = null;
+        continue;
+      }
+      const spelled = target === "~" || target.startsWith("~/") ? (home === null ? null : join(home, target.slice(1))) : target;
+      if (spelled === null || spelled.startsWith("~")) {
+        dirs = null;
+        continue;
+      }
+      // The cd may fail (`;` goes on): every directory before it stays.
+      const from: readonly string[] = dirs;
+      const moved: string[] = [...new Set([...from, ...from.map((dir) => resolvePathSegments(dir, spelled))])];
+      dirs = moved.length > 16 ? null : moved;
+      continue;
+    }
+    if (bin !== "sed" && bin !== "git") continue;
+    const names = new Set<string>();
+    for (const piece of guardedNameFilePieces(bin, shape.args)) {
+      if (/[$`*?[]/u.test(piece) || piece.includes(SUBSTITUTION_SENTINEL)) continue;
+      const each = pieceNames(piece);
+      if (each.over) guardedWhy.push(`\`${piece.slice(0, 80)}\` holds more than ${String(PIECE_NAME_LETTERS)} letters a file name may follow`);
+      for (const name of each.names) names.add(name);
+    }
+    for (const name of names) {
+      if (capped) break;
+      const spelled = name === "~" || name.startsWith("~/") ? (home === null ? null : join(home, name.slice(1))) : name;
+      if (spelled === null || spelled.startsWith("~")) continue;
+      // An absolute or `~` name does not depend on where the shell stands: read
+      // once, wherever that is. A relative one past a cd this pass cannot
+      // follow is guarded (never unchecked).
+      const absolute = isAbsolute(spelled);
+      if (!absolute && dirs === null) {
+        if (carriesName && /[^-]/u.test(name)) guardedWhy.push(`\`${name}\` in \`${shape.text.slice(0, 80)}\` is relative, after a cd this hook cannot follow`);
+        continue;
+      }
+      for (const dir of absolute ? ["/"] : (dirs ?? [])) {
+        pairs += 1;
+        if (pairs > NAME_LINK_PIECES) {
+          guardedWhy.push(`\`${command.slice(0, 80)}\` names more than ${String(NAME_LINK_PIECES)} words this hook would look up as links`);
+          capped = true;
+          break;
+        }
+        const realDir = realOf(dir) ?? dir;
+        const lexical = place(realDir, spelled);
+        if (lexical === null) {
+          guardedWhy.push(`\`${name}\` holds a \`..\` that passes a link and does not resolve`);
+          continue;
+        }
+        // Walked by the real path (a `..` after a linked folder), or the folder
+        // the line stands in is itself reached through a link (`cd cl` with
+        // `cl -> .claude`: the text lands in `cl/`, the kernel in `.claude/`):
+        // the real landing is judged, whatever it is.
+        if (diverged || lexical !== resolvePathSegments(dir, spelled)) take(shape, name, lexical);
+        const stat = lstatOf(lexical);
+        if (stat === null) {
+          const parent = realOf(dirname(lexical));
+          if (parent !== null && (diverged || parent !== dirname(lexical))) take(shape, name, join(parent, basename(lexical)));
+          continue;
+        }
+        const real = realOf(lexical);
+        if (real !== null && real !== lexical) take(shape, name, real);
+        if (stat.isSymbolicLink()) chain(shape, name, lexical);
+      }
+    }
+  }
+  if (guardedWhy.length > 0) {
+    found.push({ text: command, class: WRITE_GUARDED_CLASS, rule: WRITE_UNREADABLE_RULE });
+    notes.push(`${WRITE_UNREADABLE_RULE}: ${guardedWhy[0] as string}, so the line is also ${WRITE_GUARDED_CLASS}`);
+  }
+  if (found.length === 0) return { result, notes: [] };
+  const all = [...result.segments, ...found];
   const classes: string[] = [];
   for (const segment of all) if (!classes.includes(segment.class)) classes.push(segment.class);
   return { result: { ok: true, segments: all, classes }, notes };
@@ -7686,8 +8007,11 @@ function classifyForHookAsRead(
   // every write judged where it lands, from the hook's directory and the
   // envelope's.
   const landed = refineWriteLandings(credentialed.result, command, [cwd, ...credentialCwds], writeScope, process.env, protectedPaths, landings);
+  // #729 (lead ruling L67637): a piece of a sed or git-output line that is a
+  // link takes the class of the file it reaches. It only adds.
+  const linked = refineNameLinks(landed.result, command, [cwd, ...credentialCwds], protectedPaths);
   return {
-    result: landed.result,
+    result: linked.result,
     notes: [
       ...gitWrites.notes,
       ...pushed.notes,
@@ -7698,6 +8022,7 @@ function classifyForHookAsRead(
       ...scripted.notes,
       ...credentialed.notes,
       ...landed.notes,
+      ...linked.notes,
     ],
   };
 }
@@ -12086,9 +12411,12 @@ function resolvedPathClassesAsRead(
       for (const extra of bin === "rsync" ? flaggedDirs : targetDirs.slice(1)) judgeWriteInto(extra, sources);
     } else if (WRITE_AFTER_FIRST_OPERAND.has(bin)) {
       for (const operand of operands.slice(1)) judgeWrite(operand);
-    } else if (bin === "sed" && shape.args.some((arg) => arg === "--in-place" || /^-[a-zA-Z]*i/u.test(arg))) {
-      const scripted = shape.args.some((arg) => arg === "-e" || arg === "-f");
-      for (const operand of scripted ? operands : operands.slice(1)) judgeWrite(operand);
+    } else if (bin === "sed" && sedEditsInPlace(shape.args)) {
+      // The classifier's in-place and file readings (review-a's M1 on #729,
+      // and the coordinator's read): BSD's `-I`, a GNU prefix, and every word
+      // either sed edits, beside this pass's own operands (a union; the script
+      // word over-included).
+      for (const operand of new Set([...operands, ...sedFileOperands(shape.args)])) judgeWrite(operand);
     } else if (bin === "dd") {
       for (const arg of shape.args) {
         if (arg.startsWith("of=")) judgeWrite(arg.slice(3));
@@ -12499,7 +12827,8 @@ const LISTING_COMMANDS: ReadonlySet<string> = new Set(["grep", "rg", "egrep", "f
  * directory or make a file before its words expand, so that a listing of the
  * directory it starts in is what its globs match? Its command word is a plain
  * name from {@link LISTING_COMMANDS} or `git` with `log`, `diff` or `show`
- * next; `sed` and `awk` only with no in-place flag (`-i`, `--in-place`), no
+ * next; `sed` and `awk` only with no in-place flag (`-i`, BSD's `-I`, any
+ * `--in-place` prefix), no
  * script file (`-f`) and no `w` in any word. Nowhere in the text, quoted or
  * not, is there a `;`, `&`, `|`, newline, `(`, `)`, `>` (a writing
  * redirection), backquote or `$(`, and no word is `{` or `}` (a brace group,
@@ -12517,7 +12846,7 @@ function listingCommand(command: string): boolean {
   if (name === "sed" || name === "awk") {
     return !words
       .slice(1)
-      .some((word) => /^-[^-]*[if]/u.test(word) || /^--(?:in-?place|file)/u.test(word) || word.includes("w"));
+      .some((word) => /^-[^-]*[ifI]/u.test(word) || /^--[if]/u.test(word) || word.includes("w"));
   }
   return true;
 }

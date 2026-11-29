@@ -42,6 +42,8 @@ import {
   mayNameGitDirectory,
   readWriteSureTargets,
   readWriteTargets,
+  guardedNameCandidates,
+  SUBSTITUTION_SENTINEL,
   type ClassifiedSegment,
   type CommandClassification,
 } from "../core/command-class.js";
@@ -681,9 +683,23 @@ export function refineGitDirWrites(
     // redirection spelled the same (`sed -n 'w .g*t/x' f > .g*t/x`) is only
     // a shell word.
     const readsOnly = reads || segment.rule === "redirect-write";
-    const sedNames = bin === "sed" && readsOnly ? readWriteTargets(bin, shape.args).filter((word) => word.length > 0) : [];
+    // #729's name rule (L67634): beside main's reading of a read's script,
+    // the paths a sed or git-output line's name-rule words hold that NAME a
+    // git directory (`.git` as a name, any case; {@link
+    // guardedNameCandidates}), in any class, placed as this pass places a
+    // word (a link). Only a name: a piece like `s/.*/x/` names none (a cd
+    // into `.git` is the classifier's placement). A piece the shell still
+    // computes (a `$`, a backtick, a substitution) is no name: it stays open (N6).
+    const sedNames = [
+      ...(bin === "sed" && readsOnly ? readWriteTargets(bin, shape.args).filter((word) => word.length > 0) : []),
+      ...(bin === "sed" || bin === "git"
+        ? guardedNameCandidates(bin, shape.args).paths.filter(
+            (word) => /\.git(?![a-z0-9_-])/iu.test(word) && !/[$`]/u.test(word) && !word.includes(SUBSTITUTION_SENTINEL),
+          )
+        : []),
+    ];
     const readOutputs = bin === null || bin === "sed" ? [] : readWriteTargets(bin, shape.args).filter(pathOrPattern);
-    const named = readsOnly ? readOutputs : bin === "git" ? gitWrites : writeWords(shape.args).filter(pathOrPattern);
+    const named = readsOnly ? readOutputs : bin === "git" ? gitWrites : [...writeWords(shape.args).filter(pathOrPattern), ...readOutputs];
     // A word repeated in the segment is placed once (`cp README.md d*/x
     // d*/x …`, the 4,000 words of #682's continuation cost line): the same
     // word from the same directories lands where it landed the first time,

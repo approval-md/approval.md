@@ -2112,10 +2112,11 @@ interface CredentialOutcome {
  * gate's directory rather than a read of the material.
  */
 function credentialWritesOnly(basename: string, args: readonly string[]): boolean {
-  const inPlaceSed =
+  const mainInPlace =
     basename === "sed" &&
     (hasFlag(args, ["--in-place"]) ||
       args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--")));
+  const inPlaceSed = mainInPlace;
   const gitPathWrite = basename === "git" && gitWritesNamedPathsOnly(args);
   return CREDENTIAL_WRITE_BINS.includes(basename) || inPlaceSed || gitPathWrite;
 }
@@ -6015,24 +6016,387 @@ function isLongAttachedOption(word: string): boolean {
  * operand, `sed`'s `w` command and the `w` flag of `s` in a script given on
  * the line, and `tree -o <file>`. Every other command the table reads
  * (`cat`, `grep`, `head`, `cut`, `jq`, `diff`, `ls`, `wc` and the rest) names
- * no file it writes. A `sed -f` script file cannot be read here.
+ * no file it writes.
+ *
+ * Output-file options (build-2, the sweep after review-a's M2/M3 on #721):
+ * the programs the classifier lists whose own options name a file or a
+ * directory they write, read from this Mac's manual pages and `--help` and
+ * GNU's: `tar`'s archive on a create (`-f`, `--file`, GNU's `-g` /
+ * `--listed-incremental`), its `-C` / `--directory` on an extract and GNU's
+ * `--index-file` / `--volno-file` in any mode; `base64 -o` / `--output`;
+ * the file `gunzip` lands in (each operand less its suffix); `file -C`'s
+ * compiled `<magic>.mgc`; and `gh run|release download -D` / `--dir` and
+ * `gh release download -O` / `--output`. Every value is judged where it
+ * lands, with its true class, whatever class the segment took (a read, a
+ * workspace write, a commit). An output the text cannot place (a `sed -f`
+ * script, `gunzip -N`'s stored name, `tree -R`'s `00Tree.html` in every
+ * folder it walks) is {@link SUBSTITUTION_SENTINEL}, which the hook judges as
+ * the guarded write it judges `> $(…)` as.
  */
 export function readWriteTargets(bin: string, args: readonly string[]): string[] {
-  switch (bin) {
+  const named = ownOutputs(bin, args);
+  if (bin !== "sed") return named;
+  return [...named, ...sedOwnWrites(args)];
+}
+
+/**
+ * {@link readWriteTargets} without a sed script's `w` files: the outputs a
+ * program names from its options and operands (a sed backup, an in-place
+ * file, `gunzip F.gz`'s `F`). The hook spells these from the line's start;
+ * a guarded name in a script is {@link guardedNameWrite}'s.
+ */
+export function ownWriteTargets(bin: string, args: readonly string[]): string[] {
+  return bin === "sed" ? sedOwnWrites(args) : readWriteTargets(bin, args);
+}
+
+/**
+ * The files a sed line writes beside its script's `w` files: rules main has
+ * not, off in main's pass (the seam). Read in every class (an in-place edit
+ * is a workspace write, and still writes each of these).
+ */
+function sedOwnWrites(args: readonly string[]): string[] {
+  if (mainRulesOnly) return [];
+  // A sed script read from a file (`-f`, `--file`) may write any file; an
+  // in-place edit's backup suffix names one more file per operand.
+  // An in-place edit writes each file sed reads, a word main took for an
+  // option too (`sed -i '' s/a/b/ -/../F`: BSD's options ended at the script).
+  // A word sed may take for its script is left out of that reading
+  // (review-a's S1 on ba3e8b88): GNU reads it as a file only where `-i`
+  // takes no suffix, and there main's own scan of the segment's operands
+  // already judges it as a path, by its quoting; read here, a script with an
+  // unquoted expansion was a pattern over its whole text (`.*` in single
+  // quotes included), and took every guarded class.
+  const scripts = sedEditsInPlace(args) ? new Set(sedScripts(args)) : new Set<string>();
+  return [
+    ...sedBackups(args),
+    ...(sedEditsInPlace(args) ? sedFileOperands(args).filter((word) => !scripts.has(word)) : []),
+    ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : []),
+  ];
+}
+
+/**
+ * BSD's reading of a short option word, letter by letter: the first of its
+ * letters that take a value (`e`, `f`, `i`, `I`), and the rest of the word
+ * after it (its attached value): `-ne` is `e` with nothing joined, `-Ei.bak`
+ * is `i` with `.bak`. The letters before it are flags BSD takes alone
+ * (`E H a l n r u`) or ones it does not know, which change nothing here: the
+ * word is still read as that option (fail closed). `gnuLength` says an `l`
+ * came first: GNU's `-l` takes the rest of the word as its value (`-l5e` is
+ * `-l 5e` to GNU, and `-le` is `-l e`), so GNU reads no `e`, `f` or `i`
+ * there ({@link sedGnuShort}). Null for a long option, a word that is no
+ * option, and a cluster with none of the four.
+ */
+function sedShortValue(arg: string): { letter: string; rest: string; gnuLength: boolean } | null {
+  if (!arg.startsWith("-") || arg.startsWith("--")) return null;
+  const at = arg.search(/[efiI]/u);
+  return at === -1 ? null : { letter: arg[at] as string, rest: arg.slice(at + 1), gnuLength: arg.slice(1, at).includes("l") };
+}
+
+/**
+ * GNU's reading of a short option word, letter by letter: the first of its
+ * letters that take a value (`e`, `f`, `l`, and `i` with an optional joined
+ * suffix), the rest of the word after it, and whether it takes the next word
+ * (an `e`, `f` or `l` with nothing joined). GNU has no `-I`. Null where it
+ * has none of them.
+ */
+function sedGnuShort(arg: string): { letter: string; rest: string; next: boolean } | null {
+  if (!arg.startsWith("-") || arg.startsWith("--")) return null;
+  const at = arg.search(/[efil]/u);
+  if (at === -1) return null;
+  const rest = arg.slice(at + 1);
+  return { letter: arg[at] as string, rest, next: arg[at] !== "i" && rest.length === 0 };
+}
+
+/**
+ * sed's in-place option in one word (review-a's M1 on #729), the one reading
+ * {@link refineSed}, {@link sedScripts} and {@link sedBackups} share: null
+ * where the word is none, else the suffix joined to it and whether BSD takes
+ * the next word for its suffix (`next`, a short word with nothing joined).
+ * - A short cluster whose first value letter is `i` or `I`
+ *   ({@link sedShortValue}): `-i`, `-Ei`, `-nI ''`, `-zi`, `-I.bak`. BSD has
+ *   `-I` (in place, the files read as one stream) and GNU refuses it.
+ * - Any prefix of `--in-place` from `--i` (GNU's getopt takes a unique
+ *   prefix; BSD refuses long options), its suffix after `=`.
+ */
+function sedInPlace(arg: string): { suffix: string; next: boolean } | null {
+  if (arg.startsWith("--")) {
+    if (!spellsLongOption(arg, "--in-place", 3)) return null;
+    return { suffix: arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : "", next: false };
+  }
+  const short = sedShortValue(arg);
+  if (short === null || (short.letter !== "i" && short.letter !== "I")) return null;
+  return { suffix: short.rest, next: short.rest.length === 0 };
+}
+
+/** Does this sed argv edit in place ({@link sedInPlace})? The hook's landing pass reads the same words. */
+export function sedEditsInPlace(args: readonly string[]): boolean {
+  return args.some((arg) => sedInPlace(arg) !== null);
+}
+
+/**
+ * sed's words for files, and the last backup suffix each program writes:
+ * BSD's and GNU's readings of one argv, which differ (review-a's S1 on
+ * #729; the coordinator's read of the hook's sed passes). The classifier
+ * ({@link sedBackups}, {@link readWriteTargets}) and the hook's write
+ * landings ({@link sedFileOperands}) take the same reading, so they cannot
+ * disagree.
+ * - BSD's options end at the first word that is no option (or after `--`),
+ *   and its `-e`, `-f`, `-i` and `-I` take the next word when nothing is
+ *   joined (`-i ''`, `-i -e`). Every word from where its options end is a
+ *   file, a `-x`, `--` or `-e` word too (this Mac's sed edits each).
+ * - GNU reads every word (getopt permutes): the values of `-e` and `-f`
+ *   (joined, or the next word) are no files, `--` ends its options, and its
+ *   suffix is the joined one (`-i.bak`, `--in-place=.bak`, `--in=.bak`),
+ *   none for a bare `-i`.
+ * - Only the LAST in-place option's suffix is written (BSD's
+ *   `sed -i.a -i.b s/a/b/ f` writes `f.b` alone; GNU replaces its suffix at
+ *   each `-i`): each program's last.
+ * A script word is a file here too (over-included: one reading's script is
+ * the other's file). One pass over the words for each program.
+ */
+function sedReading(args: readonly string[]): { files: string[]; bsd: string; gnu: string; bsdFiles: string[]; gnuFiles: string[] } {
+  const files = new Set<string>();
+  const kept = (words: readonly string[]): string[] => words.filter((file) => file.length > 0 && file !== "-");
+  let bsd = "";
+  // Each program's own files: its script word is none when no `-e` or `-f`
+  // gave it a script (BSD: before its options end; GNU: anywhere), and only
+  // its own suffix is paired with them ({@link sedBackups}).
+  let bsdScripted = false;
+  let bsdFiles: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (arg === "--" || !arg.startsWith("-") || arg === "-") {
+      const rest = args.slice(arg === "--" ? at + 1 : at);
+      for (const word of rest) files.add(word);
+      bsdFiles = bsdScripted ? rest : rest.slice(1);
+      break;
+    }
+    const short = sedShortValue(arg);
+    if (short === null) continue;
+    const value = short.rest.length > 0 ? short.rest : (args[at + 1] ?? "");
+    if (short.rest.length === 0) at += 1;
+    if (short.letter === "i" || short.letter === "I") bsd = value;
+    else bsdScripted = true;
+  }
+  let gnu = "";
+  let gnuScripted = false;
+  const gnuWords: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (arg === "--") {
+      for (const word of args.slice(at + 1)) {
+        files.add(word);
+        gnuWords.push(word);
+      }
+      break;
+    }
+    if (!arg.startsWith("-") || arg === "-") {
+      files.add(arg);
+      gnuWords.push(arg);
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      const inPlace = sedInPlace(arg);
+      const script = spellsLongOption(arg, "--expression", 3) || spellsLongOption(arg, "--file", 3);
+      if (inPlace !== null) gnu = inPlace.suffix;
+      else if (script) {
+        gnuScripted = true;
+        if (!arg.includes("=")) at += 1;
+      }
+      continue;
+    }
+    const short = sedGnuShort(arg);
+    if (short?.letter === "i") gnu = short.rest;
+    else {
+      if (short?.letter === "e" || short?.letter === "f") gnuScripted = true;
+      if (short?.next === true) at += 1;
+    }
+  }
+  return { files: kept([...files]), bsd, gnu, bsdFiles: kept(bsdFiles), gnuFiles: kept(gnuScripted ? gnuWords : gnuWords.slice(1)) };
+}
+
+/**
+ * The words a sed line may edit in place, under BSD's reading and GNU's
+ * ({@link sedReading}; a script word over-included): what the hook's write
+ * landings judge, the same words the classifier judges.
+ */
+export function sedFileOperands(args: readonly string[]): string[] {
+  return sedReading(args).files;
+}
+
+/**
+ * The backups `sed -i SUFFIX` writes (the real-program differential: BSD
+ * `sed -i -e 'w O' f` takes `-e` as the suffix and writes `f-e`): for each
+ * file `F` ({@link sedReading}), `F` + each program's last suffix, and where
+ * the suffix holds a `*`, GNU's name with each `*` the file's own name, from
+ * the working folder and from the file's. The names are the files times at
+ * most two suffixes.
+ */
+function sedBackups(args: readonly string[]): string[] {
+  const { files, bsd, gnu, bsdFiles, gnuFiles } = sedReading(args);
+  // Each program's files with its own suffix (the other lane's NEXT, after
+  // review-a's S2 on ba3e8b88): `sed -i "s/v=.*/v=${V}/" f` is BSD's suffix
+  // `s/v=.*/v=${V}/` with the script `f` and no file, and GNU's bare `-i`
+  // with the file `f`: no backup. With any `-l` form the script word depends
+  // on the program's `-l` (the closed answer, {@link sedScripts}): every file
+  // with each suffix, as before.
+  const closed = args.some((arg) => (arg.startsWith("--") ? spellsLongOption(arg, "--line-length", 3) : sedGnuShort(arg)?.letter === "l" || sedShortValue(arg)?.gnuLength === true));
+  const pairs: [readonly string[], string][] = closed ? [[files, bsd], [files, gnu]] : [[bsdFiles, bsd], [gnuFiles, gnu]];
+  return pairs.flatMap(([words, suffix]) =>
+    suffix.length === 0
+      ? []
+      : words.flatMap((file) => {
+          if (!suffix.includes("*")) return [`${file}${suffix}`];
+          const own = suffix.replaceAll("*", file.slice(file.lastIndexOf("/") + 1));
+          return [`${file}${suffix}`, own, `${file.slice(0, file.lastIndexOf("/") + 1)}${own}`];
+        }),
+  );
+}
+
+/** Does this sed word read a script from a file (`-f`, `-nf`, `-Hf`, `--file`, `--fi=`)? */
+function namesSedScriptFile(arg: string): boolean {
+  return arg.startsWith("--") ? spellsLongOption(arg, "--file", 3) : sedShortValue(arg)?.letter === "f";
+}
+
+/** {@link readWriteTargets}' table, a sed script file aside. */
+function ownOutputs(bin: string, args: readonly string[]): string[] {
+  switch (mainRulesOnly && ["tar", "base64", "gunzip", "file", "gh"].includes(bin) ? "" : bin) {
+    case "tar":
+      return tarOutputs(args);
+    case "base64":
+      return optionOutputs(args, "o", "bi", ["--output"], ["--break", "--input"]);
+    case "gunzip":
+      return gunzipOutputs(args);
+    case "file":
+      return fileCompileOutputs(args);
+    case "gh":
+      return ghDownloadOutputs(args);
     case "sort":
       return optionOutputs(args, "o", "kStT", ["--output"], [
         "--key", "--field-separator", "--buffer-size", "--temporary-directory", "--batch-size",
         "--compress-program", "--random-source", "--files0-from", "--parallel",
       ]);
     case "tree":
-      return optionOutputs(args, "o", "LPIHT", [], ["--filelimit", "--charset", "--timefmt", "--sort"]);
+      return [
+        ...optionOutputs(args, "o", "LPIHT", [], ["--filelimit", "--charset", "--timefmt", "--sort"]),
+        ...(!mainRulesOnly && args.some((arg) => /^-[A-Za-z]*R/u.test(arg)) ? [SUBSTITUTION_SENTINEL] : []),
+      ];
     case "uniq":
       return uniqOutput(args);
     case "sed":
-      return sedScripts(args).flatMap(sedWriteFiles);
+      // Main's scripts, main's every-word reading (lead ruling L67634: no
+      // script is parsed; a guarded name in any word that may be a script is
+      // {@link guardedNameWrite}'s).
+      return sedScripts(args, false).flatMap(sedWriteFiles);
     default:
       return [];
   }
+}
+
+/**
+ * Does `arg` spell the long option `name`, whole or by a prefix of at least
+ * `least` characters, with or without an `=` value (getopt_long takes any
+ * unique prefix: GNU sed's `--in=.bak`, gzip's `--na`)? A prefix another
+ * option shares only makes an answer stricter. The same reading as #721's
+ * `namesLongOption` on its branch, written here as main has none.
+ */
+function spellsLongOption(arg: string, name: string, least: number): boolean {
+  const spelled = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+  return spelled.length >= least && name.startsWith(spelled);
+}
+
+/** The value of each long option `args` spells by one of `names` or a prefix of one of at least `least` characters. */
+function longOptionValues(args: readonly string[], names: readonly string[], least: number): string[] {
+  const values: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (arg === "--") break;
+    if (!arg.startsWith("--")) continue;
+    const equals = arg.indexOf("=");
+    const name = equals === -1 ? arg : arg.slice(0, equals);
+    if (name.length < least || !names.some((option) => option.startsWith(name))) continue;
+    const value = equals === -1 ? args[at + 1] : arg.slice(equals + 1);
+    if (value !== undefined) values.push(value);
+    if (equals === -1) at += 1;
+  }
+  return values;
+}
+
+/** `tar`'s outputs: the archive a create writes, the folder an extract fills, GNU's index and volume files. */
+function tarOutputs(args: readonly string[]): string[] {
+  const letters = tarModeLetters(args);
+  const creating = ["c", "r", "u", "A"].some((letter) => letters.includes(letter)) || hasFlag(args, TAR_CREATE_FLAGS);
+  const extracting = letters.includes("x") || hasFlag(args, TAR_EXTRACT_FLAGS);
+  const named = (values: readonly (string | null)[]): string[] => values.filter((value): value is string => value !== null);
+  return [
+    ...(creating ? [...named(tarFlagValue(args, "f", ["--file"])), ...named(tarFlagValue(args, "g", ["--listed-incremental"]))] : []),
+    ...(extracting ? named(tarFlagValue(args, "C", ["--directory"])) : []),
+    ...longOptionValues(args, ["--index-file", "--volno-file"], 5),
+  ];
+}
+
+/**
+ * The files `gunzip` writes: each operand less a compressed suffix (`F.gz`,
+ * `F-gz`, `F.z`, `F.Z`, `F.bz2`… to `F`; `F.tgz` and `F.taz` to `F.tar`),
+ * less its last extension whatever it is (over-included), and less the
+ * `-S` / `--suffix` it names. With `-N` / `--name` the name stored in the
+ * file is restored, which the text cannot read. The stdout, test and list
+ * forms write nothing.
+ */
+function gunzipOutputs(args: readonly string[]): string[] {
+  if (hasShortFlag(args, ["c", "t", "l"]) || hasFlag(args, ["--stdout", "--to-stdout", "--test", "--list"])) return [];
+  const suffixes = [...optionOutputs(args, "S", "", ["--suffix"], []), "-gz", "_z", "-z"];
+  const restoring = hasShortFlag(args, ["N"]) || args.some((arg) => spellsLongOption(arg, "--name", 3));
+  const out: string[] = [];
+  let ended = false;
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (!ended && arg === "--") {
+      ended = true;
+      continue;
+    }
+    if (!ended && arg.startsWith("-") && arg !== "-") {
+      if (arg === "-S" || arg === "--suffix") at += 1;
+      continue;
+    }
+    if (arg === "-") continue;
+    const slash = arg.lastIndexOf("/");
+    const dot = arg.lastIndexOf(".");
+    if (dot > slash + 1) out.push(arg.slice(0, dot));
+    if (/\.t[ag]z$/iu.test(arg)) out.push(`${arg.slice(0, -3)}tar`);
+    for (const suffix of suffixes) if (suffix.length > 0 && arg.length > suffix.length && arg.endsWith(suffix)) out.push(arg.slice(0, -suffix.length));
+    if (restoring) out.push(`${arg.slice(0, slash + 1)}${SUBSTITUTION_SENTINEL}`);
+  }
+  return out;
+}
+
+/** `file -C` (`--compile`) writes `<magic>.mgc` into the working directory, for each `-m` file (`magic` by default). */
+function fileCompileOutputs(args: readonly string[]): string[] {
+  if (!args.some((arg) => spellsLongOption(arg, "--compile", 3) || /^-[A-Za-z]*C/u.test(arg))) return [];
+  const magic = optionOutputs(args, "m", "eFfMP", ["--magic-file"], ["--exclude", "--separator", "--files-from", "--parameter"]);
+  // This Mac's file 5.41 writes `magic.mgc` beside the named ones (the real-program differential).
+  const names = ["magic", ...magic.flatMap((value) => value.split(":"))];
+  return names.filter((name) => name.length > 0).map((name) => `${name.slice(name.lastIndexOf("/") + 1)}.mgc`);
+}
+
+/**
+ * The folders and files `gh run download` and `gh release download` write
+ * into: `-D` / `--dir`, and a release's `-O` / `--output`. pflag also reads
+ * `-D=x` as `x`. gh takes flags before, between and after its noun and
+ * action (`gh -R o/r run download`, `gh run -R o/r download`), so no word is
+ * read by its place: a line naming `download` and `run` or `release` anywhere
+ * has every word scanned (over-included where those are values).
+ */
+function ghDownloadOutputs(args: readonly string[]): string[] {
+  const release = args.includes("release");
+  if (!args.includes("download") || (!release && !args.includes("run"))) return [];
+  // No option is taken to consume the next word: a value that looks like
+  // `-D` only adds an answer (`--skip-existing` is a boolean).
+  const values = [
+    ...optionOutputs(args, "D", "", ["--dir"], []),
+    ...(release ? optionOutputs(args, "O", "", ["--output"], []) : []),
+  ];
+  return values.flatMap((value) => (value.startsWith("=") ? [value, value.slice(1)] : [value]));
 }
 
 /**
@@ -6108,32 +6472,445 @@ function uniqOutput(args: readonly string[]): string[] {
   return operands[1] === undefined || operands[1] === "-" ? [] : [operands[1]];
 }
 
-/** The scripts a `sed` line gives: each `-e` value, else its first operand. */
-function sedScripts(args: readonly string[]): string[] {
+/**
+ * The scripts a `sed` line gives: each `-e` value, else its first operand.
+ * Main's reading in main's pass; otherwise (rules main has not, off in
+ * main's pass):
+ * - an `e` or `f` after any flag letters (`-He`, `-Hf`; {@link sedShortValue})
+ *   and any prefix of `--expression` or `--file` from three letters;
+ * - the word after a bare in-place option ({@link sedInPlace}), read both
+ *   ways (review-a's M2 on #721);
+ * - the first word that is no option, when it comes before every `-e` and
+ *   `-f`: BSD's getopt stops there and takes it for the script, the `-e`
+ *   after it a file; GNU permutes and reads it as a file (review-a's M2 on
+ *   #729). Both readings: it is a script here, and {@link sedBackups} keeps
+ *   it a file.
+ */
+function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
   const scripts: string[] = [];
   let fromFile = false;
   let first: string | undefined;
+  let afterScriptOption = false;
+  let inPlaceWord: string | undefined;
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
-    if (arg === "-e" || arg === "--expression" || /^-[nEralsuz]+e$/u.test(arg)) {
-      const value = args[at + 1];
+    const long = arg.startsWith("--");
+    const short = sedShortValue(arg);
+    const expression = long
+      ? all ? spellsLongOption(arg, "--expression", 3) : arg === "--expression" || arg.startsWith("--expression=")
+      : short?.letter === "e" && (all || /^-[nEralsuz]*e/u.test(arg));
+    const file = long
+      ? all ? spellsLongOption(arg, "--file", 3) : arg === "--file" || arg.startsWith("--file=")
+      : short?.letter === "f" && (all || /^-[nEralsuz]*f/u.test(arg));
+    const joined = long ? (arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : undefined) : short !== null && short.rest.length > 0 ? short.rest : undefined;
+    // BSD reads `-le X` as `-l -e X` and GNU as `-l e`, X its first word (or
+    // its script): both readings, the value a script and nothing used up.
+    const gnuLength = all && short?.gnuLength === true;
+    if ((expression || file) && !gnuLength) afterScriptOption ||= first === undefined;
+    if (expression) {
+      const value = joined ?? args[at + 1];
       if (value !== undefined) scripts.push(value);
-      at += 1;
-    } else if (arg.startsWith("--expression=")) {
-      scripts.push(arg.slice("--expression=".length));
-    } else if (/^-[nEralsuz]*e./u.test(arg)) {
-      scripts.push(arg.slice(arg.indexOf("e") + 1));
-    } else if (arg === "-f" || arg === "--file" || arg.startsWith("--file=") || /^-[nEralsuz]*f/u.test(arg)) {
-      fromFile = true;
-      if (arg === "-f" || arg === "--file") at += 1;
-    } else if (arg === "-I" || arg === "-i") {
-      continue;
+      if (joined === undefined && !gnuLength) at += 1;
+    } else if (file) {
+      fromFile ||= !gnuLength;
+      if (!gnuLength && (all ? joined === undefined : arg === "-f" || arg === "--file")) at += 1;
+    } else if (all && sedInPlace(arg)?.next === true) {
+      // BSD sed's `-i` takes the next word as its suffix (`-i ""`, `-i .bak`)
+      // and GNU's takes none, so that word is read both ways: a suffix, and
+      // the script (review-a's M2 on #721).
+      const next = args[at + 1];
+      if (next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
+        inPlaceWord = next;
+        at += 1;
+      }
     } else if (!arg.startsWith("-") && first === undefined) {
       first = arg;
     }
   }
-  if (scripts.length === 0 && !fromFile && first !== undefined) scripts.push(first);
+  if (scripts.length === 0 && !fromFile) scripts.push(...[first, inPlaceWord].filter((word): word is string => word !== undefined));
+  else if (all && first !== undefined && !afterScriptOption) scripts.push(first);
+  // GNU's `-l N` (and `--line-length N`) takes the next word, BSD's `-l`
+  // none, so which word is the script depends on the program: with any `-l`
+  // form, every word that is no option may be a script (the coordinator's
+  // closed answer; they are files to {@link sedReading} as before).
+  if (all && args.some((arg) => (arg.startsWith("--") ? spellsLongOption(arg, "--line-length", 3) : sedGnuShort(arg)?.letter === "l"))) {
+    scripts.push(...args.filter((arg) => !arg.startsWith("-")));
+  }
   return scripts;
+}
+
+// ---------------------------------------------------------------------------
+// #729's name rule (lead ruling L67634, refined L67637 and the coordinator's
+// read of the first build)
+// ---------------------------------------------------------------------------
+//
+// No sed script is parsed, and every reading main has stays as main has it.
+// What #729 adds is one rule: a sed line, or a git line with an output
+// option, in which a guarded name appears takes that file's class.
+// - sed: in any word that may be a script under BSD's or GNU's reading of the
+//   options ({@link sedScripts} with both readings: the first word that is no
+//   option, each `-e` / `--expression` value, the attached forms), and in
+//   ANY word of an in-place line ({@link sedEditsInPlace}: `-i`, `-Ei`, `-I`,
+//   a cluster, a `--in-place` prefix). A name that can only be an input file
+//   of a sed that edits nothing answers as main (`sed -n 1,40p APPROVAL.md`).
+// - git with `--output` (`--output=`, or a prefix of it, as {@link
+//   gitWriteTargets} reads it; git 2.50.1 takes none, measured): any word.
+// A `-c` string the classifier splits reaches here as its inner segments,
+// each with its own words; one it cannot split is refused before this.
+//
+// The names are read from the lists the gate's passes guard with, each
+// judging the paths the rule finds as that pass judges a path:
+// - the protected list ({@link protectedPathClass}: the built-in organs and
+//   files, and the policy's `protected_paths`), here;
+// - the credential rows ({@link isCredentialPath}: the approval home's
+//   vault, keys and env, the Hermes home's), here, as `account.credential`;
+// - a git directory (`.git` as a path segment, the git-dir rule
+//   {@link gitWriteRefinement} reads), here and in the hook's git-dir pass;
+// - the hook's guarded write list (`write-scope.ts`: the home's dot files,
+//   `/etc`, `.git/hooks`, `.claude/hooks` ...), in the hook's landing pass,
+//   which passes its own names in ({@link guardedNameCandidates}).
+
+/** Files whose name, appearing anywhere, takes the name's own class (a write to it or not). */
+const GUARDED_NAME_FILES: readonly string[] = [...CORE_FILENAMES, ...PROTECTED_FILENAMES, ".approval"];
+
+/**
+ * The organ folders, the home variables and the git directory that open a
+ * guarded path: the text from one of these on is judged as a path, and only
+ * its judged class counts (`.claude/commands/x` is no guarded file,
+ * `.claude/settings.json` is; `.github` is no `.git`).
+ */
+const GUARDED_NAME_FOLDERS: readonly string[] = [
+  ...Object.keys(FOLDER_CONTENTS),
+  "hermes-agent",
+  "$hermes_home",
+  "${hermes_home",
+  "$approval_hermes_home",
+  "${approval_hermes_home",
+  ".git",
+];
+
+/** The longest text judged as a path from a place a name starts (a path the kernel opens is shorter). */
+const GUARDED_NAME_PATH_BYTES = 1024;
+
+/**
+ * The most paths the rule cuts from inside the pieces of one segment (each
+ * place a name starts); past it the segment is `policy.core`, the strictest
+ * answer, as a brace group too large to expand is (a cost bound: each cut
+ * is at most {@link GUARDED_NAME_PATH_BYTES}). The pieces themselves are not
+ * counted: each is one word's text, judged once.
+ */
+const GUARDED_NAME_PATHS = 2048;
+
+/**
+ * The words of a sed or git segment the name rule reads, or none. `scripts`:
+ * a sed line's script words alone, in place or not (the credential rows:
+ * sed's `r`, `R` and `e` read a file its script names, while an in-place
+ * edit of a credential file is the write main calls `policy.core`).
+ */
+function guardedNameWords(basename: string, args: readonly string[], scripts = false): readonly string[] {
+  if (basename === "sed") return sedEditsInPlace(args) && !scripts ? args : sedScripts(args, true);
+  if (scripts) return [];
+  if (basename === "git" && gitOutputSpelled(args)) return args;
+  return [];
+}
+
+/**
+ * The words of a sed or git-output segment that may NAME a file the program
+ * opens, as opposed to words the name rule only searches for a guarded name
+ * (review-a's count at 10459164, causes A to C; RULED L67821). A sed script
+ * opens a file only through its `w`/`W` commands and the `w` flag of `s`
+ * (writes) and `r`/`R` (reads), so a script word holding none of `letters`
+ * names no file (`10,20p`, `/foo/p`, `s/\.git$//`): it is not placed from a
+ * `cd`, not looked up as a link, and does not make an unfollowable `cd` ask.
+ * An in-place line's file operands do name files (main judges them too); a
+ * git output line's words are all read. No parse: a letter anywhere in the
+ * word keeps it.
+ */
+export function guardedNameFileWords(basename: string, args: readonly string[], letters: RegExp = /[wW]/u): string[] {
+  if (basename === "sed") {
+    const scripts = sedScripts(args, true).filter((word) => letters.test(word));
+    return sedEditsInPlace(args) ? [...new Set([...scripts, ...sedFileOperands(args)])] : scripts;
+  }
+  if (basename === "git" && gitOutputSpelled(args)) return [...args];
+  return [];
+}
+
+/** Does a git argv spell `--output` (or a prefix of it from `--o`) before its `--`? {@link gitWriteTargets}' reading. */
+function gitOutputSpelled(args: readonly string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") return false;
+    if (!arg.startsWith("--")) continue;
+    const name = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+    if (name.length >= 3 && "--output".startsWith(name)) return true;
+  }
+  return false;
+}
+
+/**
+ * The texts a word is read in for a guarded name: as the lexer gave it
+ * (quotes taken out, the shell's backslashes applied, a `$'…'` decoded),
+ * with every backslash left in it taken out too (`"w APPROVAL\.md"`,
+ * `'w APPR\OVAL.md'`), and each of those brace-expanded (`w\
+ * {APPROVAL,x}.md`; a quoted brace too, which only adds). `null` where a
+ * brace group is too large to expand (the strictest answer).
+ */
+function guardedNameTexts(word: string): string[] | null {
+  const texts = word.includes("\\") ? [word, word.replaceAll("\\", "")] : [word];
+  const out: string[] = [];
+  for (const text of texts) {
+    if (!text.includes("{")) {
+      out.push(text);
+      continue;
+    }
+    const expanded = braceCandidates(text);
+    if (expanded === null) return null;
+    out.push(...expanded);
+  }
+  return out;
+}
+
+/** A text's pieces: split at blanks, newlines and semicolons. */
+function wordPieces(text: string): string[] {
+  return text.split(/[\s;]+/u).filter((piece) => piece.length > 0);
+}
+
+/**
+ * The paths a sed or git-output segment's name-rule words hold: each piece
+ * of each text ({@link guardedNameTexts}, {@link wordPieces}), and, inside a
+ * piece, the text from each place one of `names` starts (folded as the
+ * protected list folds; at most {@link GUARDED_NAME_PATH_BYTES} of it:
+ * `wAPPROVAL.md`, `s/a/b/w.claude/settings.json`, `w~/.ssh/x`). `files`
+ * are the names that take their own class where the path found names
+ * nothing (`s/APPROVAL.md/x/`). `over` where the words hold more than
+ * {@link GUARDED_NAME_PATHS} paths or a brace group too large to expand.
+ * Linear in the words: a fixed list of names looked for in each piece.
+ */
+function guardedNameScan(
+  basename: string,
+  args: readonly string[],
+  names: readonly string[],
+  scripts = false,
+  only?: readonly string[],
+): { paths: string[]; files: { name: string; path: string }[]; pieces: string[]; over: boolean } {
+  const paths = new Set<string>();
+  const pieces = new Set<string>();
+  const files: { name: string; path: string }[] = [];
+  const words = only ?? guardedNameWords(basename, args, scripts);
+  if (words.length === 0) return { paths: [], files, pieces: [], over: false };
+  const anchors = names.map((name) => ({ name, folded: foldNameLower(name), file: GUARDED_NAME_FILES.includes(name) }));
+  let over = false;
+  let found = 0;
+  // A piece is a word's own text (main judges an in-place line's words one by
+  // one too): only the paths cut from inside a piece count to the bound.
+  const add = (path: string, cut: boolean): void => {
+    if (path.length === 0 || paths.has(path)) return;
+    if (cut && (found += 1) > GUARDED_NAME_PATHS) {
+      over = true;
+      return;
+    }
+    paths.add(path);
+  };
+  for (const word of new Set(words)) {
+    const texts = guardedNameTexts(word);
+    if (texts === null) {
+      over = true;
+      continue;
+    }
+    for (const text of texts) {
+      for (const piece of wordPieces(text)) {
+        pieces.add(piece);
+        add(piece, false);
+        const folded = foldNameLower(piece);
+        // Folding may change the length (a decomposed letter): the folded text is then the one cut.
+        const source = folded.length === piece.length ? piece : folded;
+        for (const anchor of anchors) {
+          if (anchor.folded.length === 0) continue;
+          for (let at = folded.indexOf(anchor.folded); at !== -1 && !over; at = folded.indexOf(anchor.folded, at + 1)) {
+            const path = source.slice(at, at + GUARDED_NAME_PATH_BYTES);
+            add(path, true);
+            if (anchor.file) files.push({ name: anchor.name, path });
+          }
+        }
+      }
+    }
+  }
+  return { paths: [...paths], files, pieces: [...pieces], over };
+}
+
+/** The names the classifier's lists guard ({@link guardedNameScan}), the policy's own entries included. */
+function guardedNames(protectedPaths: readonly ProtectedPathEntry[]): string[] {
+  const extra = protectedPaths.flatMap((entry) => {
+    const parsed = parseProtectedEntry(entry);
+    return parsed === null ? [] : [parsed.segments.join("/")];
+  });
+  return [...GUARDED_NAME_FILES, ...GUARDED_NAME_FOLDERS, ...extra];
+}
+
+/**
+ * The hook's reading of the rule (lead ruling L67637): the paths a sed or
+ * git-output segment's words hold, found from the classifier's names and
+ * the hook's own (`more`: its guarded write list's), each to be judged where
+ * it lands; `pieces` for the link pass; `over` past the bound.
+ */
+export function guardedNameCandidates(
+  basename: string,
+  args: readonly string[],
+  more: readonly string[] = [],
+  protectedPaths: readonly ProtectedPathEntry[] = [],
+): { paths: string[]; pieces: string[]; over: boolean } {
+  const scan = guardedNameScan(basename, args, [...guardedNames(protectedPaths), ...more]);
+  return { paths: scan.paths, pieces: scan.pieces, over: scan.over };
+}
+
+/** {@link guardedNameCandidates}' paths of the words that may name a file only ({@link guardedNameFileWords}). */
+export function guardedNameFilePaths(
+  basename: string,
+  args: readonly string[],
+  more: readonly string[] = [],
+  protectedPaths: readonly ProtectedPathEntry[] = [],
+): string[] {
+  const words = guardedNameFileWords(basename, args);
+  return words.length === 0 ? [] : guardedNameScan(basename, args, [...guardedNames(protectedPaths), ...more], false, words).paths;
+}
+
+/** The pieces of the words that may name a file ({@link guardedNameFileWords}): the hook's link pass looks these up. */
+export function guardedNameFilePieces(basename: string, args: readonly string[]): string[] {
+  const words = guardedNameFileWords(basename, args);
+  return words.length === 0 ? [] : guardedNameScan(basename, args, [], false, words).pieces;
+}
+
+/**
+ * Does a line's text hold a guarded name (the name rule's own list, folded
+ * as the protected list folds)? Only such a line takes the guarded ask for a
+ * relative name after a `cd` the hook cannot place (review-a's A at
+ * 10459164, RULED L67821: `cd $V && sed -n 10,20p f` answers as main).
+ */
+export function lineCarriesGuardedName(text: string, protectedPaths: readonly ProtectedPathEntry[] = []): boolean {
+  const folded = foldNameLower(text);
+  return guardedNames(protectedPaths).some((name) => {
+    const anchor = foldNameLower(name);
+    return anchor.length > 0 && folded.includes(anchor);
+  });
+}
+
+/** The most `w`/`W` letters of one piece whose rest {@link pieceNames} offers; past it, the guarded ask. */
+export const PIECE_NAME_LETTERS = 8;
+
+/**
+ * The file names one piece may hold where sed takes a name attached to its
+ * letter (`wx`, `s/a/b/gwx`, `1!wx`, `$wx`: this Mac's sed writes `x`),
+ * without a parse: the piece, and the text after EVERY `w` or `W` in it, at
+ * most {@link PIECE_NAME_LETTERS} of them counted from the right, and the
+ * piece less a leading `w` (`over` past the bound: the guarded ask). For the hook's
+ * link check and the placement from a `cd`; a guarded NAME needs none of
+ * them (it is found by substring), and a candidate is only ever judged where
+ * it exists as a link or, placed, names a guarded path.
+ */
+export function pieceNames(piece: string): { names: string[]; over: boolean } {
+  // Walked from the right: past the bound the last letters' names are kept
+  // (where a file name attached to its letter sits), with the leading-`w` form.
+  const names = [piece];
+  let letters = 0;
+  let over = false;
+  for (let at = piece.length - 1; at >= 0; at -= 1) {
+    if (piece[at] !== "w" && piece[at] !== "W") continue;
+    letters += 1;
+    if (letters > PIECE_NAME_LETTERS) {
+      over = true;
+      break;
+    }
+    if (at + 1 < piece.length) names.push(piece.slice(at + 1));
+  }
+  if (over && /^[wW]./u.test(piece)) names.push(piece.slice(1));
+  return { names: [...new Set(names)], over };
+}
+
+/** {@link guardedNameScan}'s paths placed from the line's own `cd`, beside them as written; none past a `cd` the text cannot follow. */
+function guardedNamePlaced(paths: readonly string[], shellDir: ShellDir | null | undefined): string[] {
+  const standing = shellDir === null || shellDir === undefined || shellDir.segments.length === 0 ? null : shellDir.segments;
+  if (standing === null) return [...paths];
+  const out = [...paths];
+  for (const path of paths) {
+    // Past the bound every name kept is still placed (the hook also asks for the line).
+    for (const name of pieceNames(path).names) {
+      if (name.startsWith("/") || name.startsWith("~") || name.startsWith("$")) continue;
+      const joined = joinShellPath(standing, name.split("/"));
+      out.push(joined[0] === "/" ? `/${joined.slice(1).join("/")}` : joined.join("/"));
+    }
+  }
+  return out;
+}
+
+/**
+ * The name rule's answer for one segment, or `null`: the strictest class a
+ * guarded name in its words takes, every other one beside it. Each path the
+ * scan finds ({@link guardedNameScan}), as written and placed from the
+ * line's own `cd` (`cd .claude && sed -n 'w settings.json' f`), is judged by
+ * the protected list, a glob or brace in it by the write-pattern machinery
+ * ({@link strictestProtectedWrite}: an unquoted `w\ APPROV*` may name the
+ * policy file; a `$` or a substitution is not read, as a computed name
+ * stays open, N6), and, in a sed script word, by the credential rows
+ * (`account.credential`: `r .approval/env`). A file
+ * name from {@link GUARDED_NAME_FILES} found where its path names nothing
+ * still takes its own class (`s/APPROVAL.md/x/`, a script naming the policy
+ * in its text: a refusal the lead counts and rules on). A directory the
+ * text cannot follow (`cd $D`) leaves a relative name open, as a computed
+ * name is (N6). The `.git` reading is {@link guardedNameGitPaths}'.
+ */
+function guardedNameWrite(
+  basename: string,
+  args: readonly string[],
+  protectedPaths: readonly ProtectedPathEntry[],
+  patterned: (path: string) => boolean,
+  glob: GlobReading,
+  shellDir: ShellDir | null | undefined,
+): ProtectedHit | null {
+  const scan = guardedNameScan(basename, args, guardedNames(protectedPaths));
+  if (scan.paths.length === 0 && !scan.over) return null;
+  let named: ProtectedHit | null = scan.over ? { surface: "policy.core", path: args.join(" ").slice(0, 80), others: [] } : null;
+  const take = (surface: string, path: string): void => {
+    named = strongerProtected(named, { surface, path, others: [] });
+  };
+  for (const { name, path } of scan.files) {
+    if (protectedPathClass(path, protectedPaths) !== null) continue;
+    const own = protectedPathClass(name, protectedPaths);
+    if (own !== null) take(own, path);
+  }
+  // As written, every path the scan finds; placed from the line's `cd`, only
+  // those of a word that may name a file ({@link guardedNameFileWords}).
+  const placeScan = guardedNameScan(basename, args, guardedNames(protectedPaths), false, guardedNameFileWords(basename, args));
+  const placed = [...scan.paths, ...guardedNamePlaced(placeScan.paths, shellDir).slice(placeScan.paths.length)];
+  // A whole word that is the path is sed's file (an in-place edit's is the
+  // write main calls `policy.core`) or a script no sed runs: a script reads a
+  // file only through a command before its name (`r .approval/env`).
+  const wholeWords = new Set(args);
+  // A whole word is left out BEFORE it is placed, as 10459164 did: `cd .git
+  // && sed -n 'wco$nfig' x` places no `.git/co$nfig` read.
+  const readScan = guardedNameScan(basename, args, guardedNames(protectedPaths), true).paths.filter((path) => !wholeWords.has(path));
+  const readPlaced = guardedNameScan(
+    basename,
+    args,
+    guardedNames(protectedPaths),
+    true,
+    guardedNameWords(basename, args, true).filter((word) => /[wWrR]/u.test(word)),
+  ).paths.filter((path) => !wholeWords.has(path));
+  const credentialPaths = [...readScan, ...guardedNamePlaced(readPlaced, shellDir).slice(readPlaced.length)];
+  for (const path of credentialPaths) {
+    if (isCredentialPathAsRead(path)) {
+      take(CREDENTIAL_CLASS, path);
+      break;
+    }
+  }
+  // `patterned`: the pieces the shell may still glob ({@link addNamed}); a
+  // parameter or command substitution is not read as a name (a computed
+  // name stays open, N6): `s/v = .*/v = ${V}/` names nothing.
+  const read = placed.filter((path) => !path.includes(SUBSTITUTION_SENTINEL));
+  return strongerProtected(read.length === 0 ? null : strictestProtectedWrite(read, protectedPaths, patterned, false, glob), named);
+}
+
+/** The paths of a sed or git-output segment the git-dir rule judges for a `.git` name ({@link guardedNameScan}). */
+function guardedNameGitPaths(basename: string, args: readonly string[]): string[] {
+  return guardedNameScan(basename, args, [".git"]).paths;
 }
 
 /**
@@ -7510,7 +8287,14 @@ function refineSed(ctx: RuleContext): Refinement {
   const inPlace =
     hasFlag(ctx.args, ["--in-place"]) ||
     ctx.args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
-  return inPlace
+  // Main read only an `-i…` word and the whole `--in-place`. The in-place
+  // word in a cluster, BSD's `-I` and a GNU prefix ({@link sedInPlace};
+  // review-a's M1 on #729) are a rule main has not: off in main's pass,
+  // which joins the line where it adds the write, so main's `read.shell`
+  // rides beside.
+  const edits = inPlace || (!mainRulesOnly && sedEditsInPlace(ctx.args));
+  if (edits && !inPlace) markGlobWriteFired();
+  return edits
     ? { class: "files.write.workspace", rule: "sed-in-place" }
     : { class: "read.shell", rule: "sed-read" };
 }
@@ -15868,9 +16652,97 @@ function classifySegmentWithVerb(
       return besideProtected(answered.class, named, "protected-path", [...unknown, ...readings]).more ?? [];
     });
     if (refused.outcome !== undefined) return refused.outcome;
-    return addWritten(addPossible({ ok: true, ...answered, ...(more.length === 0 ? {} : { more: [...more] }) }));
+    return addNamed(addWritten(addPossible({ ok: true, ...answered, ...(more.length === 0 ? {} : { more: [...more] }) })));
   }
-  return addWritten(addPossible(restOfWalk()));
+  return addNamed(addWritten(addPossible(restOfWalk())));
+
+  /**
+   * #729's name rule (lead ruling L67634; the coordinator's read of the first
+   * build): the classes a guarded name in a sed or git-output segment's words
+   * takes ({@link guardedNameWrite}: the protected list and the credential
+   * rows; and a `.git`, read as main reads a sed name, literally
+   * ({@link sedLiteralGitWrite}) and, where the shell may glob the word, as
+   * its pattern ({@link gitWriteRefinement}), from the line's own cd), ADDED beside the
+   * answer the walk gives, never in its place: every class the walk reports
+   * stays. A rule main has not: main's pass joins the line where it adds. A
+   * refusal stays.
+   */
+  function addNamed(outcome: SegmentOutcome): SegmentOutcome {
+    if (!outcome.ok || mainRulesOnly || outcome.class === GATE_SELF_CLASS) return outcome;
+    // A piece is a pattern only inside a word with an UNQUOTED glob or brace
+    // character (the lexer's `expands`; zsh's where the line may set options):
+    // a quoted `.*` beside an unquoted `$V` is text. A `$` or a substitution
+    // is never read as a name (a computed name stays open, N6).
+    const globWord = containedInAny(
+      segment.words.filter((word) => word.expands || (lineOptions && word.zshGlob !== false)).map((word) => word.text),
+    );
+    const patterned = (path: string): boolean => globWord(path) && !/[$`]/u.test(path) && !path.includes(SUBSTITUTION_SENTINEL);
+    const named = guardedNameWrite(basename, args, protectedPaths, patterned, glob, context.shellDir);
+    // Read as main reads a sed name: literally (sed expands nothing in a
+    // name), and, where the shell may still glob the word, as its pattern.
+    const gitPaths = guardedNameGitPaths(basename, args);
+    const globbed = gitPaths.filter(patterned);
+    // Main's S3 reading on a line that spells `.git` indirectly: a relative
+    // name after a `cd` the text cannot place counts on that alone, as in
+    // main. A piece holding a `$` or backtick counts as a name the shell may
+    // still expand only where this segment expands something (a parameter or
+    // command substitution, an unquoted leading `~`, zsh's `=cmd`): a `$` the
+    // shell reads as text (`'s/\.git$//'`) expands nothing. Every piece is
+    // also read literally first. Read only for a sed or git-output segment
+    // with a name path, once per word, linear in it (a Set of the literal
+    // dollars): an echo of a long run of quoted `${` pays nothing here.
+    const shellExpands = (): boolean =>
+      segment.words.some((word) => {
+        if (word.substitutions.length > 0 || word.text.includes("`")) return true;
+        if ((word.text.startsWith("~") && !word.exact) || (word.text.startsWith("=") && !word.quoted)) return true;
+        if (!word.text.includes("$")) return false;
+        const literal = new Set(word.literalDollars ?? []);
+        for (let at = word.text.indexOf("$"); at !== -1; at = word.text.indexOf("$", at + 1)) if (!literal.has(at)) return true;
+        return false;
+      });
+    // Placed from the line's `cd` and read through main's S3 rule: only the
+    // paths of a word that may name a file (review-a's B and D at 10459164:
+    // `sed -n "$V p"`, `sed -E 's#\.git$##'` after `cd $V` name none).
+    const fileGitPaths = gitPaths.length === 0 ? [] : guardedNameScan(basename, args, [".git"], false, guardedNameFileWords(basename, args)).paths;
+    const git =
+      gitPaths.length === 0
+        ? null
+        : (sedLiteralGitWrite(gitPaths, undefined, false) ??
+          sedLiteralGitWrite(
+            context.lineNamesGit === true && !shellExpands() ? fileGitPaths.filter((path) => !/[$`]/u.test(path)) : fileGitPaths,
+            context.shellDir,
+            context.lineNamesGit === true,
+          ) ??
+          (globbed.length === 0 ? null : gitWriteRefinement([], globbed, context.shellDir, true, context.lineNamesGit === true)));
+    // M3 (the coordinator's bar: an in-place spelling carries every class its
+    // `-i` twin carries): where main reads the line as a read (`-Ei`, `-I`, a
+    // `--in-place` prefix), its words are judged as main's `-i` operand scan
+    // judges them, beside the walk's answer (main's credential read stays).
+    const mainInPlace = hasFlag(args, ["--in-place"]) || args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
+    const twin =
+      basename === "sed" && !mainInPlace && sedEditsInPlace(args)
+        ? strictestProtectedWrite([...new Set([...positionals, ...sedFileOperands(args)])], protectedPaths, inexact, true, glob)
+        : null;
+    const found: ProtectedBeside[] = [
+      ...(twin === null ? [] : [twin, ...twin.others].map((hit) => ({ class: hit.surface, rule: "protected-path", path: hit.path }))),
+      ...(named === null ? [] : [named, ...named.others].map((hit) => ({ class: hit.surface, rule: "protected-path", path: hit.path }))),
+      ...(git === null ? [] : [{ class: git.class, rule: git.rule, ...(git.path === undefined ? {} : { path: git.path }) }]),
+    ];
+    if (found.length === 0) return outcome;
+    markGlobWriteFired();
+    const have = new Set([
+      outcome.class,
+      ...[outcome.also, outcome.patternAlso, outcome.parentAlso].flatMap((each) => (each === undefined ? [] : [each.class])),
+      ...(outcome.more ?? []).map((entry) => entry.class),
+    ]);
+    const added: ProtectedBeside[] = [];
+    for (const entry of found) {
+      if (have.has(entry.class)) continue;
+      have.add(entry.class);
+      added.push(entry);
+    }
+    return added.length === 0 ? outcome : { ...outcome, more: [...(outcome.more ?? []), ...added] };
+  }
 
   /**
    * The answer main gives a copy that writes a credential path ({@link
@@ -16261,17 +17133,56 @@ function classifySegmentWithVerb(
     };
   }
 
-  // GLOB-WRITE: a read-class command that writes a file through its own words
-  // (`sort -o F`, `uniq in F`, sed's `w F`; {@link readWriteTargets}) writes
+  // GLOB-WRITE: a command that writes a file through its own words (`sort -o
+  // F`, `uniq in F`, sed's `w F`, `tar --file=F`; {@link readWriteTargets})
+  // or through git's (`git log --output=F`; {@link gitWriteTargets}) writes
   // that file, so a protected one, spelled plainly, by a pattern or by a
-  // `${…}` default, takes its class as a redirection onto it would.
-  if (cls.startsWith("read.") && !mainRulesOnly) {
-    const written = strictestProtectedWrite(readWriteTargets(basename, args), protectedPaths, inexact, false, glob);
-    if (written !== null) {
-      markGlobWriteFired();
-      return { ok: true, class: written.surface, rule: "protected-path", path: written.path, ...besideProtected(written.surface, [written]) };
+  // `${…}` default, takes its class as a redirection onto it would. Whatever
+  // the segment's class (build-2, review-a's M2 and M3 on #721): `sed -i`
+  // is a workspace write and `git stash show` a commit, and each still
+  // writes the file it names. A read answers with it here; any other class
+  // takes it beside its own protected scan below.
+  // A sed script's `w` files are read as main reads them, wherever main
+  // reads the line as a read (lead ruling L67634): a read, and an in-place
+  // spelling main took for one (`-Ei`, `-I`: M1's twins keep main's reading).
+  // A guarded name on a sed line, or on a git line with an output option, is
+  // {@link guardedNameWrite}'s, added beside the walk's answer ({@link addNamed}).
+  const mainReadsSed = basename === "sed" && !(hasFlag(args, ["--in-place"]) || args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--")));
+  const outputs =
+    mainRulesOnly || cls === GATE_SELF_CLASS
+      ? []
+      : [
+          ...(basename === "sed" && !cls.startsWith("read.") && !mainReadsSed ? sedOwnWrites(args) : readWriteTargets(basename, args)),
+          ...(basename === "git" ? gitWriteTargets(args) : []),
+        ];
+  const outputWritten = outputs.length === 0 ? null : strictestProtectedWrite(outputs, protectedPaths, inexact, false, glob);
+  if (outputWritten !== null) markGlobWriteFired();
+  if (outputWritten !== null && cls.startsWith("read.")) {
+    // This answer comes before main's `.git` reading of git's own words
+    // (below), which main reaches for a git read: its class rides beside
+    // (review-a's N1 on #729: `git log --output .approval/log/*` kept
+    // `vcs.history.rewrite`, from a glob that may name `.git`).
+    const gitDir =
+      basename === "git"
+        ? gitWriteRefinement(writeTargets, gitWriteTargets(args), context.shellDir, true, context.lineNamesGit === true, (word) =>
+            organParent.git.has(word) || dotGlobNamesGit(word, inexact, glob) || splicedNamesGit(word, inexact, glob),
+          )
+        : null;
+    if (gitDir !== null && protectedRank(gitDir.class) < protectedRank(outputWritten.surface)) {
+      return { ok: true, class: gitDir.class, rule: gitDir.rule, path: gitDir.path, ...besideProtected(gitDir.class, [outputWritten]) };
     }
+    const besideGit = gitDir === null ? [] : [{ class: gitDir.class, rule: gitDir.rule, path: gitDir.path }];
+    return { ok: true, class: outputWritten.surface, rule: "protected-path", path: outputWritten.path, ...besideProtected(outputWritten.surface, [outputWritten], "protected-path", besideGit) };
   }
+  // A writer's `--option=value` (`eslint --output-file=F`, `tsc --outFile=F`,
+  // `tar --create --file=F`): the value is judged as the same word spelled
+  // after the option is (`--output-file F`, a positional), with the prose skip.
+  // The shell globs the whole word, `--opt=` and all, so a `*` or `?` in the
+  // value expands to nothing (`npm test -- --grep=*`); a brace does expand.
+  const joinedValues = mainRulesOnly || !cls.startsWith("files.write.") ? [] : args.filter((arg) => arg.startsWith("--") && arg.includes("=")).map((arg) => arg.slice(arg.indexOf("=") + 1));
+  const joinedWritten = joinedValues.length === 0 ? null : strictestProtectedWrite(joinedValues, protectedPaths, (word) => /[{$`]/u.test(word) && inexact(word), true, glob);
+  if (joinedWritten !== null) markGlobWriteFired();
+  const ownWritten = strongerProtected(outputWritten, joinedWritten);
 
   // A protected path anywhere in an effectful segment takes that path's class:
   // the command is editing the gate, whatever else it is doing. Every
@@ -16323,7 +17234,7 @@ function classifySegmentWithVerb(
       const plain = patterned.length === 0 ? null : strictestProtected(patterned, protectedPaths, true);
       const read = patterned.length === 0 ? null : strictestProtectedWrite(patterned, protectedPaths, writtenInexact, true, glob);
       const raised = read !== null && (plain === null || protectedRank(read.surface) < protectedRank(plain.surface));
-      const answer = raised ? (strongerProtected(outranking, read) ?? outranking) : outranking;
+      const answer = strongerProtected(raised ? (strongerProtected(outranking, read) ?? outranking) : outranking, ownWritten) ?? outranking;
       return {
         ok: true,
         class: answer.surface,
@@ -16397,7 +17308,7 @@ function classifySegmentWithVerb(
     // of 79150dc4, a).
     const namedOperand = strongerProtected(operandNamed, landedNamed === null ? null : { ...landedNamed, others: [] });
     const parentNamed = organParent.named;
-    const named = strongerProtected(namedOperand, parentNamed === null ? null : { ...parentNamed, others: [] });
+    const named = strongerProtected(strongerProtected(namedOperand, parentNamed === null ? null : { ...parentNamed, others: [] }), ownWritten);
     const touched = strongerProtected(named, besideRead === null ? strictestProtected(readTargets, protectedPaths) : besideRead.fed);
     if (touched !== null) {
       return {
@@ -16489,6 +17400,8 @@ function classifySegmentWithVerb(
           gitWriteRefinement([], readOutputs, context.shellDir, true, context.lineNamesGit === true))
         : null);
     if (gitWrite !== null) {
+      // Through an output main's table has not, main's pass must join the line.
+      if (readOutputs.length > 0) markGlobWriteFired();
       return { ok: true, ...gitWrite, ...(sandbox === null ? {} : { sandbox }) };
     }
   }
