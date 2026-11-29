@@ -5830,6 +5830,11 @@ function sedBackups(args: readonly string[]): string[] {
   }
   const named = suffixes.filter((suffix) => suffix.length > 0);
   if (named.length === 0) return [];
+  // A script is no file (`sed -i -e s/a/b/ f`): one operand per script read is left out.
+  for (const script of sedScripts(args)) {
+    const index = operands.indexOf(script);
+    if (index !== -1) operands.splice(index, 1);
+  }
   return operands.flatMap((file) =>
     named.flatMap((suffix) => {
       if (!suffix.includes("*")) return [`${file}${suffix}`];
