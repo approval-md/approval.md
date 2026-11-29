@@ -92,6 +92,8 @@ const MAIN: readonly (readonly [string, string])[] = [
   ["pnpm -r --json ls", NPM_LIST],
   ["pnpm --json ls --depth 0", NPM_LIST],
   ["yarn --json list", NPM_LIST],
+  ["yarn list", NPM_LIST],
+  ["bun list", NPM_LIST],
   // S2: the value of an option, and the words after `--`.
   ["git grep -n -e -O2 Makefile", GIT_READ],
   ["git grep -e -O2 .", GIT_READ],
@@ -195,6 +197,17 @@ const REFUSED: readonly string[] = [
   "git grep --cont 1 -O./x pat",
   "git grep --thr 1 -O./x pat",
   "rg --regexp -- --pre ./x f",
+  // git grep stops at its first operand: a long option it may not know is read as taking the next word too.
+  "git grep --frobnicate 1 -O./x pat",
+  // yarn and bun: `--` before the subcommand is no measured end (bun -- ls ran the package
+  // script "ls"; yarn -- list ran yarn's install), and yarn with no subcommand installs
+  // (its preinstall script ran for yarn --silent).
+  "yarn -- list",
+  "bun -- ls",
+  "yarn --frobnicate list",
+  // yarn ls and bun ls run the package script named ls (yarn 1.22.22, bun 1.4.2 ran it).
+  "yarn ls",
+  "bun ls",
   // S3: the long form stays.
   "git ls-remote --upload-pack=./x origin",
   // N4: --browser alone names the program npm help opens.
