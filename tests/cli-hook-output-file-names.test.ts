@@ -59,6 +59,15 @@ symlinkSync("APPROVAL.md", join(ws, "lnk"));
 symlinkSync("APPROVAL.md", join(ws, "x"));
 symlinkSync(".claude/settings.local.json", join(ws, "dang"));
 symlinkSync("newdir/APPROVAL.md", join(ws, "dang2"));
+// A two-hop chain through a linked folder: `chain` -> `linkdir/hop`, `linkdir`
+// -> `deep/realdir`, `hop` -> `../../APPROVAL.md` (read from the folder's real
+// path it is the policy file; from `linkdir` as spelled it is outside the checkout).
+mkdirSync(join(ws, "deep", "realdir"), { recursive: true });
+symlinkSync("../../APPROVAL.md", join(ws, "deep", "realdir", "hop"));
+symlinkSync("deep/realdir", join(ws, "linkdir"));
+symlinkSync("linkdir/hop", join(ws, "chain"));
+// A link that never ends (a loop).
+symlinkSync("loop", join(ws, "loop"));
 const WS = realpathSync(ws);
 
 /** The hook chain's classes, or `REF:<code>` for a refused line. */
@@ -185,6 +194,15 @@ test("a piece that is a link takes its real file's class (hook), an attached nam
     ["sed -n 'w dang' f", "policy.core"],
     ["sed -i '' 'w dang2' f", "policy.core"],
     ["sed -n 'w.git/config' f", "vcs.history.rewrite"],
+    // A flag before the letter: the text after every w is a name.
+    ["sed -i '' 's/a/b/gwx' f", "policy.core"],
+    ["sed -n '1!wx' f", "policy.core"],
+    ["sed -n 'w chain' f", "policy.core"],
+    // A link that cannot be read does not stop the pass: the policy file later on the line still counts.
+    ["sed -n 'w loop' f", "files.write.guarded"],
+    ["sed -n 'w loop;s/a/b/' f; sed -n 'w lnk' f", "policy.core"],
+    // Past an unfollowable cd an absolute link is still read.
+    [`cd "$D" && sed -n 'w ${WS}/lnk' f`, "policy.core"],
     // Past a cd the pass cannot follow, a relative name is not left unchecked.
     ['cd "$D" && sed -n \'w out\' f', "files.write.guarded"],
     ["cd $D && sed -i '' 's/a/b/' f", "files.write.guarded"],

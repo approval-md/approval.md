@@ -6499,20 +6499,28 @@ export function guardedNameCandidates(
   return { paths: scan.paths, pieces: scan.pieces, over: scan.over };
 }
 
+/** The most `w`/`W` letters of one piece whose rest {@link pieceNames} offers; past it, the guarded ask. */
+export const PIECE_NAME_LETTERS = 8;
+
 /**
  * The file names one piece may hold where sed takes a name attached to its
- * letter (`wx`, `s/a/b/wx`, `1{wx}`: this Mac's sed writes `x` for each),
- * without a parse: the piece, the piece less one leading `w` or `W`, and the
- * text after the last `/w`, `}w` (or `W`). At most three, for the hook's link
- * check and the placement from a `cd`; a guarded NAME needs none of them (it
- * is found by substring).
+ * letter (`wx`, `s/a/b/gwx`, `1!wx`, `$wx`: this Mac's sed writes `x`),
+ * without a parse: the piece, and the text after EVERY `w` or `W` in it, at
+ * most {@link PIECE_NAME_LETTERS} of them (`over` past it). For the hook's
+ * link check and the placement from a `cd`; a guarded NAME needs none of
+ * them (it is found by substring), and a candidate is only ever judged where
+ * it exists as a link or, placed, names a guarded path.
  */
-export function pieceNames(piece: string): string[] {
-  const out = [piece];
-  if (/^[wW]./u.test(piece)) out.push(piece.slice(1));
-  const last = Math.max(piece.lastIndexOf("/w"), piece.lastIndexOf("/W"), piece.lastIndexOf("}w"), piece.lastIndexOf("}W"));
-  if (last !== -1 && last + 2 < piece.length) out.push(piece.slice(last + 2));
-  return [...new Set(out)];
+export function pieceNames(piece: string): { names: string[]; over: boolean } {
+  const names = [piece];
+  let letters = 0;
+  for (let at = 0; at < piece.length; at += 1) {
+    if (piece[at] !== "w" && piece[at] !== "W") continue;
+    letters += 1;
+    if (letters > PIECE_NAME_LETTERS) return { names: [...new Set(names)], over: true };
+    if (at + 1 < piece.length) names.push(piece.slice(at + 1));
+  }
+  return { names: [...new Set(names)], over: false };
 }
 
 /** {@link guardedNameScan}'s paths placed from the line's own `cd`, beside them as written; none past a `cd` the text cannot follow. */
@@ -6521,7 +6529,9 @@ function guardedNamePlaced(paths: readonly string[], shellDir: ShellDir | null |
   if (standing === null) return [...paths];
   const out = [...paths];
   for (const path of paths) {
-    for (const name of pieceNames(path)) {
+    const { names, over } = pieceNames(path);
+    // Past the letters read, the piece's own text stands for the rest (the hook asks for the line).
+    for (const name of over ? [path] : names) {
       if (name.startsWith("/") || name.startsWith("~") || name.startsWith("$")) continue;
       const joined = joinShellPath(standing, name.split("/"));
       out.push(joined[0] === "/" ? `/${joined.slice(1).join("/")}` : joined.join("/"));

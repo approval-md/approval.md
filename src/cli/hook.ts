@@ -115,6 +115,7 @@ import {
   guardedNameCandidates,
   ownWriteTargets,
   pieceNames,
+  PIECE_NAME_LETTERS,
   readWriteTargets,
   commandSegmentWords,
   CODE_EXECUTING_RULES,
@@ -6657,19 +6658,24 @@ const NAME_LINK_HOPS = 8;
  * which the kernel reaches another file than its spelling names takes that
  * file's protected class (`ln -s APPROVAL.md lnk; sed -n 'w lnk' f`).
  * - The names: each piece of the words ({@link guardedNameCandidates}: split
- *   at blanks and semicolons) and, without a parse, the name sed may take
- *   attached to its letter ({@link pieceNames}: `wx`, `s/a/b/wx`).
+ *   at blanks and semicolons) and, without a parse, the text after every `w`
+ *   or `W` in it ({@link pieceNames}: `wx`, `s/a/b/gwx`, `1!wx`); past
+ *   {@link PIECE_NAME_LETTERS} letters in one piece, the line is guarded.
  * - A name that exists: its real path where that differs from its spelling
  *   (the name, or a folder in it, is a link). A name that is itself a link:
- *   also each target its chain spells, read with `readlink` and placed from
- *   the link's folder, whether or not it exists (a dangling link to
- *   `.claude/new.json`), at most {@link NAME_LINK_HOPS} links. A link that
- *   cannot be read: the line is `files.write.guarded`.
+ *   also each hop of its chain, read with `readlink` and joined to the hop's
+ *   folder by that folder's real path, whether or not it exists (a dangling
+ *   link to `.claude/settings.local.json`): a hop that does not exist is
+ *   judged as spelled and from its folder's real path, and a hop whose folder
+ *   cannot be resolved, a link that cannot be read, or a chain longer than
+ *   {@link NAME_LINK_HOPS} makes the line guarded too.
  * - A name that does not exist: the folder it would be made in, by its real
  *   path.
  * - From each directory the shell may stand in (the hook's, then each
  *   literal `cd`'s). Past a `cd` the pass cannot follow, a segment with any
- *   relative name is `files.write.guarded` (unchecked is never the answer).
+ *   relative name is guarded (unchecked is never the answer).
+ * Every name is judged to the caps: a guarded ask does not stop the pass, so
+ * a stricter class later on the line is found, and every class is listed.
  * Symbolic links only: a hard link has no spelling of its own to read. A
  * name holding an expansion or a pattern is not read (N6). At most
  * {@link NAME_LINK_PIECES} name-directory pairs a line: past it the line is
@@ -6702,6 +6708,13 @@ export function refineNameLinks(
       return null;
     }
   };
+  const lstatOf = (path: string): { isSymbolicLink(): boolean } | null => {
+    try {
+      return lstatSync(path) ?? null;
+    } catch {
+      return null;
+    }
+  };
   const found: ClassifiedSegment[] = [];
   const notes: string[] = [];
   const guardedWhy: string[] = [];
@@ -6712,10 +6725,44 @@ export function refineNameLinks(
       notes.push(`${WRITE_RESOLVED_RULE}: \`${name}\` in \`${shape.text.slice(0, 80)}\` reaches ${reached}, which is ${cls}`);
     }
   };
+  /** Each hop of a link chain from `start` (a link), judged; false where the chain cannot be read soundly. */
+  const chain = (shape: CommandSegmentShape, name: string, start: string): void => {
+    let at = start;
+    for (let hop = 0; ; hop += 1) {
+      if (hop >= NAME_LINK_HOPS) {
+        guardedWhy.push(`\`${name}\` is a chain of more than ${String(NAME_LINK_HOPS)} links`);
+        return;
+      }
+      let target: string;
+      try {
+        target = readlinkSync(at);
+      } catch {
+        guardedWhy.push(`the link \`${name}\` could not be read`);
+        return;
+      }
+      const folder = realOf(dirname(at));
+      if (folder === null) {
+        guardedWhy.push(`the folder of the link \`${at}\` could not be resolved`);
+        return;
+      }
+      at = resolvePathSegments(folder, target);
+      take(shape, name, at);
+      const stat = lstatOf(at);
+      if (stat === null) {
+        // A hop that does not exist: as spelled (judged above) and from its folder's real path.
+        const parent = realOf(dirname(at));
+        if (parent === null) guardedWhy.push(`\`${name}\` reaches ${at}, whose folder cannot be resolved`);
+        else take(shape, name, join(parent, basename(at)));
+        return;
+      }
+      if (!stat.isSymbolicLink()) return;
+    }
+  };
   let dirs: string[] | null = [...new Set(cwds.filter((each) => isAbsolute(each)))];
   let pairs = 0;
+  let capped = false;
   for (const shape of shapes) {
-    if (guardedWhy.length > 0) break;
+    if (capped) break;
     const bin = shape.bin === null ? null : basename(shape.bin);
     if (bin === null) continue;
     if (bin === "cd" || bin === "pushd" || bin === "chdir") {
@@ -6736,36 +6783,35 @@ export function refineNameLinks(
       continue;
     }
     if (bin !== "sed" && bin !== "git") continue;
-    const names = [
-      ...new Set(
-        guardedNameCandidates(bin, shape.args, [], protectedPaths)
-          .pieces.filter((piece) => !/[$`*?[]/u.test(piece) && !piece.includes(SUBSTITUTION_SENTINEL))
-          .flatMap(pieceNames),
-      ),
-    ];
-    if (dirs === null) {
-      const relative = names.find((name) => !name.startsWith("/") && !name.startsWith("~") && /[^-]/u.test(name));
-      if (relative !== undefined) guardedWhy.push(`\`${relative}\` in \`${shape.text.slice(0, 80)}\` is relative, after a cd this hook cannot follow`);
-      continue;
+    const names = new Set<string>();
+    for (const piece of guardedNameCandidates(bin, shape.args, [], protectedPaths).pieces) {
+      if (/[$`*?[]/u.test(piece) || piece.includes(SUBSTITUTION_SENTINEL)) continue;
+      const each = pieceNames(piece);
+      if (each.over) guardedWhy.push(`\`${piece.slice(0, 80)}\` holds more than ${String(PIECE_NAME_LETTERS)} letters a file name may follow`);
+      for (const name of each.names) names.add(name);
     }
     for (const name of names) {
-      if (guardedWhy.length > 0) break;
+      if (capped) break;
       const spelled = name === "~" || name.startsWith("~/") ? (home === null ? null : join(home, name.slice(1))) : name;
       if (spelled === null || spelled.startsWith("~")) continue;
-      for (const dir of dirs) {
+      // An absolute or `~` name does not depend on where the shell stands: read
+      // once, wherever that is. A relative one past a cd this pass cannot
+      // follow is guarded (never unchecked).
+      const absolute = isAbsolute(spelled);
+      if (!absolute && dirs === null) {
+        if (/[^-]/u.test(name)) guardedWhy.push(`\`${name}\` in \`${shape.text.slice(0, 80)}\` is relative, after a cd this hook cannot follow`);
+        continue;
+      }
+      for (const dir of absolute ? ["/"] : (dirs ?? [])) {
         pairs += 1;
         if (pairs > NAME_LINK_PIECES) {
           guardedWhy.push(`\`${command.slice(0, 80)}\` names more than ${String(NAME_LINK_PIECES)} words this hook would look up as links`);
+          capped = true;
           break;
         }
         const realDir = realOf(dir) ?? dir;
         const lexical = resolvePathSegments(realDir, spelled);
-        let stat: ReturnType<typeof lstatSync> | null = null;
-        try {
-          stat = lstatSync(lexical);
-        } catch {
-          stat = null;
-        }
+        const stat = lstatOf(lexical);
         if (stat === null) {
           const parent = realOf(dirname(lexical));
           if (parent !== null && parent !== dirname(lexical)) take(shape, name, join(parent, basename(lexical)));
@@ -6773,31 +6819,7 @@ export function refineNameLinks(
         }
         const real = realOf(lexical);
         if (real !== null && real !== lexical) take(shape, name, real);
-        if (!stat.isSymbolicLink()) continue;
-        // The chain's own spellings, whether or not they exist (a dangling link).
-        let at = lexical;
-        for (let hop = 0; ; hop += 1) {
-          if (hop >= NAME_LINK_HOPS) {
-            guardedWhy.push(`\`${name}\` is a chain of more than ${String(NAME_LINK_HOPS)} links`);
-            break;
-          }
-          let target: string;
-          try {
-            target = readlinkSync(at);
-          } catch {
-            guardedWhy.push(`the link \`${name}\` could not be read`);
-            break;
-          }
-          at = resolvePathSegments(dirname(at), target);
-          take(shape, name, at);
-          let next: ReturnType<typeof lstatSync> | null = null;
-          try {
-            next = lstatSync(at);
-          } catch {
-            next = null;
-          }
-          if (next === null || !next.isSymbolicLink()) break;
-        }
+        if (stat.isSymbolicLink()) chain(shape, name, lexical);
       }
     }
   }
