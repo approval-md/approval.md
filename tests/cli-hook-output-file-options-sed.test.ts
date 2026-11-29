@@ -266,19 +266,47 @@ test("the w parse reads only a script that is the shell's bytes: a backslash kep
   assert.deepEqual(hook("cd .claude && sed -i '' 's/the settings.json wording/new/' ../README.md"), ["read.shell", "files.write.workspace"]);
   // A double-quoted script that IS the shell's bytes is still parsed: main's answer.
   assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
-  // An expansion outside a regex or replacement may end what the parse read
-  // as one text: with T=$'y\n', GNU sed 4.9 ends `1a $T` at the newline and
-  // runs `;w APPROVAL.md` (the container wrote APPROVAL.md; a label's value
-  // with a newline did the same). Such a script keeps the every-word reading.
+});
+
+test("a script word holding an expansion is not read by #729 at all: every pass answers what main answers", () => {
+  // A value can hold the delimiter, a backslash or a newline and move every
+  // part of a script (with T=$'y\n', GNU sed 4.9 ends `1a $T` at the newline
+  // and runs `;w APPROVAL.md`: the container wrote the file). So a script word
+  // with any `$` or backtick outside single quotes is parsed nowhere, and
+  // #729's own passes add nothing for it: each line below answers exactly as
+  // main defb3f70 does in this fixture (read from main's build). Where main
+  // misses the write the value makes, it is missed here too (the sed reader
+  // PR's), and nothing is added where main adds nothing.
+  const asMain: Readonly<Record<string, string>> = {
+    // Not lighter than main: main's every-word reading of its own scripts.
+    'sed -n "w ${X}APPROVAL.md" README.md': "policy.core,read.shell,files.write.guarded",
+    'F=APPROVAL.md; sed -n "s/a/b/w $F" README.md': "read.shell,policy.core",
+    'sed -n "s/a/b/w $F" README.md': "read.shell,files.write.guarded",
+    'sed -n "/$P/w .claude/settings.json" README.md': "policy.core,read.shell,files.write.guarded",
+    'sed -i "" "s/a/b/w $F" README.md': "files.write.workspace,files.write.guarded",
+    // Not heavier than main: an in-place script with an expansion (ba3e8b88 added policy.core to each).
+    'sed -i "" "s/a/$V/w APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
+    'sed -i "" "s/x/$V/;w APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
+    'sed -i "" "/$P/w .claude/settings.json" README.md': "files.write.workspace,files.write.guarded",
+    'sed -i "" "w ${X}APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
+    'sed -i "1a $T;w APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
+    'sed "1i $T;w APPROVAL.md" -e p README.md': "read.shell",
+    "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' notes.md": "files.write.workspace,files.write.guarded",
+  };
+  const changed: string[] = [];
+  for (const [line, classes] of Object.entries(asMain)) {
+    const got = hook(line);
+    const text = typeof got === "string" ? got : got.join(",");
+    if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
+  }
+  assert.deepEqual(changed, []);
+  // A literal script keeps its true class (M2/M3 kinds): the bytes are known.
   holdAll([
-    ['sed -i "1a $T;w APPROVAL.md" README.md', "policy.core"],
-    ["T=$'y\\n'; sed -i \"1a $T;w APPROVAL.md\" README.md", "policy.core"],
-    ['sed "1i $T;w APPROVAL.md" -e p README.md', "policy.core"],
-    ['sed -i "" "# $C;w APPROVAL.md" README.md', "policy.core"],
-    ['sed -i "" "s/a/b/;w ${X}APPROVAL.md" README.md', "policy.core"],
+    ["sed -i '' 's/a/b/w APPROVAL.md' README.md", "policy.core"],
+    ['sed -i "" "s/a/b/;w APPROVAL.md" README.md', "policy.core"],
+    ["sed 'w APPROVAL.md' -e p README.md", "policy.core"],
   ]);
-  // An expansion inside a regex or a replacement, with every w target literal, is still parsed.
-  assert.deepEqual(hook("sed -i '' 's#path = .*#path = \"'$P'/w\"#' notes.md"), ["files.write.workspace", "files.write.guarded"]);
 });
 
 test("main's own passes keep main's w reading, a $ alone leaves a script parsed, and each program's backup takes its own suffix", () => {
