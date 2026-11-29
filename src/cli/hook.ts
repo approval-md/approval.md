@@ -6037,14 +6037,14 @@ export function refineWriteLandings(
   const insideGate = (path: string): boolean =>
     gateRoot !== null && pathForms(path).some((form) => gateRootForms.some((root) => form === root || form.startsWith(root.endsWith("/") ? root : `${root}/`)));
   /**
-   * S1 (plan's L67762, the lead's L67764): a shell standing inside a worktree
-   * under the gate's `.claude/worktrees/<name>/` stands in that worktree's
-   * workspace, as main and {@link tierOf} read it. The worktree's root is a
-   * start, so a relative word there is judged as written; its own `.claude`
-   * and `APPROVAL.md` stay guarded by their text, and a word that climbs out
-   * of it is spelled from the gate root (the longest start that holds it).
-   * Read by the volume's own path, so a link named like a worktree is the
-   * folder it points at, and the worktrees folder itself is no worktree.
+   * S1 (plan's L67762, the lead's L67764): the worktree under the gate's
+   * `.claude/worktrees/<name>/` that holds `path`, as main and
+   * {@link tierOf} read it, or `null`. Read by the volume's own path, so a
+   * link named like a worktree is the folder it points at, and the worktrees
+   * folder itself is no worktree. (The spelling from the gate root already
+   * reads `.claude/worktrees/<name>/x` as that worktree's own file, its
+   * `.claude` and `APPROVAL.md` guarded; the absolute twin below is what
+   * did not.)
    */
   const worktreeOf = (path: string): string | null => {
     if (gateRoot === null) return null;
@@ -6054,8 +6054,7 @@ export function refineWriteLandings(
     const name = real.slice(trees.length + 1).split(sep)[0];
     return name === undefined || name.length === 0 ? null : join(trees, name);
   };
-  const worktreeStarts = gateRoot === null ? [] : [...new Set(here.flatMap((each) => worktreeOf(each) ?? []))];
-  const starts = gateRoot === null ? [...here] : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd]), ...worktreeStarts];
+  const starts = gateRoot === null ? [...here] : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd])];
   const startForms = [...new Set(starts.flatMap((each) => pathForms(each)))];
   /** A set of directories, or `null` where the shell may stand somewhere this pass cannot name. */
   type Standing = string[] | null;
@@ -6291,8 +6290,7 @@ export function refineWriteLandings(
       if (spelling.length === 0 || isAbsolute(spelling) || spelling.startsWith("~") || /[$`]/u.test(spelling)) continue;
       for (const dir of moved) {
         const landed = resolvePathSegments(dir, spelling);
-        // The longest start that holds it: a worktree's root before the gate root around it (S1).
-        const start = startForms.filter((each) => landed === each || landed.startsWith(each.endsWith("/") ? each : `${each}/`)).sort((a, b) => b.length - a.length)[0];
+        const start = startForms.find((each) => landed === each || landed.startsWith(each.endsWith("/") ? each : `${each}/`));
         const text = start === undefined ? landed : landed === start ? "." : landed.slice(start.length + (start.endsWith("/") ? 0 : 1));
         if (text !== spelling && !out.includes(text)) out.push(text);
       }
