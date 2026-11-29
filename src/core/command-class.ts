@@ -5165,7 +5165,7 @@ const GIT_REMOTE_WRITE: Refinement = { class: "vcs.history.rewrite", rule: "git-
 const GIT_REMOTE_READ: Refinement = { class: "read.vcs.remote", rule: "git-remote-read" };
 
 function refineGitRemote(ctx: RuleContext): Refinement {
-  if (namesUploadPack(ctx)) return { opaque: `git ${String(ctx.sub)} --upload-pack runs the program it names` };
+  if (namesUploadPack(ctx)) return { opaque: `git ${String(ctx.sub)} --upload-pack (or ls-remote's --exec) runs the program it names` };
   if (ctx.sub !== "remote") return GIT_REMOTE_READ;
   // A word that came out of a substitution may be the subcommand.
   if (ctx.substituted) return GIT_REMOTE_WRITE;
@@ -7377,15 +7377,18 @@ function refineGitRead(ctx: RuleContext): Refinement {
 /**
  * Does this `git fetch` / `git ls-remote` name the upload-pack program git runs
  * (for a local repository, as a shell command)? `--upload-pack` and its
- * prefixes for both, and `ls-remote`'s `-u` in any cluster: a word of
- * `ls-remote`'s short options holding a `u` anywhere is read as one.
+ * prefixes for both, and for `ls-remote` its hidden alias `--exec` and its
+ * prefixes (review-a's M1 on #721: git 2.50.1 ran a marker through `--exec=P`,
+ * `--exec P` and `--exe=P`; `git fetch --exec` is refused by git) and `-u`
+ * in any cluster: a word of `ls-remote`'s short options holding a `u`
+ * anywhere is read as one.
  */
 function namesUploadPack(ctx: RuleContext): boolean {
   if (ctx.sub !== "fetch" && ctx.sub !== "ls-remote") return false;
   return ctx.args.some(
     (arg) =>
       namesLongOption(arg, "--upload-pack") ||
-      (ctx.sub === "ls-remote" && arg.startsWith("-") && !arg.startsWith("--") && arg.includes("u")),
+      (ctx.sub === "ls-remote" && (namesLongOption(arg, "--exec") || (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("u")))),
   );
 }
 
