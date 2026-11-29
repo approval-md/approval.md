@@ -171,16 +171,12 @@ const RESIDUE: readonly string[] = [
   'sed "s1$A1x1" README.md',
   'sed "s1$#1x1" README.md',
   'sed "s1${#A}1x1" README.md',
-  // The shell keeps this `$` (it ends a double-quoted part) but the lexer's word text cannot tell it from `$p`.
-  'sed -n "$"p README.md',
   // Fold item C: an expansion where s takes its flags; its value is a flag, and `e` needs no delimiter.
   'sed "s/a/b/$A" README.md',
   'sed "s/a/b/g$F" README.md',
   'sed "s/a/b/${N}" README.md',
   'sed "s/a/b/$#" README.md',
   'sed "s/a/b/$N" README.md',
-  // An operator form on a name the line assigns: refused rather than computed.
-  'A=foo.txt; sed "s/x/${A%.*}/" README.md',
 ];
 
 /**
@@ -198,14 +194,12 @@ const VISIBLE_VALUE_RUNS: readonly string[] = [
   'A=x; A=e; sed "s/a/b/;${A}p" README.md',
   // A literal beside a computed value: the literal is still read.
   'A=$(date); A=e; sed "s/a/b/;${A}p" README.md',
-  // Any other braced form naming a variable the line assigns, literal or not: refused, not computed.
+  // Any braced form outside the allowlist: refused, not computed.
   "B='x/e;#'; sed \"s/a/${X:-$B}/\" README.md",
   'B=e; sed "s/a/b/;${X:-$B}p" README.md',
   'A=1; sed -n "${!A}p" README.md',
   'A=1; sed -n "${A[0]}p" README.md',
   'A=1; sed -n "${A[@]}p" README.md',
-  'V=$(git describe); sed -n "${V:-3}p" README.md',
-  'A=foo; sed -n "${#A}p" README.md',
   // A braced form that can insert a word other than digits: refused, not computed (`:=` also assigns).
   'sed -n "${A:-1e ./x;#}p" README.md',
   'sed -n "${A:=1e ./x;#}p" README.md',
@@ -314,7 +308,7 @@ for (const [command, expected] of PINNED) {
 test("N5 and S1: each refusal says which reading refused it", () => {
   assert.match(reason("sed 's/a/b/e' README.md"), /the e flag of sed's s/u);
   assert.match(reason("sed '1e ./x' README.md"), /sed's e command runs a command/u);
-  assert.match(reason("sed 'k' README.md"), /cannot read to its end/u);
+  assert.match(reason("sed 'k e' README.md"), /cannot read to its end/u);
   assert.match(reason('sed "s/$A/b/e" README.md'), /the e flag of sed's s/u);
   assert.match(reason('sed "${N}e ./x" README.md'), /sed's e command runs a command/u);
   assert.match(reason('sed "$S" README.md'), /cannot read to its end/u);
@@ -443,4 +437,109 @@ test("fold item B: past 64 readings of one script, refused rather than read", ()
   assert.match(reason(`${values}; sed -n "\${A}p" README.md`), /more values than this classifier reads/u);
   const few = Array.from({ length: 10 }, (_, index) => `A=${String(index + 1)}`).join("; ");
   assert.ok(answer(`${few}; sed -n "\${A}p" README.md`).endsWith("read.shell sed-read"));
+});
+
+// ---------------------------------------------------------------------------
+// Review-a's second verdict on #721 (L67521, RULED L67522)
+// ---------------------------------------------------------------------------
+
+/** Each answers as main (defb3f70's pure answer, pinned). */
+const SECOND_AS_MAIN: readonly (readonly [string, string])[] = [
+  // M2's other side: a kept backslash read as the shell hands it makes a valid script readable.
+  ['sed -e "s/a:\\/\\/b/c/" README.md', "read.shell sed-read"],
+  // Unquoted, the shell removes the backslash: sed gets s/a/b/#/e, and # ends the flags.
+  ["sed s/a\\/b/#/e README.md", "read.shell sed-read"],
+  // S1: a change of quoting ends bash's name; a `$` just before one is text.
+  ["sed -n '1,'\"$N\"'p' README.md", "read.shell sed-read"],
+  ['sed -n "$A"p README.md', "read.shell sed-read"],
+  ['sed -n "${A}"p README.md', "read.shell sed-read"],
+  ["sed -n $A'p' README.md", "read.shell sed-read"],
+  ['sed -n "$"p README.md', "read.shell sed-read"],
+  // S2 as ruled: a computed assignment keeps the placeholder; a literal one is computed through the form.
+  ['A=$(date); Z=$(date); sed -n "${A#L},${Z#L}p" README.md', "read.shell assignment | read.shell assignment | read.shell sed-read"],
+  ['R=$(date); C=README.md; sed -n "${R%-*},${R#*-}p" $C', "read.shell assignment | read.shell assignment | read.shell sed-read"],
+  ['R=10-20; sed -n "${R%-*},${R#*-}p" README.md', "read.shell assignment | read.shell sed-read"],
+  ['A=foo.txt; sed "s/x/${A%.*}/" README.md', "read.shell assignment | read.shell sed-read"],
+  ['A=foo; sed -n "${#A}p" README.md', "read.shell assignment | read.shell sed-read"],
+  ['V=$(git describe); sed -n "${V:-3}p" README.md', "read.shell assignment | read.shell sed-read"],
+  // A literal value holding a hyphen is a literal (the automated read of 1c67adef's class).
+  ['V=1.2.3-rc1; sed -i "s/version = .*/version = $V/" README.md', "read.shell assignment | files.write.workspace sed-in-place"],
+  // P1: an attached script's offset (`-e'$p'`, `--expression='$p'`).
+  ["sed -n -e'$p' README.md", "read.shell sed-read"],
+  ["sed -n --expression='$p' README.md", "read.shell sed-read"],
+  // A literal script sed itself refuses, with no e, w or r letter: it runs and writes nothing.
+  ["sed -n '1-5p' README.md", "read.shell sed-read"],
+  ["sed -n '1,5px' README.md", "read.shell sed-read"],
+  ["sed 'k' README.md", "read.shell sed-read"],
+];
+
+/** Each refused (opaque). */
+const SECOND_REFUSED: readonly string[] = [
+  // M2: GNU sed 4.9 ran ./x for each in bash 5.2 (marker); the shell keeps the backslash.
+  'sed "s/a\\/b/#/e" README.md',
+  'sed "s|a\\|b|#|e" README.md',
+  "sed $'s/a\\\\/b/#/e' README.md",
+  'sed "s/a\\/b"\'/#/e\' README.md',
+  'sed "s/a\\\\/b/#/e" README.md',
+  // S2: a literal value computed through an allowlisted form, carrying e.
+  'R=1e; sed -n "${R%-*}p" README.md',
+  'A=E; sed -n "1${A,,}p" README.md',
+  // S3: review-a's cross pair (A's first value with B's second); GNU sed ran ./xp.
+  "A=$'i\\\\\\ns/x/y\\\\\\n/;e ./x'; [ -f z ] && A=1; B=1; [ -f z ] || B='s/a/b/w '; sed \"1${B}${A}p\" README.md",
+  // A literal value with a hyphen, carrying e.
+  "A='e rm -rf x'; sed \"1$A\" README.md",
+  "A='1e ./x-y;#'; sed -n \"${A}p\" README.md",
+  // The residue that stays: -f, and a literal script with an e, w or r letter it does not read.
+  "sed -f script.sed README.md",
+  "sed 'k e' README.md",
+  'sed -n "${V/-/,}p" README.md',
+];
+
+/** M1: each ALLOW through the built hook, as main: the resolved-word pass spells unchanged words as the line does. */
+const SECOND_HOOK_ALLOW: readonly string[] = [
+  'C=README.md; sed -n "1,${E}p" $C',
+  'sed -n "1,${E}p" ~/README.md',
+  'sed -n "${A},${B}p" "$PWD/README.md"',
+  'C=README.md; sed -n "1,${V}p" "$C"',
+  'sed -n "${V},\\$p" ~/README.md',
+  'V=x sed -n "1,${V}p" $V',
+  'C=README.md; sed -n "${V},\\$p" $C',
+  'C=README.md; sed -n "$(wc -l < README.md)p" $C',
+  'C=README.md; sed -n "${V}p" $C',
+  'sed -n "1,${V}p" ~/README.md',
+  'cd . && C=README.md; sed -n "1,${E}p" $C',
+];
+
+/** The reverse: a synthetic line does not make an e script readable. */
+const SECOND_HOOK_DENY: readonly string[] = ['C=README.md; sed -n "${N}e ./x" $C', 'sed -n "${N}e ./x" ~/README.md'];
+
+for (const [command, expected] of SECOND_AS_MAIN) {
+  test(`second verdict, as main: ${command}`, () => {
+    assert.equal(answer(command), expected, command);
+  });
+}
+
+for (const command of SECOND_REFUSED) {
+  test(`second verdict, refused: ${command}`, () => {
+    assert.equal(answer(command), "refused opaque", command);
+  });
+}
+
+test("second verdict through the built hook: M1's lines allow, an e script stays refused, M2 refused, S1 allows", () => {
+  const dir = gateRoot();
+  const wrong: string[] = [];
+  for (const command of SECOND_HOOK_ALLOW) {
+    const verdict = hookVerdict(dir, command);
+    if (verdict !== "allow") wrong.push(`${command}: ${verdict}, expected allow`);
+  }
+  for (const command of [...SECOND_HOOK_DENY, ...SECOND_REFUSED]) {
+    const verdict = hookVerdict(dir, command);
+    if (verdict !== "deny hook-opaque") wrong.push(`${command}: ${verdict}, expected deny hook-opaque`);
+  }
+  for (const [command, expected] of SECOND_AS_MAIN) {
+    if (!expected.split(" | ").every((part) => part.startsWith("read."))) continue;
+    const verdict = hookVerdict(dir, command);
+    if (verdict !== "allow") wrong.push(`${command}: ${verdict}, expected allow`);
+  }
+  assert.deepEqual(wrong, []);
 });
