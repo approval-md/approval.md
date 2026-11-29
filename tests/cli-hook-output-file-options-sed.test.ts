@@ -9,7 +9,9 @@
  *   file and were `read.shell`. One reading of sed's in-place word now serves
  *   the class, the scripts and the backups: a short cluster whose first of
  *   `e`, `f`, `i`, `I` is `i` or `I` (a letter sed does not know before it
- *   fails closed: in-place), and any `--in-place` prefix from `--i`.
+ *   fails closed: in-place), and any `--in-place` prefix from `--i`. The
+ *   hook's write landings read the same words, and `-He`, `-Hf` (BSD's `-H`)
+ *   and GNU's `--expression` and `--file` prefixes are read as `-e` and `-f`.
  * - M2: BSD sed takes the first word that is no option for the script, even
  *   with an `-e` or `-f` after it (getopt stops there); GNU permutes and reads
  *   it as a file. Both readings are taken.
@@ -74,28 +76,35 @@ function holdAll(rows: readonly (readonly [line: string, ...classes: string[]])[
 
 test("M1: in-place sed in a cluster, BSD's -I and GNU's --in-place prefixes write the file", () => {
   holdAll([
-    ['sed -Ei "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
-    ['sed -I "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
-    ['sed -I "" s/a/b/ .claude/settings.json', "policy.core", "files.write.workspace"],
-    ["sed -I.bak s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ['sed -EI "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
-    ['sed -ri "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
-    ['sed -ni "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
-    ['sed -nI "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
-    ["sed -zi s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ["sed -ui s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ["sed -Hi.bak s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ["sed -sui s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ["sed --in-pl s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ["sed --i=.bak s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
-    ["sed --i s/a/b/ .approval/log/events.jsonl", "log.mutate", "files.write.workspace"],
-    ["sed -I .bak s/a/b/ .approval/log/events.jsonl", "log.mutate", "files.write.workspace"],
+    ['sed -Ei "" s/a/b/ APPROVAL.md', "policy.core"],
+    ['sed -I "" s/a/b/ APPROVAL.md', "policy.core"],
+    ['sed -I "" s/a/b/ .claude/settings.json', "policy.core"],
+    ["sed -I.bak s/a/b/ APPROVAL.md", "policy.core"],
+    ['sed -EI "" s/a/b/ APPROVAL.md', "policy.core"],
+    ['sed -ri "" s/a/b/ APPROVAL.md', "policy.core"],
+    ['sed -ni "" s/a/b/ APPROVAL.md', "policy.core"],
+    ['sed -nI "" s/a/b/ APPROVAL.md', "policy.core"],
+    ["sed -zi s/a/b/ APPROVAL.md", "policy.core"],
+    ["sed -ui s/a/b/ APPROVAL.md", "policy.core"],
+    ["sed -Hi.bak s/a/b/ APPROVAL.md", "policy.core"],
+    ["sed -sui s/a/b/ APPROVAL.md", "policy.core"],
+    ["sed --in-pl s/a/b/ APPROVAL.md", "policy.core"],
+    ["sed --i=.bak s/a/b/ APPROVAL.md", "policy.core"],
+    ["sed --i s/a/b/ .approval/log/events.jsonl", "log.mutate"],
+    ["sed -I .bak s/a/b/ .approval/log/events.jsonl", "log.mutate"],
     // A letter sed does not know before the i: in-place (fail closed).
-    ['sed -xi "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ['sed -xi "" s/a/b/ APPROVAL.md', "policy.core"],
+    // On a file no rule guards, the workspace write it is (main's read.shell beside: the seam).
+    ['sed -Ei "" s/a/b/ README.md', "files.write.workspace", "read.shell"],
+    ["sed -nI.bak s/a/b/ README.md", "files.write.workspace", "read.shell"],
+    ["sed --in-pl s/a/b/ README.md", "files.write.workspace", "read.shell"],
     // The same spellings in the script and backup readings (m4: -I in the script reading).
     ['sed -I "" "w APPROVAL.md" README.md', "policy.core"],
     ['sed -Ei "" "w .claude/settings.json" README.md', "policy.core"],
     ["sed -nI de/settings.json s/a/b/ .clau", "policy.core"],
+    // The hook's write landings read the same words (main's rules read -I as a read): a credential pattern stays guarded.
+    ['sed -I "" s/a/b/ ~/.ssh/id*', "files.write.guarded"],
+    ["sed --in-pl s/a/b/ ~/.ssh/id*", "files.write.guarded"],
   ]);
 });
 
@@ -110,6 +119,10 @@ test("M2: a script word before -e or -f is read as BSD reads it, and as GNU's fi
     ['sed "w APPROVAL.md" -f s.sed README.md', "policy.core"],
     // GNU's reading of the same word, a file whose backup is APPROVAL.md.
     ["sed -i.md APPROVAL -e p README.md", "policy.core"],
+    // BSD's -H before -e or -f (this Mac's sed writes the w file for each), and GNU's --expression prefix.
+    ['sed -He"w APPROVAL.md" README.md', "policy.core"],
+    ['sed --expr="w APPROVAL.md" README.md', "policy.core"],
+    ["sed -Hf s.sed README.md", "files.write.guarded"],
   ]);
 });
 
@@ -121,7 +134,11 @@ test("S1: the real backup suffix is the last, BSD's and GNU's, and an -e value i
     // GNU reads every word: its last suffix is .md.
     ["sed -i.x -e s/a/b/ APPROVAL -i.md", "policy.core"],
     ["sed -i.md -e -i.x APPROVAL", "policy.core"],
+    // GNU alone reads options after the script: an -e value there is no suffix either.
+    ["sed s/a/b/ APPROVAL -i.md -e -i.x", "policy.core"],
     ["sed -i .x -I .md s/a/b/ APPROVAL", "policy.core"],
+    // Every word from where BSD's options end is a file, a `-` word too.
+    ["sed -i.md s/a/b/ -/../APPROVAL", "policy.core"],
   ]);
 });
 
@@ -140,7 +157,7 @@ test("N1: main's .git class rides beside a git output's protected class", () => 
 });
 
 test("everyday sed lines answer as on main defb3f70, the in-place clusters as the workspace writes they are", () => {
-  // Read from main's build in this fixture, except the clusters main read as reads (M1).
+  // Read from main's build in this fixture, except the clusters main read as reads (M1), whose read.shell rides beside.
   const want: Readonly<Record<string, string>> = {
     "sed -n '1,5p' README.md": "read.shell",
     "sed -E 's/a/b/' README.md": "read.shell",
@@ -152,8 +169,8 @@ test("everyday sed lines answer as on main defb3f70, the in-place clusters as th
     "sed -i.bak 's/old/new/' README.md": "files.write.workspace",
     "sed -E -i '' 's/a/b/' README.md": "files.write.workspace",
     "sed -i -e 's/a/b/' README.md": "files.write.workspace",
-    "sed -Ei '' 's/a/b/' README.md": "files.write.workspace",
-    "sed -I '' 's/a/b/' README.md": "files.write.workspace",
+    "sed -Ei '' 's/a/b/' README.md": "files.write.workspace,read.shell",
+    "sed -I '' 's/a/b/' README.md": "files.write.workspace,read.shell",
     "sed --in-place 's/a/b/' README.md": "files.write.workspace",
     "git log --output=notes.txt": "read.shell",
   };

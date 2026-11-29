@@ -5802,42 +5802,102 @@ export function readWriteTargets(bin: string, args: readonly string[]): string[]
 }
 
 /**
+ * The first of sed's letters that take a value (`e`, `f`, `i`, `I`) in a
+ * short option word, and the rest of the word after it (its attached value):
+ * `-ne` is `e` with nothing joined, `-Ei.bak` is `i` with `.bak`. The letters
+ * before it are flags sed takes alone (`E H a l n r s u z`) or ones it does
+ * not know, which change nothing here: the word is still read as that
+ * option (fail closed). Null for a long option, a word that is no option,
+ * and a cluster with none of the four.
+ */
+function sedShortValue(arg: string): { letter: string; rest: string } | null {
+  if (!arg.startsWith("-") || arg.startsWith("--")) return null;
+  const at = arg.search(/[efiI]/u);
+  return at === -1 ? null : { letter: arg[at] as string, rest: arg.slice(at + 1) };
+}
+
+/**
+ * sed's in-place option in one word (review-a's M1 on #729), the one reading
+ * {@link refineSed}, {@link sedScripts} and {@link sedBackups} share: null
+ * where the word is none, else the suffix joined to it and whether BSD takes
+ * the next word for its suffix (`next`, a short word with nothing joined).
+ * - A short cluster whose first value letter is `i` or `I`
+ *   ({@link sedShortValue}): `-i`, `-Ei`, `-nI ''`, `-zi`, `-I.bak`. BSD has
+ *   `-I` (in place, the files read as one stream) and GNU refuses it.
+ * - Any prefix of `--in-place` from `--i` (GNU's getopt takes a unique
+ *   prefix; BSD refuses long options), its suffix after `=`.
+ */
+function sedInPlace(arg: string): { suffix: string; next: boolean } | null {
+  if (arg.startsWith("--")) {
+    if (!spellsLongOption(arg, "--in-place", 3)) return null;
+    return { suffix: arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : "", next: false };
+  }
+  const short = sedShortValue(arg);
+  if (short === null || (short.letter !== "i" && short.letter !== "I")) return null;
+  return { suffix: short.rest, next: short.rest.length === 0 };
+}
+
+/** Does this sed argv edit in place ({@link sedInPlace})? The hook's landing pass reads the same words. */
+export function sedEditsInPlace(args: readonly string[]): boolean {
+  return args.some((arg) => sedInPlace(arg) !== null);
+}
+
+/**
  * The backups `sed -i SUFFIX` writes (the real-program differential: BSD
  * `sed -i -e 'w O' f` takes `-e` as the suffix and writes `f-e`): for each
- * operand `F`, `F` + the suffix (BSD and GNU), and where the suffix holds a
- * `*`, GNU's name with each `*` the file's own name, from the working folder
- * and from the file's. The suffix is attached (`-i.bak`, `-in`, `-ni.bak`,
- * `--in-place=.bak`) or, BSD's, the next word (`-i ''`, `-i -e`). Every word
- * that is no option is taken for an operand (over-included).
+ * operand `F`, `F` + the suffix, and where the suffix holds a `*`, GNU's
+ * name with each `*` the file's own name, from the working folder and from
+ * the file's. Only the LAST in-place option's suffix is written (review-a's
+ * S1 on #729: BSD's `sed -i.a -i.b s/a/b/ f` writes `f.b` alone, and GNU
+ * replaces its suffix at each `-i`), and the two programs read the words
+ * apart, so both last suffixes are taken:
+ * - BSD's options end at the first word that is no option, and its `-i` and
+ *   `-I` take the next word when nothing is joined (`-i ''`, `-i -e`);
+ *   every word from where its options end is a file, a `-` word too.
+ * - GNU reads every word (getopt permutes); its suffix is the joined one
+ *   (`-i.bak`, `--in-place=.bak`, `--in=.bak`), none for a bare `-i`, and
+ *   the values of `-e` and `-f` are no files.
+ * Every other word that is no option is taken for a file (over-included:
+ * a script word too, since one reading's script is the other's file), so
+ * the reading is one pass over the words for each program and the names
+ * are the files times at most two suffixes.
  */
 function sedBackups(args: readonly string[]): string[] {
-  const suffixes: string[] = [];
-  const operands: string[] = [];
+  const operands = new Set<string>();
+  let bsd = "";
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] as string;
+    if (arg === "--" || !arg.startsWith("-") || arg === "-") {
+      for (const word of args.slice(arg === "--" ? at + 1 : at)) operands.add(word);
+      break;
+    }
+    const short = sedShortValue(arg);
+    if (short === null) continue;
+    const value = short.rest.length > 0 ? short.rest : (args[at + 1] ?? "");
+    if (short.rest.length === 0) at += 1;
+    if (short.letter === "i" || short.letter === "I") bsd = value;
+  }
+  let gnu = "";
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (arg === "--") {
-      operands.push(...args.slice(at + 1));
+      for (const word of args.slice(at + 1)) operands.add(word);
       break;
     }
-    if (!arg.startsWith("-")) {
-      if (arg.length > 0) operands.push(arg);
+    if (!arg.startsWith("-") || arg === "-") {
+      operands.add(arg);
       continue;
     }
-    // Any letters before the `i` (GNU's `-b`, a letter neither sed knows): fail closed.
-    const attached = arg.startsWith("--") ? null : /^-[^iI]*[iI](.*)$/u.exec(arg);
-    if (arg.includes("=") && spellsLongOption(arg, "--in-place", 3)) suffixes.push(arg.slice(arg.indexOf("=") + 1));
-    else if (attached !== null && (attached[1] as string).length > 0) suffixes.push(attached[1] as string);
-    else if (attached !== null && args[at + 1] !== undefined) suffixes.push(args[at + 1] as string);
+    const inPlace = sedInPlace(arg);
+    if (inPlace !== null) gnu = inPlace.suffix;
+    else if (arg.startsWith("--")) {
+      if (!arg.includes("=") && (spellsLongOption(arg, "--expression", 3) || spellsLongOption(arg, "--file", 3))) at += 1;
+    } else if (sedShortValue(arg)?.rest === "") at += 1;
   }
-  const named = suffixes.filter((suffix) => suffix.length > 0);
-  if (named.length === 0) return [];
-  // A script is no file (`sed -i -e s/a/b/ f`): one operand per script read is left out.
-  for (const script of sedScripts(args)) {
-    const index = operands.indexOf(script);
-    if (index !== -1) operands.splice(index, 1);
-  }
-  return operands.flatMap((file) =>
-    named.flatMap((suffix) => {
+  const suffixes = [...new Set([bsd, gnu])].filter((suffix) => suffix.length > 0);
+  if (suffixes.length === 0) return [];
+  return [...operands].filter((file) => file.length > 0 && file !== "-").flatMap((file) =>
+    suffixes.flatMap((suffix) => {
       if (!suffix.includes("*")) return [`${file}${suffix}`];
       const own = suffix.replaceAll("*", file.slice(file.lastIndexOf("/") + 1));
       return [`${file}${suffix}`, own, `${file.slice(0, file.lastIndexOf("/") + 1)}${own}`];
@@ -5845,9 +5905,9 @@ function sedBackups(args: readonly string[]): string[] {
   );
 }
 
-/** Does this sed word read a script from a file (`-f`, `-nf`, `--file`, `--fi=`)? */
+/** Does this sed word read a script from a file (`-f`, `-nf`, `-Hf`, `--file`, `--fi=`)? */
 function namesSedScriptFile(arg: string): boolean {
-  return /^--fil?e?(=|$)/u.test(arg) || /^-[nEralsuz]*f/u.test(arg);
+  return arg.startsWith("--") ? spellsLongOption(arg, "--file", 3) : sedShortValue(arg)?.letter === "f";
 }
 
 /** {@link readWriteTargets}' table, a sed script file aside. */
@@ -6061,31 +6121,52 @@ function uniqOutput(args: readonly string[]): string[] {
   return operands[1] === undefined || operands[1] === "-" ? [] : [operands[1]];
 }
 
-/** The scripts a `sed` line gives: each `-e` value, else its first operand. */
+/**
+ * The scripts a `sed` line gives: each `-e` value, else its first operand.
+ * Main's reading in main's pass; otherwise (rules main has not, off in
+ * main's pass):
+ * - an `e` or `f` after any flag letters (`-He`, `-Hf`; {@link sedShortValue})
+ *   and any prefix of `--expression` or `--file` from three letters;
+ * - the word after a bare in-place option ({@link sedInPlace}), read both
+ *   ways (review-a's M2 on #721);
+ * - the first word that is no option, when it comes before every `-e` and
+ *   `-f`: BSD's getopt stops there and takes it for the script, the `-e`
+ *   after it a file; GNU permutes and reads it as a file (review-a's M2 on
+ *   #729). Both readings: it is a script here, and {@link sedBackups} keeps
+ *   it a file.
+ */
 function sedScripts(args: readonly string[]): string[] {
+  const all = !mainRulesOnly;
   const scripts: string[] = [];
   let fromFile = false;
   let first: string | undefined;
+  let afterScriptOption = false;
   let inPlaceWord: string | undefined;
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
-    if (arg === "-e" || arg === "--expression" || /^-[nEralsuz]+e$/u.test(arg)) {
-      const value = args[at + 1];
+    const long = arg.startsWith("--");
+    const short = sedShortValue(arg);
+    const expression = long
+      ? all ? spellsLongOption(arg, "--expression", 3) : arg === "--expression" || arg.startsWith("--expression=")
+      : short?.letter === "e" && (all || /^-[nEralsuz]*e/u.test(arg));
+    const file = long
+      ? all ? spellsLongOption(arg, "--file", 3) : arg === "--file" || arg.startsWith("--file=")
+      : short?.letter === "f" && (all || /^-[nEralsuz]*f/u.test(arg));
+    const joined = long ? (arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : undefined) : short !== null && short.rest.length > 0 ? short.rest : undefined;
+    if (expression || file) afterScriptOption ||= first === undefined;
+    if (expression) {
+      const value = joined ?? args[at + 1];
       if (value !== undefined) scripts.push(value);
-      at += 1;
-    } else if (arg.startsWith("--expression=")) {
-      scripts.push(arg.slice("--expression=".length));
-    } else if (/^-[nEralsuz]*e./u.test(arg)) {
-      scripts.push(arg.slice(arg.indexOf("e") + 1));
-    } else if (arg === "-f" || arg === "--file" || arg.startsWith("--file=") || /^-[nEralsuz]*f/u.test(arg)) {
+      if (joined === undefined) at += 1;
+    } else if (file) {
       fromFile = true;
-      if (arg === "-f" || arg === "--file") at += 1;
-    } else if (/^-[A-Za-z]*[iI]$/u.test(arg)) {
+      if (all ? joined === undefined : arg === "-f" || arg === "--file") at += 1;
+    } else if (all && sedInPlace(arg)?.next === true) {
       // BSD sed's `-i` takes the next word as its suffix (`-i ""`, `-i .bak`)
       // and GNU's takes none, so that word is read both ways: a suffix, and
       // the script (review-a's M2 on #721).
       const next = args[at + 1];
-      if (!mainRulesOnly && next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
+      if (next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
         inPlaceWord = next;
         at += 1;
       }
@@ -6094,6 +6175,7 @@ function sedScripts(args: readonly string[]): string[] {
     }
   }
   if (scripts.length === 0 && !fromFile) scripts.push(...[first, inPlaceWord].filter((word): word is string => word !== undefined));
+  else if (all && first !== undefined && !afterScriptOption) scripts.push(first);
   return scripts;
 }
 
@@ -7466,11 +7548,19 @@ function refineFind(ctx: RuleContext): Refinement {
   return { class: "read.shell", rule: "find-read" };
 }
 
-/** `sed -i` edits in place; every other `sed` reads. */
+/**
+ * `sed -i` edits in place; every other `sed` reads. Main read only an `-i…`
+ * word and the whole `--in-place`; the in-place word in a cluster, BSD's
+ * `-I` and a GNU prefix ({@link sedInPlace}; review-a's M1 on #729) are a
+ * rule main has not: off in main's pass, which joins the line where it adds
+ * the write, so main's `read.shell` rides beside.
+ */
 function refineSed(ctx: RuleContext): Refinement {
-  const inPlace =
+  const asMain =
     hasFlag(ctx.args, ["--in-place"]) ||
     ctx.args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
+  const inPlace = asMain || (!mainRulesOnly && sedEditsInPlace(ctx.args));
+  if (inPlace && !asMain) markGlobWriteFired();
   return inPlace
     ? { class: "files.write.workspace", rule: "sed-in-place" }
     : { class: "read.shell", rule: "sed-read" };

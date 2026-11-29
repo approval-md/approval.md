@@ -127,6 +127,7 @@ import {
   protectedPathClass,
   protectedPathClassReadings,
   protectedPathClasses,
+  sedEditsInPlace,
   SKILL_SCRIPT_RULE,
   SUBSTITUTION_SENTINEL,
   unionNameReadings,
@@ -5826,7 +5827,14 @@ export function refineWriteLandings(
       // included (over-included).
       metadata.push(...operands);
       for (const word of operands) changes.push({ word, kind: "write" });
-    } else if (bin === "chmod" || bin === "chown" || bin === "chgrp" || (bin === "sed" && (segment === null || segment.rule === "sed-in-place"))) {
+    } else if (
+      bin === "chmod" ||
+      bin === "chown" ||
+      bin === "chgrp" ||
+      // Main's rules read BSD's `-I` and a cluster as a read (review-a's M1 on
+      // #729): the in-place reading the classifier now gives lands them too.
+      (bin === "sed" && (segment === null || segment.rule === "sed-in-place" || (segment.rule === "sed-read" && sedEditsInPlace(shape.args))))
+    ) {
       // Every operand, the mode and the script included (over-included). A
       // recursive chmod of a word this pass cannot read stays guarded (lead
       // ruling L62511, S-D; L62656).
@@ -11680,7 +11688,8 @@ function resolvedPathClassesAsRead(
       for (const extra of bin === "rsync" ? flaggedDirs : targetDirs.slice(1)) judgeWriteInto(extra, sources);
     } else if (WRITE_AFTER_FIRST_OPERAND.has(bin)) {
       for (const operand of operands.slice(1)) judgeWrite(operand);
-    } else if (bin === "sed" && shape.args.some((arg) => arg === "--in-place" || /^-[a-zA-Z]*i/u.test(arg))) {
+    } else if (bin === "sed" && sedEditsInPlace(shape.args)) {
+      // The in-place reading the classifier gives (review-a's M1 on #729): BSD's `-I`, a GNU prefix.
       const scripted = shape.args.some((arg) => arg === "-e" || arg === "-f");
       for (const operand of scripted ? operands : operands.slice(1)) judgeWrite(operand);
     } else if (bin === "dd") {
@@ -12093,7 +12102,8 @@ const LISTING_COMMANDS: ReadonlySet<string> = new Set(["grep", "rg", "egrep", "f
  * directory or make a file before its words expand, so that a listing of the
  * directory it starts in is what its globs match? Its command word is a plain
  * name from {@link LISTING_COMMANDS} or `git` with `log`, `diff` or `show`
- * next; `sed` and `awk` only with no in-place flag (`-i`, `--in-place`), no
+ * next; `sed` and `awk` only with no in-place flag (`-i`, BSD's `-I`, any
+ * `--in-place` prefix), no
  * script file (`-f`) and no `w` in any word. Nowhere in the text, quoted or
  * not, is there a `;`, `&`, `|`, newline, `(`, `)`, `>` (a writing
  * redirection), backquote or `$(`, and no word is `{` or `}` (a brace group,
@@ -12111,7 +12121,7 @@ function listingCommand(command: string): boolean {
   if (name === "sed" || name === "awk") {
     return !words
       .slice(1)
-      .some((word) => /^-[^-]*[if]/u.test(word) || /^--(?:in-?place|file)/u.test(word) || word.includes("w"));
+      .some((word) => /^-[^-]*[ifI]/u.test(word) || /^--[if]/u.test(word) || word.includes("w"));
   }
   return true;
 }
