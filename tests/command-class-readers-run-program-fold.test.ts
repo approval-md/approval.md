@@ -108,7 +108,8 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   ['sed "${LINE}d" README.md', "read.shell sed-read"],
   ['sed -n "${A:-3}p" README.md', "read.shell sed-read"],
   // A braced expansion ends at its matching brace (planted fault g06).
-  ['sed -n "${A:-${B}}p" README.md', "read.shell sed-read"],
+  ['sed -n "${A%${B}}p" README.md', "read.shell sed-read"],
+  ['sed -n "${N:-10}p" README.md', "read.shell sed-read"],
   ['sed -n "p;${A}p" README.md', "read.shell sed-read"],
   ['sed "s/a/b/;${N}q" README.md', "read.shell sed-read"],
   // `{1}`: an address on `}`, which GNU sed refuses to compile, so it runs nothing; main reads it.
@@ -119,20 +120,15 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   // A computed value keeps the placeholder: what it could hold is not modelled.
   ['V=$(git describe); sed "s/x/$V/" README.md', "read.shell assignment | read.shell sed-read"],
   ['A=$B; sed -n "${A}p" README.md', "read.shell assignment | read.shell sed-read"],
-  // Other braced forms with no name the line assigns: a placeholder, as main. The default word is
-  // not computed (the coordinator's ruling keeps B to $NAME and ${NAME}): this one runs ./x in bash with
-  // GNU sed and is read, as on main and 9d73939e.
-  ['sed -n "${A:-1e ./x;#}p" README.md', "read.shell sed-read"],
+  // Other braced forms with no name the line assigns, and no word but digits: a placeholder, as main.
   ['sed -n "${!A}p" README.md', "read.shell sed-read"],
   ['sed -n "${A[0]}p" README.md', "read.shell sed-read"],
   ['sed -n "${A[@]}p" README.md', "read.shell sed-read"],
-  ['sed "s/a/${X:-$B}/" README.md', "read.shell sed-read"],
   ['sed -n "${V:-3}p" README.md', "read.shell sed-read"],
   ['sed "s/x/${V%.*}/" README.md', "read.shell sed-read"],
   // Operator forms on a name the line does not assign stay read.
   ['sed -n "${#A}p" README.md', "read.shell sed-read"],
   ['sed "s/x/${A%.*}/" README.md', "read.shell sed-read"],
-  ['sed "s/x/${A//x/y}/" README.md', "read.shell sed-read"],
   // The positions 7261cee1 read and 88bd908b refused.
   ['sed "s/a/$B/" README.md', "read.shell sed-read"],
   ['sed "s/$A/b/" README.md', "read.shell sed-read"],
@@ -214,6 +210,14 @@ const VISIBLE_VALUE_RUNS: readonly string[] = [
   'A=1; sed -n "${A[@]}p" README.md',
   'V=$(git describe); sed -n "${V:-3}p" README.md',
   'A=foo; sed -n "${#A}p" README.md',
+  // A braced form that can insert a word other than digits: refused, not computed (`:=` also assigns).
+  'sed -n "${A:-1e ./x;#}p" README.md',
+  'sed -n "${A:=1e ./x;#}p" README.md',
+  'sed -n "${A[0]:-1e ./x;#}p" README.md',
+  'sed "s/a/${X:-$B}/" README.md',
+  'sed "s/x/${A//x/y}/" README.md',
+  // A form this reader does not know.
+  'sed -n "${A@Q}p" README.md',
 ];
 
 /** The npm config verb (fold): an option word of unknown arity before the subcommand or the verb may take the next word. */
