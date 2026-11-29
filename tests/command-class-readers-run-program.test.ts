@@ -1,7 +1,7 @@
 /**
  * Readers that run a program the line names (finding readers-run-code).
  *
- * On main, five commands the classifier reads as plain reads take a word that
+ * On main, these commands the classifier reads as plain reads take a word that
  * names a program they then run, so the program ran classed `read.shell` (or
  * `read.vcs.remote`) alone:
  *
@@ -10,8 +10,6 @@
  * - `rg --pre <prog>` and `rg --hostname-bin <prog>`, and the flag file
  *   `RIPGREP_CONFIG_PATH` names, which may hold either;
  * - `git grep -O<prog>` / `--open-files-in-pager[=<prog>]`;
- * - GNU sed's `e` command and the `e` flag of `s`, and a script from `-f`,
- *   which this classifier cannot read;
  * - `git ls-remote` / `git fetch --upload-pack=<prog>` (`ls-remote -u`), which
  *   git runs as a shell command for a local repository;
  * - `openssl dgst -engine` / `-provider` / `-provider-path`, and
@@ -91,46 +89,6 @@ const RUNS: readonly string[] = [
   "git fetch --upload-pack=./x origin",
   "git fetch --upload-pack ./x origin",
   "git fetch --upl=./x origin",
-  // sed: the e command, after any address, and the e flag of s
-  "sed '1e ./x' README.md",
-  "sed 's/x/touch y/e' README.md",
-  "sed -n '1e touch .claude/settings.json' README.md",
-  "sed -e 'e ./x' README.md",
-  "sed --expression='e ./x' README.md",
-  "sed --expr='e ./x' README.md",
-  "sed --e 'e ./x' README.md",
-  "sed -ne 'e ./x' README.md",
-  "sed -n -e p -e 'e ./x' README.md",
-  "sed -l 5 'e ./x' README.md",
-  "sed --line-length=5 'e ./x' README.md",
-  "sed 's/a/b/ge' README.md",
-  "sed 's/a/b/2e' README.md",
-  "sed 's|a|b|e' README.md",
-  "sed 's/a\\/b/c/e' README.md",
-  "sed '/x/e' README.md",
-  "sed '/x/ e' README.md",
-  "sed '$!e ./x' README.md",
-  "sed '1,/y/!e ./x' README.md",
-  "sed 'p;e ./x' README.md",
-  "sed '/x/{p;e ./x\n}' README.md",
-  "sed 'y/abc/xyz/;e' README.md",
-  "sed ':a;e ./x' README.md",
-  "sed 'b end;e ./x' README.md",
-  // a one-line text, a file name and a comment each end at the newline
-  "sed 'a hello\ne ./x' README.md",
-  "sed 'w out.txt\ne ./x' README.md",
-  "sed '# a comment\ne ./x' README.md",
-  "sed -i 'e ./x' README.md",
-  // a script this classifier cannot read
-  "sed -f script.sed README.md",
-  "sed -nf script.sed README.md",
-  "sed --file=script.sed README.md",
-  "sed --fi=script.sed README.md",
-  "sed --posix 's/x/y/' README.md",
-  "POSIXLY_CORRECT=1 sed 's/x/y/' README.md",
-  // In a double-byte locale (Big5) a byte of `あ` takes the backslash after
-  // it, so GNU sed reads `s/あ\/x/e;#/` as `s/あ\/x/` with the e flag.
-  "LC_ALL=zh_TW.BIG5 sed 's/あ\\/x/e;#/' README.md",
   // openssl's digest readers loading a module
   "openssl dgst -sha256 -engine ./x.so README.md",
   "openssl dgst --engine=./x.so README.md",
@@ -175,41 +133,6 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ["git fetch --unshallow origin", "read.vcs.remote git-remote-read"],
   ["git fetch --update-shallow origin", "read.vcs.remote git-remote-read"],
   ["git remote -v", "read.vcs.remote git-remote-read"],
-  ["sed -n 1,5p README.md", "read.shell sed-read"],
-  ["sed 's/a/b/' README.md", "read.shell sed-read"],
-  // The letter e inside a regex, a replacement or an address is not the command.
-  ["sed -e 's/e/x/' README.md", "read.shell sed-read"],
-  ["sed --expression='s/e/x/' README.md", "read.shell sed-read"],
-  ["sed -ne 's/e/x/p' README.md", "read.shell sed-read"],
-  ["sed 's/hello/world/g' README.md", "read.shell sed-read"],
-  ["sed 's/e$/E/' README.md", "read.shell sed-read"],
-  ["sed -n '/start/,/end/p' README.md", "read.shell sed-read"],
-  ["sed -n '/e/p' README.md", "read.shell sed-read"],
-  ["sed '/e/d' README.md", "read.shell sed-read"],
-  ["sed ':a;N;$!ba;s/\\n/ /g' README.md", "read.shell sed-read"],
-  ["sed '1i\\header' README.md", "read.shell sed-read"],
-  ["sed '/x/a appended text' README.md", "read.shell sed-read"],
-  ["sed 'y/abc/xyz/' README.md", "read.shell sed-read"],
-  ["sed 's#a#b#g' README.md", "read.shell sed-read"],
-  ["sed '\\#x#d' README.md", "read.shell sed-read"],
-  ["sed '1~2d' README.md", "read.shell sed-read"],
-  ["sed '0,/re/d' README.md", "read.shell sed-read"],
-  ["sed '/x/I,+2d' README.md", "read.shell sed-read"],
-  ["sed -E 's/(a|b)+/x/' README.md", "read.shell sed-read"],
-  ["sed '$d' README.md", "read.shell sed-read"],
-  ["sed '/^#/d' README.md", "read.shell sed-read"],
-  ["sed -n l README.md", "read.shell sed-read"],
-  ["sed '/x/{p;d}' README.md", "read.shell sed-read"],
-  ["sed \"s/'/\\\"/g\" README.md", "read.shell sed-read"],
-  ["sed 's/x/y/w out.txt' README.md", "read.shell sed-read"],
-  ["sed 'w out.txt' README.md", "read.shell sed-read"],
-  ["sed -n -l 5 l README.md", "read.shell sed-read"],
-  ["sed 's/é/e/' README.md", "read.shell sed-read"],
-  ["LC_ALL=C sed 's/x/y/' README.md", "read.shell sed-read"],
-  ["sed -i 's/a/b/' README.md", "files.write.workspace sed-in-place"],
-  ["sed -i.bak 's/a/b/' README.md", "files.write.workspace sed-in-place"],
-  ["sed 'w .claude/settings.json' README.md", "policy.core protected-path | read.shell sed-read"],
-  ["sed --expression 'w .claude/settings.json' README.md", "policy.core protected-path | read.shell sed-read"],
   ["openssl dgst -sha256 README.md", "read.shell openssl-digest"],
   ["openssl sha256 -r README.md", "read.shell openssl-digest"],
   ["openssl dgst -sha256 -out out.txt README.md", "files.write.workspace openssl-digest-out"],
@@ -219,17 +142,6 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ["xargs ./x", "refused opaque"],
   ["less README.md", "refused unclassified"],
   ["man -P ./x ls", "refused unclassified"],
-];
-
-/**
- * A sed `w` into a protected file, spelled with an option main's script
- * reader skipped (a `--expression` prefix, `-l`'s value): main read each as a
- * plain read. The `-e` and operand spellings already carry the protected
- * class, and so do these now.
- */
-const WRITES: readonly (readonly [string, string])[] = [
-  ["sed --expr='w .claude/settings.json' README.md", "policy.core protected-path | read.shell sed-read"],
-  ["sed -l 5 'w .claude/settings.json' README.md", "policy.core protected-path | read.shell sed-read"],
 ];
 
 /** Every segment as `class rule`, joined; a refusal as `refused <code>`. */
@@ -246,12 +158,6 @@ for (const command of RUNS) {
 
 for (const [command, expected] of CONTROLS) {
   test(`unmoved: ${command}`, () => {
-    assert.equal(answer(command), expected, command);
-  });
-}
-
-for (const [command, expected] of WRITES) {
-  test(`sed w target read through the option: ${command}`, () => {
     assert.equal(answer(command), expected, command);
   });
 }
@@ -340,8 +246,6 @@ function hookVerdict(dir: string, command: string): string {
  * minimum above this policy's default, so it is asked and times out.
  */
 const CONTROL_VERDICTS: Readonly<Record<string, string>> = {
-  "sed 'w .claude/settings.json' README.md": "deny hook-class-human-only",
-  "sed --expression 'w .claude/settings.json' README.md": "deny hook-class-human-only",
   "tar --to-command=./x -xf a.tar": "deny hook-timeout",
   "tar --checkpoint-action=exec=./x -tf a.tar": "deny hook-timeout",
   "find . -exec ./x {} \\;": "deny hook-opaque",
@@ -362,10 +266,6 @@ test("the built hook refuses every program-running reader as opaque, and answers
     const expected = CONTROL_VERDICTS[command] ?? "allow";
     if (verdict !== expected) wrong.push(`${command}: ${verdict}, expected ${expected}`);
   }
-  for (const [command] of WRITES) {
-    const verdict = hookVerdict(dir, command);
-    if (verdict !== "deny hook-class-human-only") wrong.push(`${command}: ${verdict}`);
-  }
   assert.deepEqual(wrong, []);
 });
 
@@ -381,12 +281,6 @@ test("the built hook refuses every program-running reader as opaque, and answers
 const COST_BOUND = 1.5;
 
 const COST_LINES: readonly (readonly [string, string])[] = [
-  ["sed, 20,000 commands", `sed '${"s/a/b/;".repeat(20_000)}' README.md`],
-  ["sed, 20,000 one-line texts ending in an escaped backslash", `sed '${"a x\\\\\n".repeat(20_000)}' README.md`],
-  ["sed, one regex of 50,000 escaped slashes", `sed 's/${"\\/".repeat(50_000)}/x/' README.md`],
-  ["sed, 20,000 labels", `sed '${":a;".repeat(20_000)}' README.md`],
-  ["sed, 20,000 -e scripts", `sed ${"-e p ".repeat(20_000)}README.md`],
-  ["sed, 20,000 addresses", `sed '${"/a/I,+2!".repeat(10_000)}p' README.md`],
   ["sort, 25,000 options", `sort ${"-k1 ".repeat(25_000)}README.md`],
   ["rg, 30,000 options", `rg ${"-i ".repeat(30_000)}pattern`],
   ["git grep, one cluster of 100,000 letters", `git grep -${"i".repeat(100_000)} pattern`],

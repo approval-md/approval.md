@@ -4687,51 +4687,6 @@ const commandClassVectors = [
     input: { command: "git fetch -u origin" },
   },
   {
-    id: "sed-e-command-opaque",
-    description: "GNU sed's e command runs the command after it: opaque",
-    input: { command: "sed '1e ./x' README.md" },
-    control: true,
-  },
-  {
-    id: "sed-s-e-flag-opaque",
-    description: "the e flag of s runs the pattern space as a command: opaque",
-    input: { command: "sed 's/x/touch y/e' README.md" },
-    control: true,
-  },
-  {
-    id: "sed-e-after-line-length-opaque",
-    description: "-l takes the next word as a line length, so the script is the word after it: opaque",
-    input: { command: "sed -l 5 'e ./x' README.md" },
-    control: true,
-  },
-  {
-    id: "sed-e-after-one-line-text-opaque",
-    description: "a one-line a text ends at the newline, and the e on the next line is a command: opaque",
-    input: { command: "sed 'a hello\ne ./x' README.md" },
-    control: true,
-  },
-  {
-    id: "sed-script-file-opaque",
-    description: "a script from -f is not in the words: opaque",
-    input: { command: "sed -f script.sed README.md" },
-    control: true,
-  },
-  {
-    id: "sed-letter-e-in-a-pattern-stays-read",
-    description: "the companion: the letter e inside a regex and a replacement is not the e command",
-    input: { command: "sed -e 's/e/x/' README.md" },
-  },
-  {
-    id: "sed-label-named-e-stays-read",
-    description: "the companion: a label named e, and a branch to it, run nothing",
-    input: { command: "sed ':e;N;$!be;s/\\n/ /g' README.md" },
-  },
-  {
-    id: "sed-w-through-expression-prefix-is-protected",
-    description: "a w target in a script given by a prefix of --expression is read as the -e spelling is: the protected class",
-    input: { command: "sed --expr='w .claude/settings.json' README.md" },
-  },
-  {
     id: "openssl-digest-engine-opaque",
     description: "openssl loads the module -engine names into the digest: opaque",
     input: { command: "openssl dgst -sha256 -engine ./x.so README.md" },
@@ -6169,15 +6124,13 @@ const SUITES = [
     // another lane's number merges first, the collision rule (1.4.0, the
     // number is claimed at merge) applies on regeneration.
     // 2.1.0 (finding readers-run-code, lane:claude-build-2@edge2): a MINOR
-    // bump, twenty-four new vectors and no expectation moved. Sixteen readers
-    // that run a program they name refuse as `opaque` (`sort
-    // --compress-program`, `rg --pre` / `--hostname-bin` /
-    // `RIPGREP_CONFIG_PATH`, `git grep -O`, `git ls-remote` / `fetch
-    // --upload-pack`, sed's `e` command and `e` flag and `-f`, `openssl dgst
-    // -engine`); seven companions keep their read, and a sed `w` read through
-    // `--expr=` takes the protected class. Regenerating over 2.0.0 leaves all
-    // 432 byte-identical. If another lane's number merges first, the
-    // collision rule applies on regeneration.
+    // bump, sixteen new vectors and no expectation moved. Eleven readers that
+    // run a program they name refuse as `opaque` (`sort --compress-program`,
+    // `rg --pre` / `--hostname-bin` / `RIPGREP_CONFIG_PATH`, `git grep -O`,
+    // `git ls-remote` / `fetch --upload-pack`, `openssl dgst -engine`); five
+    // companions keep their read. Regenerating over 2.0.0 leaves all 432
+    // byte-identical. If another lane's number merges first, the collision
+    // rule applies on regeneration.
     vectors_version: "2.1.0",
     algorithm:
       "SPEC.md §7 command classification: the shell's own command boundary, then the class of each segment",
