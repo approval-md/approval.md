@@ -526,6 +526,11 @@ test("symlinked stands: a relative delete, copy or write takes the strictest of 
     }
   }
   assert.deepEqual(wrong, []);
+  // Controls, as main and the absolute twin answer them: a delete stays off the guarded list (point 7), and a file
+  // copied into a folder lands as that folder's entry, not as a tree written over it.
+  for (const [line, shell] of [["rm .git/config", dir], ["rm config", join(dir, ".git")], ["cp README.md .claude", dir], ["mv notes.md .claude", dir]] as const) {
+    for (const got of [classesLive(line, shell), classes(line, shell)]) assert.ok(typeof got !== "string" && !got.includes("files.write.guarded"), `${line}: ${String(got)}`);
+  }
   // Scope is judged where the kernel lands, never from a lexical spelling: on macOS `/var/tmp` is the scratch root `/private/var/tmp`.
   const scratch = classes("cd /var/tmp; rm -f approval-md-none.o", dir);
   assert.ok(typeof scratch !== "string" && !scratch.includes("files.delete.out_of_scope"), String(scratch));
