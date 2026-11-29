@@ -7633,9 +7633,6 @@ function sedRunsProgram(ctx: RuleContext): string | null {
     if (typeof readings === "string") return readings;
     for (const reading of readings) {
       const runs = sedScriptRuns(reading.text, reading.placeholderAt);
-      // A literal script sed itself refuses to compile runs nothing; with no e, w or r letter
-      // anywhere in it, no reading of it can run or write (review-a's literal lines on #721 at 1c67adef).
-      if (runs === SED_UNREAD && reading.placeholderAt.size === 0 && !/[ewWrR]/u.test(reading.text)) continue;
       if (runs !== null) return runs;
     }
   }
@@ -7650,14 +7647,14 @@ const SED_SCRIPT_READINGS_MAX = 64;
 
 /**
  * One shell expansion in a sed script. `name`: the variable it reads, or
- * `null` (a special parameter, a substitution). `form`: what the expansion
- * makes of a value of that variable (the identity for `$NAME` and
- * `${NAME}`). `refused`: a form whose value this reader does not place
+ * `null` (a special parameter, a substitution). `plain`: `$NAME` or
+ * `${NAME}`, whose value is the variable's; any other allowlisted form is not
+ * computed. `refused`: a form whose value this reader does not place
  * ({@link bracedExpansion}).
  */
 interface SedExpansion {
   name: string | null;
-  form?: (value: string) => string;
+  plain?: boolean;
   refused?: string;
 }
 type SedScriptPiece = string | SedExpansion;
@@ -7718,7 +7715,7 @@ function sedScriptPieces(script: string, word: LexWord | undefined, offset: numb
     } else if (next !== undefined && /[A-Za-z_]/u.test(next)) {
       after = at + 2;
       while (after < script.length && !bounds.has(offset + after) && /[A-Za-z0-9_]/u.test(script[after] as string)) after += 1;
-      expansion = { name: script.slice(at + 1, after), form: (value) => value };
+      expansion = { name: script.slice(at + 1, after), plain: true };
     } else if (next !== undefined && /[0-9@*#?$!-]/u.test(next)) {
       after = at + 2;
     } else if (next === "(") {
@@ -7748,82 +7745,37 @@ function bracedExpansionEnd(script: string, at: number): number | null {
 /** A name, as the shell spells one. */
 const SHELL_NAME = "[A-Za-z_][A-Za-z0-9_]*";
 
-/** A shell pattern of {@link SED_PLACEHOLDER_EXPANSIONS}' removal form (`*`, `?`, the rest literal) as a whole-text regex. */
-function shellPatternRegex(pattern: string): RegExp {
-  let source = "";
-  for (const char of pattern) source += char === "*" ? "[\\s\\S]*" : char === "?" ? "[\\s\\S]" : char.replace(/[.\\/^$|()[\]{}+*?]/gu, "\\$&");
-  return new RegExp(`^${source}$`, "u");
-}
-
-/** `${N%p}`, `${N%%p}`, `${N#p}`, `${N##p}` of a value, as bash computes it. */
-function removedByPattern(value: string, operator: string, pattern: string): string {
-  const match = shellPatternRegex(pattern);
-  const length = value.length;
-  if (operator === "#" || operator === "##") {
-    for (let cut = 0; cut <= length; cut += 1) {
-      const at = operator === "#" ? cut : length - cut;
-      if (match.test(value.slice(0, at))) return value.slice(at);
-    }
-    return value;
-  }
-  for (let cut = 0; cut <= length; cut += 1) {
-    const at = operator === "%" ? length - cut : cut;
-    if (match.test(value.slice(at))) return value.slice(0, at);
-  }
-  return value;
-}
-
 /**
  * The braced forms a sed script's expansion may take besides `${NAME}`, each
- * a whole-body pattern, the name in the first group, and what it makes of a
- * value: a default or alternative of digits or nothing (`${A:-3}`), a length
- * (`${#A}`), a removal of a suffix or prefix with no quote, brace, bracket,
- * `$`, backslash, backtick or space (`${A%.*}`), a substring by numbers
- * (`${A:2:3}`), a case change (`${A^^}`). A special parameter alone (`${1}`,
- * `${@}`, `${#}`) has no name.
+ * a whole-body pattern, the name in the first group: a default or
+ * alternative of digits or nothing (`${A:-3}`), a length (`${#A}`), a removal
+ * of a suffix or prefix with no quote, brace, bracket, `$`, backslash,
+ * backtick or space (`${A%.*}`), a substring by numbers (`${A:2:3}`), a case
+ * change (`${A^^}`). A special parameter alone (`${1}`, `${@}`, `${#}`) has
+ * no name.
  */
-const SED_PLACEHOLDER_EXPANSIONS: readonly { pattern: RegExp; form: (match: RegExpExecArray) => (value: string) => string }[] = [
-  {
-    pattern: new RegExp(`^(${SHELL_NAME})(:?)([-=+])([0-9]*)$`, "u"),
-    form: (match) => {
-      const colon = match[2] === ":";
-      const word = match[4] as string;
-      return match[3] === "+" ? (value) => (colon && value === "" ? "" : word) : (value) => (colon && value === "" ? word : value);
-    },
-  },
-  { pattern: new RegExp(`^#(${SHELL_NAME})$`, "u"), form: () => (value) => String([...value].length) },
-  {
-    pattern: new RegExp(`^(${SHELL_NAME})(%%?|##?)([A-Za-z0-9._*?/-]*)$`, "u"),
-    form: (match) => (value) => removedByPattern(value, match[2] as string, match[3] as string),
-  },
-  {
-    pattern: new RegExp(`^(${SHELL_NAME}):([0-9]+)(?::([0-9]+))?$`, "u"),
-    form: (match) => (value) => value.substr(Number(match[2]), match[3] === undefined ? undefined : Number(match[3])),
-  },
-  {
-    pattern: new RegExp(`^(${SHELL_NAME})(\\^\\^?|,,?)$`, "u"),
-    form: (match) => {
-      const op = match[2] as string;
-      const turn = (text: string): string => (op.startsWith("^") ? text.toUpperCase() : text.toLowerCase());
-      return op.length === 2 ? turn : (value) => turn(value.slice(0, 1)) + value.slice(1);
-    },
-  },
+const SED_PLACEHOLDER_EXPANSIONS: readonly RegExp[] = [
+  new RegExp(`^(${SHELL_NAME}):?[-=+][0-9]*$`, "u"),
+  new RegExp(`^#(${SHELL_NAME})$`, "u"),
+  new RegExp(`^(${SHELL_NAME})(?:%%?|##?)[A-Za-z0-9._*?/-]*$`, "u"),
+  new RegExp(`^(${SHELL_NAME}):[0-9]+(?::[0-9]+)?$`, "u"),
+  new RegExp(`^(${SHELL_NAME})(?:\\^\\^?|,,?)$`, "u"),
 ];
 
 /**
  * What a `${…}` body reads ({@link SedExpansion}): `${NAME}` is plain; a body
- * one of {@link SED_PLACEHOLDER_EXPANSIONS} matches whole is read with its
- * form, a special parameter alone has no name; any other body (indirection,
- * an array, a replacement, a word other than digits, a nested expansion) is
- * refused.
+ * one of {@link SED_PLACEHOLDER_EXPANSIONS} matches whole names its variable
+ * and is not computed; a special parameter alone has no name; any other body
+ * (indirection, an array, a replacement, a word other than digits, a nested
+ * expansion) is refused.
  */
 function bracedExpansion(body: string): SedExpansion {
   if (body === SUBSTITUTION_SENTINEL.slice(2, -1)) return { name: null };
-  if (new RegExp(`^${SHELL_NAME}$`, "u").test(body)) return { name: body, form: (value) => value };
+  if (new RegExp(`^${SHELL_NAME}$`, "u").test(body)) return { name: body, plain: true };
   if (/^(?:[0-9]+|[@*#?$!-])$/u.test(body)) return { name: null };
-  for (const { pattern, form } of SED_PLACEHOLDER_EXPANSIONS) {
+  for (const pattern of SED_PLACEHOLDER_EXPANSIONS) {
     const match = pattern.exec(body);
-    if (match !== null) return { name: match[1] as string, form: form(match) };
+    if (match !== null) return { name: match[1] as string };
   }
   return { name: null, refused: "sed: a shell expansion form this classifier does not read" };
 }
@@ -7840,12 +7792,13 @@ function isLiteralShellValue(value: string): boolean {
  * order is not known; `$'…'` as the lexer decodes it) is read once per such
  * value and once as {@link SED_EXPANSION_PLACEHOLDER} (the value the
  * environment or a computed assignment may give), every expansion of the name
- * at once with the form it is written in (`${R%-*}` of `R=10-20` is `10`),
- * across every combination of the names' values (review-a's S3 at
- * 1c67adef). Any other expansion is the placeholder: a computed value
- * (`V=$(git describe)`, `A=$B`) is not modelled, as for every other reader
- * (`rg "$P"`, review-a's N6). More than {@link SED_SCRIPT_READINGS_MAX}
- * combinations is refused.
+ * at once, across every combination of the names' values (review-a's S3 at
+ * 1c67adef). An allowlisted form other than `$NAME`/`${NAME}` of such a name
+ * is refused, not computed (`R=10-20; … ${R%-*}`). Any other expansion is
+ * the placeholder: a computed value (`V=$(git describe)`, `A=$B`; the lead's
+ * ruling L67522 on `A=$(…); … ${A#L}`) is not modelled, as for every other
+ * reader (`rg "$P"`, review-a's N6). More than
+ * {@link SED_SCRIPT_READINGS_MAX} combinations is refused.
  */
 function sedScriptReadings(
   pieces: readonly SedScriptPiece[],
@@ -7859,6 +7812,9 @@ function sedScriptReadings(
     if (piece.name === null || options.has(piece.name)) continue;
     const literal = [...new Set((lineAssigned?.get(piece.name) ?? []).filter(isLiteralShellValue))];
     if (literal.length === 0) continue;
+    if (pieces.some((other) => typeof other !== "string" && other.name === piece.name && other.plain !== true)) {
+      return "sed: an expansion form over a value the line assigns, which this classifier does not compute";
+    }
     names.push(piece.name);
     options.set(piece.name, [undefined, ...literal]);
   }
@@ -7884,11 +7840,11 @@ function sedScriptReadings(
         continue;
       }
       const value = piece.name === null ? undefined : chosen.get(piece.name);
-      if (value === undefined || piece.form === undefined) {
+      if (value === undefined || piece.plain !== true) {
         placeholderAt.add(text.length);
         text += SED_EXPANSION_PLACEHOLDER;
       } else {
-        text += piece.form(value);
+        text += value;
       }
     }
     readings.push({ text, placeholderAt });
@@ -7941,11 +7897,8 @@ const SED_PLAIN_COMMANDS = "=dDFgGhHnNpPxz}";
  * next line as commands reads more of it, never less. Linear: every step
  * moves forward.
  */
-/** {@link sedScriptRuns}' answer for a script it cannot read to its end. */
-const SED_UNREAD = "sed: a script this classifier cannot read to its end may hold the e command";
-
 function sedScriptRuns(script: string, placeholderAt: ReadonlySet<number> = NO_PLACEHOLDERS): string | null {
-  const unread = SED_UNREAD;
+  const unread = "sed: a script this classifier cannot read to its end may hold the e command";
   const end = script.length;
   let at = 0;
   const skipBlanks = (): void => {
