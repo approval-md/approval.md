@@ -5911,15 +5911,18 @@ function fileCompileOutputs(args: readonly string[]): string[] {
 /**
  * The folders and files `gh run download` and `gh release download` write
  * into: `-D` / `--dir`, and a release's `-O` / `--output`. pflag also reads
- * `-D=x` as `x`.
+ * `-D=x` as `x`. gh takes flags before, between and after its noun and
+ * action (`gh -R o/r run download`, `gh run -R o/r download`), so no word is
+ * read by its place: a line naming `download` and `run` or `release` anywhere
+ * has every word scanned (over-included where those are values).
  */
 function ghDownloadOutputs(args: readonly string[]): string[] {
-  if (args[1] !== "download" || (args[0] !== "run" && args[0] !== "release")) return [];
-  const rest = args.slice(2);
+  const release = args.includes("release");
+  if (!args.includes("download") || (!release && !args.includes("run"))) return [];
   const skipping = ["--name", "--pattern", "--repo", "--archive", "--skip-existing"];
   const values = [
-    ...optionOutputs(rest, "D", "npRAO", ["--dir"], skipping),
-    ...(args[0] === "release" ? optionOutputs(rest, "O", "npRAD", ["--output"], skipping) : []),
+    ...optionOutputs(args, "D", "npRAO", ["--dir"], skipping),
+    ...(release ? optionOutputs(args, "O", "npRAD", ["--output"], skipping) : []),
   ];
   return values.flatMap((value) => (value.startsWith("=") ? [value, value.slice(1)] : [value]));
 }
@@ -10231,7 +10234,14 @@ export function fetchOutputs(
   // URL itself names (build-2's sweep): `curl -O URL` and `wget URL` write
   // the URL's last path segment.
   const operands: string[] = [];
+  // Each boolean wget reads below by its long name, on or off as its last spelling left it.
   const seen = new Set<string>();
+  const shortNames: Readonly<Record<string, string>> = { "-x": "force-directories", "-r": "recursive", "-m": "mirror", "-p": "page-requisites", "-nd": "no-directories" };
+  const mark = (spelled: string, on: boolean): void => {
+    const name = bin === "wget" ? (shortNames[spelled] ?? spelled) : spelled;
+    if (on) seen.add(name);
+    else seen.delete(name);
+  };
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (arg === "--") {
@@ -10252,7 +10262,10 @@ export function fetchOutputs(
         unknown ??= arg;
         continue;
       }
-      seen.add(Object.keys(longTable).find((known) => longTable[known] === option) ?? name);
+      // A name matched only as `no-<option>` turns that boolean OFF (`wget
+      // --no-spider` downloads): the last spelling of each one counts.
+      const resolved = Object.keys(longTable).find((known) => longTable[known] === option) ?? name;
+      mark(resolved, fetchLongOption(longTable, name) !== null || !name.startsWith("no-"));
       let value: string | undefined;
       if (option.value) {
         value = eq === -1 ? args[at + 1] : arg.slice(eq + 1);
@@ -10261,6 +10274,8 @@ export function fetchOutputs(
           at += 1;
         }
       }
+      // curl's `--url URL` hands the URL over as an option value.
+      if (bin === "curl" && resolved === "url" && value !== undefined) operands.push(value);
       apply(
         option,
         value,
@@ -10277,7 +10292,7 @@ export function fetchOutputs(
           // `-nv`, `-nc`, `-nd`, `-nH`, `-np`: wget reads every letter after
           // `n` as one of those; any other letter there is not a known form.
           if (!/^[vcdHp]+$/u.test(letters.slice(index + 1))) unknown ??= arg;
-          for (const each of letters.slice(index + 1)) seen.add(`-n${each}`);
+          for (const each of letters.slice(index + 1)) mark(`-n${each}`, true);
           break;
         }
         const option = shortTable[letter];
@@ -10285,7 +10300,7 @@ export function fetchOutputs(
           unknown ??= arg;
           break;
         }
-        seen.add(`-${letter}`);
+        mark(`-${letter}`, true);
         if (option.value) {
           const rest = letters.slice(index + 1);
           let value: string | undefined = rest;
@@ -10329,8 +10344,7 @@ export function fetchOutputs(
     if (operands.length > 0) markGlobWriteFired();
     const tree =
       bin === "wget" &&
-      ["-x", "force-directories", "-r", "recursive", "-m", "mirror", "-p", "page-requisites"].some((name) => seen.has(name)) &&
-      !seen.has("-nd") &&
+      ["force-directories", "recursive", "mirror", "page-requisites"].some((name) => seen.has(name)) &&
       !seen.has("no-directories");
     for (const operand of operands) {
       for (const name of urlLandings(operand, tree, seen.has("cut-dirs"))) {

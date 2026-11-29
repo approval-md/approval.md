@@ -6600,33 +6600,6 @@ export function refineWriteLandings(
   return { result: { ok: true, segments: all, classes }, notes };
 }
 
-/** The longest spelling this pass lands on the disk; longer is guarded (cost bound). */
-const MAX_LANDING_BYTES = 4096;
-
-/**
- * A word of a plain cd (S1 of review-b on #715): letters, digits and
- * `_ . , / + @ : -`, not opening with `-` or `+`; or `~`, `~/…`; or one of
- * the flags `-L`, `-P`, `--`. Read on the word after quote removal, beside the
- * lexer's own flags for an unquoted variable, substitution, brace or glob
- * ({@link ArgExpansion}: `splits`, `expands`), which a quoted `$`, a backtick
- * or `~+` does not raise.
- */
-const PLAIN_CD_WORD = /^(?:-L|-P|--|~|~\/[A-Za-z0-9_.,/+@:-]*|[A-Za-z0-9_.,/@:][A-Za-z0-9_.,/+@:-]*)$/u;
-
-/**
- * The most `<dir>/<source name>` landings one copy, move or link segment is
- * judged at in its target directories after the first (each further `-t`); past
- * it the segment is guarded as unreadable (a cost bound: those landings are
- * directories times sources, so they grow as the square of the line).
- */
-const INTO_EXTRA_LANDINGS_CAP = 1024;
-
-/** Milliseconds one glob expansion may take before the write is guarded (point 6). */
-const GLOB_TIME_LIMIT_MS = 250;
-
-/** The most words of one segment, each with several spellings, re-read one spelling at a time (a cost bound). */
-const RESOLVED_ARGV_LINES = 16;
-
 /** The most `w`/`W` letters of one sed word looked at for a file name to spell again (a cost bound; past it, guarded). */
 const SED_NAME_LETTERS = 16;
 
@@ -6657,6 +6630,33 @@ function sedNameRespelled(arg: string, candidates: ReadonlySet<string>, guarded:
   }
   return [];
 }
+
+/** The longest spelling this pass lands on the disk; longer is guarded (cost bound). */
+const MAX_LANDING_BYTES = 4096;
+
+/**
+ * A word of a plain cd (S1 of review-b on #715): letters, digits and
+ * `_ . , / + @ : -`, not opening with `-` or `+`; or `~`, `~/…`; or one of
+ * the flags `-L`, `-P`, `--`. Read on the word after quote removal, beside the
+ * lexer's own flags for an unquoted variable, substitution, brace or glob
+ * ({@link ArgExpansion}: `splits`, `expands`), which a quoted `$`, a backtick
+ * or `~+` does not raise.
+ */
+const PLAIN_CD_WORD = /^(?:-L|-P|--|~|~\/[A-Za-z0-9_.,/+@:-]*|[A-Za-z0-9_.,/@:][A-Za-z0-9_.,/+@:-]*)$/u;
+
+/**
+ * The most `<dir>/<source name>` landings one copy, move or link segment is
+ * judged at in its target directories after the first (each further `-t`); past
+ * it the segment is guarded as unreadable (a cost bound: those landings are
+ * directories times sources, so they grow as the square of the line).
+ */
+const INTO_EXTRA_LANDINGS_CAP = 1024;
+
+/** Milliseconds one glob expansion may take before the write is guarded (point 6). */
+const GLOB_TIME_LIMIT_MS = 250;
+
+/** The most words of one segment, each with several spellings, re-read one spelling at a time (a cost bound). */
+const RESOLVED_ARGV_LINES = 16;
 
 /** The most patterns of one segment listed on the disk (a cost bound: each is a directory read). */
 const PATTERN_LISTINGS = 64;
