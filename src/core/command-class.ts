@@ -17554,7 +17554,10 @@ export interface CommandSegmentShape {
   /**
    * Each of `args` as the line spells it ({@link LexWord.raw}), or `null`: a
    * synthetic line spells an unchanged word so, and the classifier reads it as
-   * the line's own reading does (review-a's M1 on #721 at 1c67adef).
+   * the line's own reading does (review-a's M1 on #721 at 1c67adef). `null`
+   * also where the word holds an unquoted glob, brace or zsh pattern character:
+   * spelled raw, it would put a live pattern back into a line that no listing
+   * narrows, so it keeps the quoted (literal) spelling it had before.
    */
   argSpellings: (string | null)[];
   writes: string[];
@@ -17654,7 +17657,7 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       bin: words[cursor] ?? null,
       args: words.slice(cursor + 1),
       argFlags: segment.words.slice(cursor + 1).map((word) => ({ splits: word.splits, expands: word.expands })),
-      argSpellings: segment.words.slice(cursor + 1).map((word) => word.raw ?? null),
+      argSpellings: segment.words.slice(cursor + 1).map((word) => (word.expands || word.zshGlob !== false ? null : (word.raw ?? null))),
       writes: segment.redirects
         .filter((redirect) => redirect.op !== "<")
         .map((redirect) => redirect.target.text)
