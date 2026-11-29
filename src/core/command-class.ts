@@ -3513,6 +3513,26 @@ export interface ClassifierContext {
    */
   shellDir?: ShellDir | null;
   /**
+   * Is an ABSOLUTE command word (`/usr/bin/cat`) the program its last path
+   * part names (finding L67600, lead ruling L67606)? `src/cli/hook.ts` answers
+   * from the disk (`systemProgramAt`): a file directly in a system program
+   * directory by its spelling and in one by its real path, outside the
+   * workspace, the gate and the user's own folders. Set, it also makes every
+   * RELATIVE word holding a slash (`./cat`, `bin/cat`) the script it is,
+   * unasked: where the shell stands when it runs is not read. A script's name
+   * for the tables is its spelled path, which no table holds, so it answers as
+   * `./foo` does. Left unset (the pure classifier, which has no disk), the
+   * last path part names the program, as before. Never called for a word the
+   * shell may still change by an expansion.
+   *
+   * The one relative form that is not a script (the lead's ruling on
+   * node_modules/.bin): a package's tool spelled into a `node_modules/.bin`
+   * ({@link isPackageToolSpelling}). A name the workspace-tool row holds
+   * answers as main answers it; any other answers as `npx <name>` does
+   * ({@link packageToolOutcome}).
+   */
+  programAt?: (word: string) => boolean;
+  /**
    * Does the line itself spell a `.git` segment in an assignment's value, a
    * command substitution or a quoted string (second review, S3)? Set by
    * {@link classifyCommand} for the whole line and its inner scripts.
@@ -15600,11 +15620,25 @@ function approvalSandboxWrapper(
   return { kind: "wrapper", skip: separator + 1 - start, wrapper: "runtime" };
 }
 
-/** The wrapper standing at `start`, if any. */
-function sandboxWrapper(words: readonly string[], start: number): SandboxWrapperFound | null {
+/**
+ * The wrapper standing at `start`, if any. `named` says whether the word at an
+ * index is the program its last path part names (the classifier's one
+ * decision, {@link commandWordProgram}). A wrapper word that is not, such as a
+ * workspace `./approval` or `node_modules/.bin/approval`, is no wrapper: the
+ * segment is then the script it is, so a workspace file never meets the
+ * sandbox requirement (APRV-542, the lead's ruling on #731). With no `named`
+ * (the pure classifier, `gitPushSegmentClass`), every word is read by its
+ * last path part, as before.
+ */
+function sandboxWrapper(
+  words: readonly string[],
+  start: number,
+  named: (index: number) => boolean = () => true,
+): SandboxWrapperFound | null {
   const bin = words[start];
   if (bin === undefined) return null;
   const base = pathSegments(bin).slice(-1)[0] ?? bin;
+  if ((base === "sandbox-exec" || base === "approval" || base === "node") && !named(start)) return null;
   if (base === "sandbox-exec") return seatbeltWrapper(words, start);
   if (base === "approval") return approvalSandboxWrapper(words, start + 1, start);
   if (base === "node") {
@@ -15837,6 +15871,128 @@ interface ProtectedBeside {
   path?: string;
 }
 
+/**
+ * The directories a package manager puts its packages' tools in, as spelled
+ * (the lead's ruling on node_modules/.bin). ONE constant.
+ */
+const PACKAGE_TOOL_DIRS: readonly (readonly string[])[] = [["node_modules", ".bin"]];
+
+/**
+ * The characters a shell may read as a pattern in a path part: bash's glob and
+ * brace characters, and zsh's `^` and `#` under EXTENDED_GLOB. A package-tool
+ * spelling holding one names whatever the pattern expands to, so it is a
+ * script (security review of 9f693619, finding 5).
+ */
+const PACKAGE_TOOL_PATTERN = /[*?[\]{}^#]/u;
+
+/**
+ * Is a RELATIVE command word spelled as a package's tool: `[./]<dirs>/
+ * node_modules/.bin/<name>`, with no `..` and no empty part? Read from the
+ * spelling alone, with no directory and no disk: the word names the tool a
+ * package runner would run from where the shell stands, which is workspace
+ * code wherever that is, so neither a `cd` the hook cannot follow nor a swap
+ * earlier on the line makes the answer lighter than the runner's. A part
+ * holding a pattern character ({@link PACKAGE_TOOL_PATTERN}) is never this
+ * form, even quoted: the caller also asks for an exact word (finding 5).
+ */
+function isPackageToolSpelling(bin: string): boolean {
+  if (bin.startsWith("/")) return false;
+  const parts = (bin.startsWith("./") ? bin.slice(2) : bin).split("/");
+  if (parts.some((part) => part === "" || part === "." || part === ".." || PACKAGE_TOOL_PATTERN.test(part))) return false;
+  return PACKAGE_TOOL_DIRS.some(
+    (dirs) => parts.length > dirs.length && dirs.every((dir, at) => parts[parts.length - 1 - dirs.length + at] === dir),
+  );
+}
+
+/**
+ * What a segment's command word `bin` runs, for the tables (lead ruling
+ * L67606): `"named"` when the tables may read it by its last path part (a bare
+ * name, a classifier with no {@link ClassifierContext.programAt}, or an
+ * absolute word the hook found to be the system program it is named),
+ * `"package-tool"` for a relative word spelled as a package's tool ({@link
+ * isPackageToolSpelling}), `"script"` for any other word holding a slash.
+ * ONE place, so a further kind of command word is added here and nowhere else.
+ */
+function commandWordProgram(word: LexWord | undefined, bin: string, context: ClassifierContext): "named" | "script" | "package-tool" {
+  if (context.programAt === undefined || !bin.includes("/")) return "named";
+  // Exact, or inexact only as a pattern the program finder reads as one (`/bin/[`).
+  const readable =
+    word !== undefined &&
+    word.text === bin &&
+    (word.exact || (!word.splits && word.substitutions.length === 0 && !/[$`~\\]/u.test(bin)));
+  if (!readable) return "script";
+  // A relative word must be exactly the bytes the shell hands over (finding 5):
+  // the inexact allowance above is for an absolute `/bin/[` only.
+  if (!bin.startsWith("/")) return word.exact && isPackageToolSpelling(bin) ? "package-tool" : "script";
+  return context.programAt(bin) ? "named" : "script";
+}
+
+/**
+ * The runner a package's tool answers through: `node_modules/.bin/cat`
+ * answers as `npx cat` does (the lead's ruling on node_modules/.bin).
+ */
+const PACKAGE_TOOL_RUNNER = "npx";
+
+/** The row whose tools a package installs (tsc, eslint, vitest, …): theirs keep main's answer. */
+const PACKAGE_TOOL_ROW = "workspace-tool";
+
+/**
+ * Does a package's tool of this name keep the answer main gives it (the lead's
+ * bar: the workspace-tool row's names, `tsc`, `eslint`, `vitest`, `oxlint`,
+ * `tsx` and kin, answer line for line as on main)? Every other name a list
+ * holds (a reader, a writer, git) answers through {@link PACKAGE_TOOL_RUNNER}.
+ */
+function packageToolKeepsItsRow(name: string): boolean {
+  return COMMAND_RULES.some((rule) => rule.id === PACKAGE_TOOL_ROW && rule.bins.includes(name));
+}
+
+/**
+ * A package tool's answer when its name is not the workspace-tool row's (the
+ * lead's ruling on node_modules/.bin): the segment as `npx <name> …`, the
+ * same words around it, with the class the bare name gives on main beside it.
+ * A refusal from either stands; a class the runner's answer lacks rides beside
+ * it as one more classified segment over the same text. So
+ * `node_modules/.bin/cat f` is `npx cat f`'s class with read.shell beside it,
+ * never read.shell alone, and `node_modules/.bin/git push origin main` keeps
+ * the `vcs.push.main` main gives it.
+ *
+ * `null` when either answer carries what a merge cannot carry faithfully: an
+ * `exec.code` answer (its row, or the program it binds, which names the
+ * interpreter on PATH and not the one in node_modules/.bin), or a sandbox
+ * marker the two answers do not share (security review of 9f693619, finding
+ * 6). The caller then answers the word as the script it is, a refusal, which
+ * is never lighter than main nor than `npx <name>`. No binding is invented.
+ */
+function packageToolOutcome(
+  segment: LexSegment,
+  cursor: number,
+  protectedPaths: readonly ProtectedPathEntry[],
+  context: ClassifierContext,
+): SegmentOutcome | null {
+  const word = segment.words[cursor] as LexWord;
+  const name = pathSegments(word.text).slice(-1)[0] ?? word.text;
+  const around = (...replacement: LexWord[]): LexSegment => ({
+    ...segment,
+    words: [...segment.words.slice(0, cursor), ...replacement, ...segment.words.slice(cursor + 1)],
+  });
+  const runner = classifySegmentWithVerb(around({ ...word, text: PACKAGE_TOOL_RUNNER }, { ...word, text: name }), protectedPaths, context);
+  const own = classifySegmentWithVerb(around({ ...word, text: name }), protectedPaths, context);
+  if (!runner.ok) return runner;
+  if (!own.ok) return own;
+  const unmergeable = (outcome: SegmentOutcome & { ok: true }): boolean =>
+    outcome.execCode !== undefined || outcome.rule === EXEC_CODE_ROW || outcome.class === EXEC_CODE_CLASS;
+  if (unmergeable(own) || unmergeable(runner) || own.sandbox !== runner.sandbox) return null;
+  const more = [...(runner.more ?? [])];
+  const beside = (entry: { class: string; rule: string; path?: string }): void => {
+    if (entry.class === runner.class || more.some((have) => have.class === entry.class)) return;
+    more.push({ class: entry.class, rule: entry.rule, ...(entry.path === undefined ? {} : { path: entry.path }) });
+  };
+  beside(own);
+  for (const entry of [own.also, own.patternAlso, own.parentAlso]) if (entry !== undefined) beside(entry);
+  for (const entry of own.more ?? []) beside(entry);
+  return more.length === 0 ? runner : { ...runner, more };
+}
+
 function classifySegment(
   segment: LexSegment,
   protectedPaths: readonly ProtectedPathEntry[],
@@ -15955,8 +16111,9 @@ function classifySegmentWithVerb(
   // A wrapper this rule cannot read in full is `unclassified`: it never softens
   // anything, and a flag the rule does not model could change what runs.
   let sandbox: SandboxWrapper | null = null;
+  const wrapperNamed = (index: number): boolean => commandWordProgram(segment.words[index], words[index] as string, context) === "named";
   for (let depth = 0; depth < SANDBOX_WRAPPER_DEPTH; depth += 1) {
-    const found = sandboxWrapper(words, cursor);
+    const found = sandboxWrapper(words, cursor, wrapperNamed);
     if (found === null) break;
     if (found.kind === "unreadable") {
       return { ok: false, code: "unclassified", detail: found.detail };
@@ -16199,7 +16356,25 @@ function classifySegmentWithVerb(
     return { ok: true, class: "read.shell", rule: "assignment" };
   }
 
-  const basename = pathSegments(bin).slice(-1)[0] ?? bin;
+  // Lead ruling L67606: a command word holding a slash is the listed program
+  // its last path part names only when the hook finds that program there (a
+  // system program directory, by real path); otherwise it is the script it is,
+  // and the spelled path, which no table holds, stands as its name, so the
+  // segment answers as `./foo` does. A word the shell may still change
+  // (`"$PWD/cat"`, `~/bin/cat`) is never looked up: it is a script.
+  const spelledName = pathSegments(bin).slice(-1)[0] ?? bin;
+  let program = commandWordProgram(segment.words[cursor], bin, context);
+  // The lead's bar on node_modules/.bin: a tool the workspace-tool row names
+  // (tsc, eslint, vitest, …) answers as main answers it; any other listed
+  // name answers through its runner ({@link packageToolOutcome}), or, where
+  // the bare name's answer carries what the merge cannot, as the script.
+  if (program === "package-tool" && !packageToolKeepsItsRow(spelledName)) {
+    const outcome = packageToolOutcome(segment, cursor, protectedPaths, context);
+    if (outcome !== null) return outcome;
+    program = "script";
+  }
+  const scriptPath = program === "script";
+  const basename = scriptPath ? bin : spelledName;
   const args = words.slice(cursor + 1);
 
   // `env` with nothing to run prints the whole environment, secrets included,
@@ -16211,9 +16386,13 @@ function classifySegmentWithVerb(
     return { ok: true, class: CREDENTIAL_CLASS, rule: "env-dump" };
   }
 
-  const opaqueReason = OPAQUE_BINS[basename];
+  // A script named like a program main refuses as opaque (`./env cat f`,
+  // `<gate>/bin/python3 -c …`) keeps that refusal: it is refused either way,
+  // and main's reason is the one a reader recognises.
+  const opaqueName = scriptPath ? spelledName : basename;
+  const opaqueReason = OPAQUE_BINS[opaqueName];
   if (opaqueReason !== undefined) {
-    return { ok: false, code: "opaque", detail: `${basename} ${opaqueReason}` };
+    return { ok: false, code: "opaque", detail: `${opaqueName} ${opaqueReason}` };
   }
 
   // APRV-510. The `exec.code` shape, read only when the caller opened the
@@ -16239,9 +16418,10 @@ function classifySegmentWithVerb(
       ? execCodeShape(basename, args, execWords)
       : null;
 
-  const inlineFlags = INLINE_SOURCE_BINS[basename];
+  const inlineName = scriptPath ? spelledName : basename;
+  const inlineFlags = INLINE_SOURCE_BINS[inlineName];
   if (inlineFlags !== undefined && hasFlag(args, inlineFlags) && execShape === null) {
-    return { ok: false, code: "opaque", detail: `${basename} runs inline source` };
+    return { ok: false, code: "opaque", detail: `${inlineName} runs inline source` };
   }
 
   const positionals = args.filter((arg) => !isFlag(arg));
