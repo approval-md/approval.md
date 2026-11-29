@@ -6019,6 +6019,8 @@ function namesSedScriptFile(arg: string): boolean {
  */
 export interface SedWriteReading {
   parseable: (script: string) => boolean;
+  /** Is the script's word one the shell may still expand (a `$`, a backtick)? ({@link sedParsedWrites}.) */
+  expands: (script: string) => boolean;
   mainPass: boolean;
 }
 
@@ -6051,7 +6053,7 @@ function ownOutputs(bin: string, args: readonly string[], reading: SedWriteReadi
     {
       const mains = reading?.mainPass === true ? new Set(sedScripts(args, false)) : null;
       const parsed = (script: string): boolean => reading !== null && !mainRulesOnly && mains?.has(script) !== true && reading.parseable(script);
-      return sedScripts(args).flatMap((script) => (parsed(script) ? (sedParsedWrites(script) ?? sedWriteFiles(script)) : sedWriteFiles(script)));
+      return sedScripts(args).flatMap((script) => (parsed(script) ? (sedParsedWrites(script, reading?.expands(script) !== false) ?? sedWriteFiles(script)) : sedWriteFiles(script)));
     }
     default:
       return [];
@@ -6317,21 +6319,41 @@ function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
  * newline in a regex or replacement, a `w` with no file) is `null`: the
  * caller reads it as before ({@link sedWriteFiles}, every word a target).
  * One pass over the text per reading.
+ *
+ * Where the script's word may still expand (`expands`: a `$`, a backtick or
+ * a `$(…)` outside single quotes), the parse holds only where it proves each
+ * `$` and backtick of the text sits inside a regex or a replacement (an
+ * address `/re/`, an `s` command's two parts) and no target holds one: an
+ * expansion in a label, an a/i/c text, a comment, a command position or a
+ * `w` file name could be, or end, a `w` of its own, so such a script is
+ * `null` too (the coordinator's read of e2abe45d).
  */
-function sedParsedWrites(script: string): string[] | null {
+function sedParsedWrites(script: string, expands = false): string[] | null {
   const out = new Set<string>();
+  const expansion = /[$`]/gu;
   for (const gnuLabels of [true, false]) {
     for (const brackets of [true, false]) {
-      const found = sedParseOnce(script, gnuLabels, brackets);
+      const spans: [number, number][] = [];
+      const found = sedParseOnce(script, gnuLabels, brackets, spans);
       if (found === null) return null;
+      if (expands) {
+        if (found.some((file) => /[$`]/u.test(file))) return null;
+        for (const hit of script.matchAll(expansion)) {
+          if (!spans.some(([from, to]) => hit.index >= from && hit.index < to)) return null;
+        }
+      }
       for (const file of found) out.add(file);
     }
   }
   return [...out];
 }
 
-/** One reading of {@link sedParsedWrites}: its targets, or `null` where it cannot parse the script. */
-function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[] | null {
+/**
+ * One reading of {@link sedParsedWrites}: its targets, or `null` where it
+ * cannot parse the script. Each regex and replacement it reads is pushed to
+ * `spans` (text offsets, the end exclusive).
+ */
+function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean, spans: [number, number][] = []): string[] | null {
   const files: string[] = [];
   const n = s.length;
   let at = 0;
@@ -6406,7 +6428,9 @@ function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[
       const d = c === "/" ? "/" : s[at + 1];
       if (d === undefined || d === "\n" || d === "\\") return false;
       at += c === "/" ? 1 : 2;
+      const from = at;
       if (!delimited(d, true)) return false;
+      spans.push([from, at]);
       while (s[at] === "I" || s[at] === "M") at += 1;
       return true;
     }
@@ -6507,7 +6531,9 @@ function sedParseOnce(s: string, gnuLabels: boolean, brackets: boolean): string[
         const d = s[at];
         if (d === undefined || d === "\n" || d === "\\") return null;
         at += 1;
+        const from = at;
         if (!delimited(d, true) || !delimited(d, false)) return null;
+        spans.push([from, at]);
         for (;;) {
           const flag = s[at];
           if (flag !== undefined && "gpiImMe0123456789".includes(flag)) {
@@ -16468,7 +16494,7 @@ function classifySegmentWithVerb(
     mainRulesOnly || cls === GATE_SELF_CLASS
       ? []
       : [
-          ...readWriteTargets(basename, args, { parseable: (script) => !unparsed(script), mainPass: cls.startsWith("read.") }),
+          ...readWriteTargets(basename, args, { parseable: (script) => !unparsed(script), expands: inexact, mainPass: cls.startsWith("read.") }),
           ...(basename === "git" ? gitWriteTargets(args) : []),
         ];
   const outputWritten = outputs.length === 0 ? null : strictestProtectedWrite(outputs, protectedPaths, inexact, false, glob);
@@ -16668,7 +16694,7 @@ function classifySegmentWithVerb(
   // words are scanned too.
   // Follow-up, item B: a read-class command that writes a file through one
   // of its own words (`sort -o`, `uniq in out`, sed's `w`).
-  const readOutputs = readWriteTargets(basename, args, { parseable: (script) => !containedInAny(sedUnparsedWords(segment, segment.words))(script), mainPass: true });
+  const readOutputs = readWriteTargets(basename, args, { parseable: (script) => !containedInAny(sedUnparsedWords(segment, segment.words))(script), expands: inexact, mainPass: true });
   if (
     (!cls.startsWith("read.") || basename === "curl" || basename === "wget" || basename === "git" || readOutputs.length > 0) &&
     cls !== GATE_SELF_CLASS
@@ -17497,6 +17523,8 @@ export interface CommandSegmentShape {
    * {@link shapeScriptParseable} (review-a's S2 on #729 at ba3e8b88).
    */
   unparsedArgs?: string[];
+  /** The text of each word after the binary the lexer does not mark `exact` (read by {@link shapeScriptParseable}). */
+  inexactArgs?: string[];
 }
 
 /**
@@ -17526,7 +17554,7 @@ function sedUnparsedWords(segment: LexSegment, words: readonly LexWord[]): strin
  */
 export function shapeScriptParseable(shape: CommandSegmentShape, mainPass: boolean): SedWriteReading {
   const unparsed = containedInAny(shape.unparsedArgs ?? shape.args);
-  return { parseable: (script) => !unparsed(script), mainPass };
+  return { parseable: (script) => !unparsed(script), expands: containedInAny(shape.inexactArgs ?? shape.args), mainPass };
 }
 
 export function commandSegmentShapes(command: string): CommandSegmentShape[] | null {
@@ -17590,6 +17618,7 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       equalsAssignments: segment.words.slice(0, cursor).filter((word) => word.assignmentEquals === true).map((word) => word.text),
       clobberBashWrites: segment.redirects.filter((redirect) => redirect.clobber === true).map(() => "!"),
       unparsedArgs: sedUnparsedWords(segment, segment.words.slice(cursor + 1)),
+      inexactArgs: segment.words.slice(cursor + 1).filter((word) => !word.exact).map((word) => word.text),
     };
   });
 }
