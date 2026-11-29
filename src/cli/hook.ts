@@ -5307,6 +5307,16 @@ export function refineWriteLandings(
 
   /** A word as the shell would hand it over, single-quoted for a synthetic line. */
   const quote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
+  /**
+   * A shape's argv word as a synthetic line spells it: as the line spells it
+   * where the word is unchanged, so the classifier reads it as it read the
+   * line (review-a's M1 on #721 at 1c67adef: `"1,${E}p"` re-quoted as
+   * `'1,${E}p'` became a literal script the sed reader refused, and the
+   * refusal became `files.write.guarded write-unreadable`); else quoted as
+   * the literal spelling it is.
+   */
+  const spellArg = (shape: CommandSegmentShape, index: number, word: string): string =>
+    word === shape.args[index] ? (shape.argSpellings[index] ?? quote(word)) : quote(word);
 
   /** `true >> 'M1' >> 'M2' …`: a redirection to each name. */
   const redirectLine = (names: readonly string[]): string => `true ${names.map((name) => `>> ${quote(name)}`).join(" ")}`;
@@ -5407,7 +5417,7 @@ export function refineWriteLandings(
         const spellings = read[index] ?? null;
         return spellings !== null && spellings.length === 1 ? (spellings[0] as string) : word;
       });
-      const lineOf = (argv: readonly string[]): string => [bin, ...argv.map(quote)].join(" ");
+      const lineOf = (argv: readonly string[]): string => [bin, ...argv.map((word, index) => spellArg(shape, index, word))].join(" ");
       // Every word read to ONE other spelling is in `settled` already, so one
       // line answers for all of them. (It was one line per such word, each
       // the same text: a line of n words built n times, the square of a
@@ -5433,8 +5443,8 @@ export function refineWriteLandings(
         }
       }
       if (rest.size > 0) {
-        const argv = settled.flatMap((word, index) => (rest.has(index) ? (read[index] as string[]) : [word]));
-        add(classesOfSynthetic(lineOf(argv), (read[[...rest][0] as number] as string[])[0] as string));
+        const spelled = settled.flatMap((word, index) => (rest.has(index) ? (read[index] as string[]).map(quote) : [spellArg(shape, index, word)]));
+        add(classesOfSynthetic([bin, ...spelled].join(" "), (read[[...rest][0] as number] as string[])[0] as string));
       }
     }
     return out;
@@ -5572,15 +5582,15 @@ export function refineWriteLandings(
           break;
         }
         if (names === null) {
-          built.push(word);
+          built.push(spellArg(shape, index, word));
           continue;
         }
         pattern ??= word;
         count += names.length;
-        built.push(...names);
+        built.push(...names.map(quote));
       }
       if (wide || pattern === null) continue;
-      add(classesOfSynthetic([bin, ...built.map(quote)].join(" "), pattern), pattern, count);
+      add(classesOfSynthetic([bin, ...built].join(" "), pattern), pattern, count);
     }
     return out;
   };
@@ -6258,7 +6268,7 @@ export function refineWriteLandings(
         return spellings[turn] ?? spellings[0] ?? arg;
       });
       const replaced = argv.filter((word, index) => word !== shape.args[index]);
-      const text = [bin, ...argv.map(quote)].join(" ");
+      const text = [bin, ...argv.map((word, index) => spellArg(shape, index, word))].join(" ");
       const classes = movedLineClasses(text, replaced[0] as string);
       if (classes !== null) {
         add(classes);
