@@ -2116,13 +2116,7 @@ function credentialWritesOnly(basename: string, args: readonly string[]): boolea
     basename === "sed" &&
     (hasFlag(args, ["--in-place"]) ||
       args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--")));
-  // M3 (#729, the coordinator's bar: an in-place spelling carries every class
-  // its `-i` twin carries): `-Ei`, `-I` and a `--in-place` prefix edit in
-  // place as `-i` does, so their words are writes too. A rule main has not:
-  // off in main's pass, which joins the line (main's credential read rides beside).
-  const twinInPlace = basename === "sed" && !mainInPlace && !mainRulesOnly && sedEditsInPlace(args);
-  if (twinInPlace) markGlobWriteFired();
-  const inPlaceSed = mainInPlace || twinInPlace;
+  const inPlaceSed = mainInPlace;
   const gitPathWrite = basename === "git" && gitWritesNamedPathsOnly(args);
   return CREDENTIAL_WRITE_BINS.includes(basename) || inPlaceSed || gitPathWrite;
 }
@@ -16189,7 +16183,17 @@ function classifySegmentWithVerb(
         ? null
         : (sedLiteralGitWrite(gitPaths, context.shellDir, context.lineNamesGit === true) ??
           (globbed.length === 0 ? null : gitWriteRefinement([], globbed, context.shellDir, true, context.lineNamesGit === true)));
+    // M3 (the coordinator's bar: an in-place spelling carries every class its
+    // `-i` twin carries): where main reads the line as a read (`-Ei`, `-I`, a
+    // `--in-place` prefix), its words are judged as main's `-i` operand scan
+    // judges them, beside the walk's answer (main's credential read stays).
+    const mainInPlace = hasFlag(args, ["--in-place"]) || args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
+    const twin =
+      basename === "sed" && !mainInPlace && sedEditsInPlace(args)
+        ? strictestProtectedWrite([...new Set([...positionals, ...sedFileOperands(args)])], protectedPaths, inexact, true, glob)
+        : null;
     const found: ProtectedBeside[] = [
+      ...(twin === null ? [] : [twin, ...twin.others].map((hit) => ({ class: hit.surface, rule: "protected-path", path: hit.path }))),
       ...(named === null ? [] : [named, ...named.others].map((hit) => ({ class: hit.surface, rule: "protected-path", path: hit.path }))),
       ...(git === null ? [] : [{ class: git.class, rule: git.rule, ...(git.path === undefined ? {} : { path: git.path }) }]),
     ];
