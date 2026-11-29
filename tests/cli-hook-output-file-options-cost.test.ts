@@ -68,6 +68,8 @@ const SHAPES: readonly (readonly [name: string, line: (count: number) => string]
   ["git log --output", (n) => `git log --output=out.txt ${range(n, (at) => `p${String(at)}`)}`],
   ["tar --create --file", (n) => `tar --create --file=out.tar ${range(n, (at) => `f${String(at)}`)}`],
   ["gh run download", (n) => `gh run download 1 ${range(n, (at) => `--dir=d${String(at)}`)}`],
+  // Review-a's S1 on #729: half -i suffixes, half operands (34 s at 1,000 words before the fold).
+  ["sed -i suffixes and operands", (n) => `sed ${range(n / 2, (at) => `-i.b${String(at)}`)} -e s/a/b/ ${range(n / 2, (at) => `f${String(at)}`)}`],
 ];
 
 function range(count: number, word: (at: number) => string): string {

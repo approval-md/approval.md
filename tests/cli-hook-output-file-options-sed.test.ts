@@ -1,0 +1,167 @@
+/**
+ * sed's in-place spellings, a script word before `-e`, the real backup
+ * suffix, and main's `.git` class beside a git output (build-2, the fold of
+ * review-a's read of #729 at 1b30ba4a).
+ *
+ * - M1: `refineSed` took a line for in-place only on an `-i…` word or the
+ *   exact `--in-place`. `sed -Ei '' s/a/b/ APPROVAL.md` (BSD and GNU), `-I ''`
+ *   and `-I.bak` (BSD), `-zi`/`-ui` and the `--in-pl` prefix (GNU) rewrite the
+ *   file and were `read.shell`. One reading of sed's in-place word now serves
+ *   the class, the scripts and the backups: a short cluster whose first of
+ *   `e`, `f`, `i`, `I` is `i` or `I` (a letter sed does not know before it
+ *   fails closed: in-place), and any `--in-place` prefix from `--i`.
+ * - M2: BSD sed takes the first word that is no option for the script, even
+ *   with an `-e` or `-f` after it (getopt stops there); GNU permutes and reads
+ *   it as a file. Both readings are taken.
+ * - S1: sed keeps only the last `-i` suffix (BSD: checked on this Mac; GNU:
+ *   each `-i` replaces the one before). BSD's last is the last before its
+ *   options end, GNU's the last on the line; both are read.
+ * - S2: review-a's surviving mutants m4 (`-I` in the script reading) and m5
+ *   (the hook's sed respell on a path-qualified sed).
+ * - N1: a git output's protected class returned before main's `.git` reading
+ *   of the same words, so `git log --output .approval/log/*` lost main's
+ *   `vcs.history.rewrite`. It rides beside again.
+ *
+ * Through the in-process hook chain (classifyForHook), in a scratch checkout
+ * under a scratch HOME, beside the temp folder's other files. No line is run.
+ */
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+
+import { classifyForHook } from "../src/cli/hook.js";
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-output-file-options-sed-")));
+after(() => {
+  rmSync(base, { recursive: true, force: true });
+});
+// HOME is a fixture folder, and the checkout sits under it: nothing here reads the real one.
+process.env["HOME"] = join(base, "home");
+delete process.env["HERMES_HOME"];
+delete process.env["APPROVAL_HERMES_HOME"];
+delete process.env["CLAUDE_CONFIG_DIR"];
+delete process.env["CLAUDE_PROJECT_DIR"];
+delete process.env["CLAUDE_SCRATCHPAD_DIR"];
+delete process.env["CLAUDE_CODE_SCRATCHPAD_DIR"];
+const ws = join(base, "home", "ws");
+mkdirSync(ws, { recursive: true });
+spawnSync("git", ["init", "-q"], { cwd: ws });
+for (const path of ["APPROVAL.md", "README.md", "notes.md", "APPROVAL", ".approval/env", ".approval/log/events.jsonl", ".claude/settings.json"]) {
+  mkdirSync(dirname(join(ws, path)), { recursive: true });
+  writeFileSync(join(ws, path), "x\n", "utf8");
+}
+
+/** The hook chain's classes, or `REF:<code>` for a refused line. */
+function hook(command: string): string[] | string {
+  const result = classifyForHook(command, [], ws).result;
+  return result.ok ? result.classes : `REF:${result.code}`;
+}
+
+/** Each row's line holds every class listed. */
+function holdAll(rows: readonly (readonly [line: string, ...classes: string[]])[]): void {
+  const wrong: string[] = [];
+  for (const [line, ...classes] of rows) {
+    const got = hook(line);
+    const missing = typeof got === "string" ? classes : classes.filter((cls) => !got.includes(cls));
+    if (missing.length > 0) wrong.push(`${line}: ${JSON.stringify(got)} lacks ${missing.join(",")}`);
+  }
+  assert.deepEqual(wrong, []);
+}
+
+test("M1: in-place sed in a cluster, BSD's -I and GNU's --in-place prefixes write the file", () => {
+  holdAll([
+    ['sed -Ei "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ['sed -I "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ['sed -I "" s/a/b/ .claude/settings.json', "policy.core", "files.write.workspace"],
+    ["sed -I.bak s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ['sed -EI "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ['sed -ri "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ['sed -ni "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ['sed -nI "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    ["sed -zi s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ["sed -ui s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ["sed -Hi.bak s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ["sed -sui s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ["sed --in-pl s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ["sed --i=.bak s/a/b/ APPROVAL.md", "policy.core", "files.write.workspace"],
+    ["sed --i s/a/b/ .approval/log/events.jsonl", "log.mutate", "files.write.workspace"],
+    ["sed -I .bak s/a/b/ .approval/log/events.jsonl", "log.mutate", "files.write.workspace"],
+    // A letter sed does not know before the i: in-place (fail closed).
+    ['sed -xi "" s/a/b/ APPROVAL.md', "policy.core", "files.write.workspace"],
+    // The same spellings in the script and backup readings (m4: -I in the script reading).
+    ['sed -I "" "w APPROVAL.md" README.md', "policy.core"],
+    ['sed -Ei "" "w .claude/settings.json" README.md', "policy.core"],
+    ["sed -nI de/settings.json s/a/b/ .clau", "policy.core"],
+  ]);
+});
+
+test("M2: a script word before -e or -f is read as BSD reads it, and as GNU's file", () => {
+  holdAll([
+    ['sed "w APPROVAL.md" -e p README.md', "policy.core"],
+    ['sed -n "wAPPROVAL.md" -e p README.md', "policy.core"],
+    ['sed "w .approval/log/events.jsonl" -e p README.md', "log.mutate"],
+    ['sed -i "" "w APPROVAL.md" -e p README.md', "policy.core"],
+    ['sed -i "" "w .claude/settings.json" -e p README.md', "policy.core"],
+    ['sed -i "" "s/a/b/w APPROVAL.md" -e p README.md', "policy.core"],
+    ['sed "w APPROVAL.md" -f s.sed README.md', "policy.core"],
+    // GNU's reading of the same word, a file whose backup is APPROVAL.md.
+    ["sed -i.md APPROVAL -e p README.md", "policy.core"],
+  ]);
+});
+
+test("S1: the real backup suffix is the last, BSD's and GNU's, and an -e value is no suffix", () => {
+  holdAll([
+    ["sed -i.x -i.md s/a/b/ APPROVAL", "policy.core"],
+    // BSD's options end at the script: its last suffix is .md.
+    ["sed -i.md s/a/b/ APPROVAL -i.x", "policy.core"],
+    // GNU reads every word: its last suffix is .md.
+    ["sed -i.x -e s/a/b/ APPROVAL -i.md", "policy.core"],
+    ["sed -i.md -e -i.x APPROVAL", "policy.core"],
+    ["sed -i .x -I .md s/a/b/ APPROVAL", "policy.core"],
+  ]);
+});
+
+test("S2: the hook's sed respell reads a path-qualified sed (m5)", () => {
+  holdAll([
+    ['cd .claude && /usr/bin/sed -i "" "w settings.json" ../README.md', "policy.core"],
+    ["cd .claude && /usr/bin/sed -n 'w settings.json' ../README.md", "policy.core"],
+  ]);
+});
+
+test("N1: main's .git class rides beside a git output's protected class", () => {
+  holdAll([
+    ["git log --output .approval/log/*", "log.mutate", "vcs.history.rewrite", "read.shell"],
+    ["git log --output=.claude/*", "policy.core", "vcs.history.rewrite", "read.shell"],
+  ]);
+});
+
+test("everyday sed lines answer as on main defb3f70, the in-place clusters as the workspace writes they are", () => {
+  // Read from main's build in this fixture, except the clusters main read as reads (M1).
+  const want: Readonly<Record<string, string>> = {
+    "sed -n '1,5p' README.md": "read.shell",
+    "sed -E 's/a/b/' README.md": "read.shell",
+    "sed -ne '/x/p' README.md": "read.shell",
+    "sed -n -e '1,5p' -e '$p' README.md": "read.shell",
+    "sed -e 's/a/b/' -e 's/c/d/' README.md": "read.shell",
+    "sed 's/a/b/' README.md notes.md": "read.shell",
+    "sed -i '' 's/old/new/' README.md": "files.write.workspace",
+    "sed -i.bak 's/old/new/' README.md": "files.write.workspace",
+    "sed -E -i '' 's/a/b/' README.md": "files.write.workspace",
+    "sed -i -e 's/a/b/' README.md": "files.write.workspace",
+    "sed -Ei '' 's/a/b/' README.md": "files.write.workspace",
+    "sed -I '' 's/a/b/' README.md": "files.write.workspace",
+    "sed --in-place 's/a/b/' README.md": "files.write.workspace",
+    "git log --output=notes.txt": "read.shell",
+  };
+  const changed: string[] = [];
+  for (const [line, classes] of Object.entries(want)) {
+    const got = hook(line);
+    const text = typeof got === "string" ? got : got.join(",");
+    if (text !== classes) changed.push(`${line}: ${text} (want ${classes})`);
+  }
+  assert.deepEqual(changed, []);
+});
