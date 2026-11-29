@@ -442,8 +442,9 @@ test("M2: a rewrite or a push is read in the checkout the shell stands in, not l
   assert.equal(verdictLive("git reset --hard HEAD~1", repoB, rgate), "deny:vcs.history.rewrite");
   assert.equal(verdictLive("git push origin HEAD", repoB, rgate), "deny:vcs.push.main");
   // Controls: in the gate's own checkout the unpushed commit is still lowered, and its push is a branch push.
-  assert.match(verdict("git reset --hard HEAD~1", rgate, rgate), /^allow:/u);
+  assert.match(verdict("git commit --amend -m y", rgate, rgate), /^allow:/u);
+  assert.match(verdictLive("git commit --amend -m y", rgate, rgate), /^allow:/u);
   assert.match(verdict("git push origin HEAD", rgate, rgate), /^allow:/u);
   // An event cwd the hook cannot place lowers nothing.
-  assert.equal(verdict("git reset --hard HEAD~1", undefined, rgate), "deny:vcs.history.rewrite");
+  assert.equal(verdict("git commit --amend -m y", undefined, rgate), "deny:vcs.history.rewrite");
 });
