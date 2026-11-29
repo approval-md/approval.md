@@ -7702,12 +7702,16 @@ function namesNpmOption(arg: string, option: string): boolean {
  * reading makes the subcommand must be `ls` or `list`, `config` whose every
  * verb only reads (`edit` runs the editor `--editor=<prog>` names, any verb but
  * get, list and ls writes the file npm reads `editor`, `browser` and
- * `script-shell` from), or `help` without `--viewer` or `--browser`: with the
- * browser viewer npm opens the page with the browser the configuration or
- * `--browser` names (npm's `lib/utils/open-url.js` hands a named browser to
- * the spawn as its command; npm 11.19.1 on this Mac ran no marker so, the word
- * read as `true`, and the refusal follows npm's definition: "the browser that
- * is called by npm commands to open websites").
+ * `script-shell` from), or `help` without `--viewer` or `--browser` (any run
+ * of dashes, any prefix nopt expands: `-viewer=browser` was the viewer on npm
+ * 11.19.1). With the browser viewer npm hands the page to a browser program.
+ * Kept by npm's definition of `browser` (type String among others, "the browser
+ * that is called by npm commands to open websites") and `lib/utils/open-url.js`,
+ * which gives a named browser to the spawn as its command; on npm 11.19.1 nopt
+ * reads any word given to `browser` as `true` (its Boolean type comes before
+ * String), so no marker ran from the line, a `.npmrc` or `npm_config_browser`,
+ * and what runs is the system opener (`open`; `xdg-open`, which runs `$BROWSER`
+ * on Linux).
  */
 function refineNpmList(ctx: RuleContext): Refinement {
   const grammar = PACKAGE_MANAGER_GRAMMARS[ctx.bin] ?? UNKNOWN_PACKAGE_MANAGER;
@@ -7728,7 +7732,7 @@ function refineNpmList(ctx: RuleContext): Refinement {
     }
     if (sub.word === "help") {
       if (ctx.args.some((arg) => namesNpmOption(arg, "viewer") || namesNpmOption(arg, "browser"))) {
-        return { opaque: `${ctx.bin} help with the browser viewer opens the page with the browser --browser or the configuration names` };
+        return { opaque: `${ctx.bin} help with the browser viewer hands the page to a browser program (npm's browser setting, or the system opener)` };
       }
       continue;
     }

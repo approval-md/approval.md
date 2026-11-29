@@ -179,6 +179,9 @@ const REFUSED: readonly string[] = [
   "git ls-remote --upload-pack=./x origin",
   // N4: --browser alone names the program npm help opens.
   "npm help --browser=./x install",
+  // N2 (in part): nopt takes the viewer with one dash, or a prefix.
+  "npm help -viewer=browser install",
+  "npm help --view=browser install",
 ];
 
 for (const [command, expected] of MAIN) {
