@@ -16370,21 +16370,27 @@ function classifySegmentWithVerb(
     // name), and, where the shell may still glob the word, as its pattern.
     const gitPaths = guardedNameGitPaths(basename, args);
     const globbed = gitPaths.filter(patterned);
-    // Main's S3 reading (a name the shell still expands, on a line that spells
-    // `.git` indirectly) only where this segment holds an expansion: a `$` the
-    // shell reads as text (`'s/\.git$//'`) expands nothing, and a name with
-    // none is read literally above.
+    // Main's S3 reading on a line that spells `.git` indirectly: a relative
+    // name after a `cd` the text cannot place counts on that alone, as in
+    // main. A piece holding a `$` or backtick counts as a name the shell may
+    // still expand only where this segment expands something (a parameter or
+    // command substitution, an unquoted leading `~`, zsh's `=cmd`): a `$` the
+    // shell reads as text (`'s/\.git$//'`) expands nothing. Every piece is
+    // also read literally first.
     const shellExpands = segment.words.some(
       (word) =>
         word.substitutions.length > 0 ||
         word.text.includes("`") ||
+        (word.text.startsWith("~") && !word.exact) ||
+        (word.text.startsWith("=") && !word.quoted) ||
         word.text.split("").some((char, at) => char === "$" && !(word.literalDollars ?? []).includes(at)),
     );
-    const namesGitIndirectly = context.lineNamesGit === true && shellExpands;
+    const indirectPaths = shellExpands ? gitPaths : gitPaths.filter((path) => !/[$`]/u.test(path));
     const git =
       gitPaths.length === 0
         ? null
-        : (sedLiteralGitWrite(gitPaths, context.shellDir, namesGitIndirectly) ??
+        : (sedLiteralGitWrite(gitPaths, context.shellDir, false) ??
+          sedLiteralGitWrite(indirectPaths, context.shellDir, context.lineNamesGit === true) ??
           (globbed.length === 0 ? null : gitWriteRefinement([], globbed, context.shellDir, true, context.lineNamesGit === true)));
     // M3 (the coordinator's bar: an in-place spelling carries every class its
     // `-i` twin carries): where main reads the line as a read (`-Ei`, `-I`, a

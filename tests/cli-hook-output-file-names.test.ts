@@ -191,6 +191,30 @@ test("the classifier alone gives a .git name its class, and an in-place line's o
   assert.ok(classes("sed -i.APPROVAL.md p README.md").includes("policy.core"));
 });
 
+test("on a line that spells .git indirectly, both layers carry main 03c106ba's classes (an unfollowable cd, ~, =cmd)", () => {
+  // Each row: the line, main's hook classes, main's classifier classes (03c106ba, measured).
+  const rows: readonly (readonly [string, string[], string[]])[] = [
+    [`echo '.git'; cd "$D" && sed -i '' 'w config' f`, ["read.shell", "vcs.history.rewrite", "files.write.guarded"], ["read.shell", "vcs.history.rewrite"]],
+    [`echo '.git'; cd "$D" && sed -n 'w config' f`, ["read.shell", "vcs.history.rewrite", "account.credential", "files.write.guarded"], ["read.shell", "vcs.history.rewrite"]],
+    ["D=.git; cd $D && sed -i '' 'w config' f", ["read.shell", "vcs.history.rewrite"], ["read.shell", "vcs.history.rewrite"]],
+    ["echo '.git'; sed -i '' 's/a$/b/' f", ["read.shell", "vcs.history.rewrite", "files.write.guarded"], ["read.shell", "vcs.history.rewrite"]],
+    ["echo '.git'; cd ~/x && sed -i '' 'w config' f", ["read.shell", "vcs.history.rewrite"], ["read.shell", "vcs.history.rewrite"]],
+    ["echo '.git'; sed -i '' 'w ~/config' f", ["read.shell", "files.write.workspace"], ["read.shell", "files.write.workspace"]],
+    ["echo '.git'; sed -n 'w config' =ls", ["read.shell"], ["read.shell"]],
+  ];
+  const wrong: string[] = [];
+  for (const [line, hook, pure] of rows) {
+    const got = classes(line);
+    const result = classifyCommand(line, []);
+    const gotPure = result.ok ? [...result.classes] : [`REF:${result.code}`];
+    for (const cls of hook) if (!got.includes(cls)) wrong.push(`${line}: hook lacks ${cls}`);
+    for (const cls of pure) if (!gotPure.includes(cls)) wrong.push(`${line}: classifier lacks ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
+  // A name the shell expands keeps the git-dir class on such a line.
+  assert.ok(classes(`echo '.git'; sed -i '' "w $D/config" f`).includes("vcs.history.rewrite"));
+});
+
 test("an in-place spelling main reads as a read keeps main's every-word reading of its script", () => {
   // Main defb3f70's classes for these lines (main reads `-Ei` as a read): each is kept.
   const main: readonly (readonly [string, string[]])[] = [
