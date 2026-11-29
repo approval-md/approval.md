@@ -38,6 +38,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { classifyForHook } from "../src/cli/hook.js";
+import { classifyCommand } from "../src/core/command-class.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
 const base = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-output-file-names-")));
@@ -174,6 +175,16 @@ test("a name from the git directory, the credential rows or the guarded list tak
     if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test("the classifier alone gives a .git name its class, and an in-place line's option word counts too", () => {
+  // Without the hook's git-dir pass: the classifier's own `.git` reading of the name rule.
+  for (const line of ["sed -i '' 'w .git/config' README.md", "sed -i '' 's/a/b/w .git/hooks/pre-commit' README.md"]) {
+    const result = classifyCommand(line, []);
+    assert.ok(result.ok && result.classes.includes("vcs.history.rewrite"), `${line}: ${JSON.stringify(result)}`);
+  }
+  // "Anywhere on an in-place line" (L67634): a word that is no script and no file, a backup suffix here.
+  assert.ok(classes("sed -i.APPROVAL.md p README.md").includes("policy.core"));
 });
 
 test("an in-place spelling main reads as a read keeps main's every-word reading of its script", () => {
