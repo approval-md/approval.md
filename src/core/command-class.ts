@@ -5798,7 +5798,14 @@ export function readWriteTargets(bin: string, args: readonly string[]): string[]
   if (bin !== "sed" || mainRulesOnly) return named;
   // A sed script read from a file (`-f`, `--file`) may write any file; an
   // in-place edit's backup suffix names one more file per operand.
-  return [...named, ...sedBackups(args), ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : [])];
+  // An in-place edit writes each file sed reads, a word main took for an
+  // option too (`sed -i '' s/a/b/ -/../F`: BSD's options ended at the script).
+  return [
+    ...named,
+    ...sedBackups(args),
+    ...(sedEditsInPlace(args) ? sedFileOperands(args) : []),
+    ...(args.some(namesSedScriptFile) ? [SUBSTITUTION_SENTINEL] : []),
+  ];
 }
 
 /**
@@ -5843,32 +5850,33 @@ export function sedEditsInPlace(args: readonly string[]): boolean {
 }
 
 /**
- * The backups `sed -i SUFFIX` writes (the real-program differential: BSD
- * `sed -i -e 'w O' f` takes `-e` as the suffix and writes `f-e`): for each
- * operand `F`, `F` + the suffix, and where the suffix holds a `*`, GNU's
- * name with each `*` the file's own name, from the working folder and from
- * the file's. Only the LAST in-place option's suffix is written (review-a's
- * S1 on #729: BSD's `sed -i.a -i.b s/a/b/ f` writes `f.b` alone, and GNU
- * replaces its suffix at each `-i`), and the two programs read the words
- * apart, so both last suffixes are taken:
- * - BSD's options end at the first word that is no option, and its `-i` and
- *   `-I` take the next word when nothing is joined (`-i ''`, `-i -e`);
- *   every word from where its options end is a file, a `-` word too.
- * - GNU reads every word (getopt permutes); its suffix is the joined one
- *   (`-i.bak`, `--in-place=.bak`, `--in=.bak`), none for a bare `-i`, and
- *   the values of `-e` and `-f` are no files.
- * Every other word that is no option is taken for a file (over-included:
- * a script word too, since one reading's script is the other's file), so
- * the reading is one pass over the words for each program and the names
- * are the files times at most two suffixes.
+ * sed's words for files, and the last backup suffix each program writes:
+ * BSD's and GNU's readings of one argv, which differ (review-a's S1 on
+ * #729; the coordinator's read of the hook's sed passes). The classifier
+ * ({@link sedBackups}, {@link readWriteTargets}) and the hook's write
+ * landings ({@link sedFileOperands}) take the same reading, so they cannot
+ * disagree.
+ * - BSD's options end at the first word that is no option (or after `--`),
+ *   and its `-e`, `-f`, `-i` and `-I` take the next word when nothing is
+ *   joined (`-i ''`, `-i -e`). Every word from where its options end is a
+ *   file, a `-x`, `--` or `-e` word too (this Mac's sed edits each).
+ * - GNU reads every word (getopt permutes): the values of `-e` and `-f`
+ *   (joined, or the next word) are no files, `--` ends its options, and its
+ *   suffix is the joined one (`-i.bak`, `--in-place=.bak`, `--in=.bak`),
+ *   none for a bare `-i`.
+ * - Only the LAST in-place option's suffix is written (BSD's
+ *   `sed -i.a -i.b s/a/b/ f` writes `f.b` alone; GNU replaces its suffix at
+ *   each `-i`): each program's last.
+ * A script word is a file here too (over-included: one reading's script is
+ * the other's file). One pass over the words for each program.
  */
-function sedBackups(args: readonly string[]): string[] {
-  const operands = new Set<string>();
+function sedReading(args: readonly string[]): { files: string[]; bsd: string; gnu: string } {
+  const files = new Set<string>();
   let bsd = "";
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (arg === "--" || !arg.startsWith("-") || arg === "-") {
-      for (const word of args.slice(arg === "--" ? at + 1 : at)) operands.add(word);
+      for (const word of args.slice(arg === "--" ? at + 1 : at)) files.add(word);
       break;
     }
     const short = sedShortValue(arg);
@@ -5881,11 +5889,11 @@ function sedBackups(args: readonly string[]): string[] {
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at] as string;
     if (arg === "--") {
-      for (const word of args.slice(at + 1)) operands.add(word);
+      for (const word of args.slice(at + 1)) files.add(word);
       break;
     }
     if (!arg.startsWith("-") || arg === "-") {
-      operands.add(arg);
+      files.add(arg);
       continue;
     }
     const inPlace = sedInPlace(arg);
@@ -5894,9 +5902,31 @@ function sedBackups(args: readonly string[]): string[] {
       if (!arg.includes("=") && (spellsLongOption(arg, "--expression", 3) || spellsLongOption(arg, "--file", 3))) at += 1;
     } else if (sedShortValue(arg)?.rest === "") at += 1;
   }
+  return { files: [...files].filter((file) => file.length > 0 && file !== "-"), bsd, gnu };
+}
+
+/**
+ * The words a sed line may edit in place, under BSD's reading and GNU's
+ * ({@link sedReading}; a script word over-included): what the hook's write
+ * landings judge, the same words the classifier judges.
+ */
+export function sedFileOperands(args: readonly string[]): string[] {
+  return sedReading(args).files;
+}
+
+/**
+ * The backups `sed -i SUFFIX` writes (the real-program differential: BSD
+ * `sed -i -e 'w O' f` takes `-e` as the suffix and writes `f-e`): for each
+ * file `F` ({@link sedReading}), `F` + each program's last suffix, and where
+ * the suffix holds a `*`, GNU's name with each `*` the file's own name, from
+ * the working folder and from the file's. The names are the files times at
+ * most two suffixes.
+ */
+function sedBackups(args: readonly string[]): string[] {
+  const { files, bsd, gnu } = sedReading(args);
   const suffixes = [...new Set([bsd, gnu])].filter((suffix) => suffix.length > 0);
   if (suffixes.length === 0) return [];
-  return [...operands].filter((file) => file.length > 0 && file !== "-").flatMap((file) =>
+  return files.flatMap((file) =>
     suffixes.flatMap((suffix) => {
       if (!suffix.includes("*")) return [`${file}${suffix}`];
       const own = suffix.replaceAll("*", file.slice(file.lastIndexOf("/") + 1));

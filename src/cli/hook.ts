@@ -128,6 +128,7 @@ import {
   protectedPathClassReadings,
   protectedPathClasses,
   sedEditsInPlace,
+  sedFileOperands,
   SKILL_SCRIPT_RULE,
   SUBSTITUTION_SENTINEL,
   unionNameReadings,
@@ -5837,9 +5838,11 @@ export function refineWriteLandings(
     ) {
       // Every operand, the mode and the script included (over-included). A
       // recursive chmod of a word this pass cannot read stays guarded (lead
-      // ruling L62511, S-D; L62656).
-      writes.push(...operands);
-      for (const word of operands) changes.push({ word, kind: "write" });
+      // ruling L62511, S-D; L62656). Sed's are the classifier's file words
+      // ({@link sedFileOperands}): BSD's `-` words after its options end too.
+      const written = bin === "sed" ? [...new Set([...operands, ...sedFileOperands(shape.args)])] : operands;
+      writes.push(...written);
+      for (const word of written) changes.push({ word, kind: "write" });
     } else if (bin === "curl" || bin === "wget") {
       // Main's own reader of the output words (`fetchOutputs`), no new table.
       const outputs = fetchOutputs(bin, shape.args, shape.argFlags);
@@ -11689,9 +11692,10 @@ function resolvedPathClassesAsRead(
     } else if (WRITE_AFTER_FIRST_OPERAND.has(bin)) {
       for (const operand of operands.slice(1)) judgeWrite(operand);
     } else if (bin === "sed" && sedEditsInPlace(shape.args)) {
-      // The in-place reading the classifier gives (review-a's M1 on #729): BSD's `-I`, a GNU prefix.
-      const scripted = shape.args.some((arg) => arg === "-e" || arg === "-f");
-      for (const operand of scripted ? operands : operands.slice(1)) judgeWrite(operand);
+      // The classifier's in-place and file readings (review-a's M1 on #729,
+      // and the coordinator's read): BSD's `-I`, a GNU prefix, and every word
+      // either sed edits, the script word over-included.
+      for (const operand of sedFileOperands(shape.args)) judgeWrite(operand);
     } else if (bin === "dd") {
       for (const arg of shape.args) {
         if (arg.startsWith("of=")) judgeWrite(arg.slice(3));
