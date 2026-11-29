@@ -16534,15 +16534,17 @@ function classifySegmentWithVerb(
   // is a workspace write and `git stash show` a commit, and each still
   // writes the file it names. A read answers with it here; any other class
   // takes it beside its own protected scan below.
-  // A sed script's `w` files are read as main reads them, in a read alone
-  // (lead ruling L67634); a guarded name on a sed line, or on a git line
-  // with an output option, is {@link guardedNameWrite}'s, added beside the
-  // walk's answer ({@link addNamed}).
+  // A sed script's `w` files are read as main reads them, wherever main
+  // reads the line as a read (lead ruling L67634): a read, and an in-place
+  // spelling main took for one (`-Ei`, `-I`: M1's twins keep main's reading).
+  // A guarded name on a sed line, or on a git line with an output option, is
+  // {@link guardedNameWrite}'s, added beside the walk's answer ({@link addNamed}).
+  const mainReadsSed = basename === "sed" && !(hasFlag(args, ["--in-place"]) || args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--")));
   const outputs =
     mainRulesOnly || cls === GATE_SELF_CLASS
       ? []
       : [
-          ...(basename === "sed" && !cls.startsWith("read.") ? sedOwnWrites(args) : readWriteTargets(basename, args)),
+          ...(basename === "sed" && !cls.startsWith("read.") && !mainReadsSed ? sedOwnWrites(args) : readWriteTargets(basename, args)),
           ...(basename === "git" ? gitWriteTargets(args) : []),
         ];
   const outputWritten = outputs.length === 0 ? null : strictestProtectedWrite(outputs, protectedPaths, inexact, false, glob);

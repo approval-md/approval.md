@@ -93,6 +93,12 @@ const CORE: readonly string[] = [
   // A name completed by the line's own cd.
   "cd .claude && sed -n 'w settings.json' f",
   "cd .claude && sed -i 'b x w settings.json' ../README.md",
+  // A name glued to the letter before it, or with a backslash sed is handed.
+  "sed -n 'wAPPROVAL.md' f",
+  "sed -i '' 's/a/b/w.claude/settings.json' README.md",
+  "sed -n 'w APPROVAL\\.md' f",
+  // A name in the text, where the path it opens names nothing: the name's own class.
+  "sed -n 's/APPROVAL.md/x/p' f",
   // git with an output option: a name in any word.
   "git log --output=APPROVAL.md",
   "git log -p --output=out.txt -- APPROVAL.md",
@@ -138,6 +144,20 @@ test("a name from the git directory, the credential rows or the guarded list tak
   for (const [line, cls] of LISTS) {
     const got = classes(line);
     if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("an in-place spelling main reads as a read keeps main's every-word reading of its script", () => {
+  // Main defb3f70's classes for these lines (main reads `-Ei` as a read): each is kept.
+  const main: readonly (readonly [string, string[]])[] = [
+    ["sed -Ei $'1b x\\nw APPROVAL.md' README.md", ["policy.core", "read.shell", "policy.edit"]],
+    ["sed -Ei $'1b x\\x0aw APPROVAL.md' README.md", ["policy.core", "read.shell", "policy.edit"]],
+  ];
+  const wrong: string[] = [];
+  for (const [line, want] of main) {
+    const got = classes(line);
+    for (const cls of want) if (!got.includes(cls)) wrong.push(`${line}: ${got.join(",")} lacks ${cls}`);
   }
   assert.deepEqual(wrong, []);
 });
