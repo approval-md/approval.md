@@ -268,31 +268,31 @@ test("the w parse reads only a script that is the shell's bytes: a backslash kep
   assert.deepEqual(hook('sed -i "" "s/the old approval.md wording/new text/" README.md'), ["files.write.workspace"]);
 });
 
-test("a script word holding an expansion is not read by #729 at all: every pass answers what main answers", () => {
-  // A value can hold the delimiter, a backslash or a newline and move every
-  // part of a script (with T=$'y\n', GNU sed 4.9 ends `1a $T` at the newline
-  // and runs `;w APPROVAL.md`: the container wrote the file). So a script word
-  // with any `$` or backtick outside single quotes is parsed nowhere, and
-  // #729's own passes add nothing for it: each line below answers exactly as
-  // main defb3f70 does in this fixture (read from main's build). Where main
-  // misses the write the value makes, it is missed here too (the sed reader
-  // PR's), and nothing is added where main adds nothing.
+test("a script word with an expansion: its w targets read with the expansion opaque, where every expansion sits in a regex, replacement or y operand", () => {
+  // The rule (the coordinator after e2abe45d): a script with no expansion is
+  // parsed exactly. With an expansion, it is parsed with the expansion as
+  // opaque text only where each `$` and backtick sits inside a regex, a
+  // replacement or a y operand and no w file name holds one; any other place
+  // (a label, a comment, an a/i/c text, a command position, the flags, a w
+  // file name) keeps the every-word reading. In passes main has, main's own
+  // reading stays beside. A hostile value holding the delimiter, a backslash
+  // or a newline is outside the model (as main's `rg "$P"`).
+  // Main defb3f70's answer in this fixture, unchanged (the expansion sits in a
+  // regex or replacement, or the line is main's own reading):
   const asMain: Readonly<Record<string, string>> = {
-    // Not lighter than main: main's every-word reading of its own scripts.
     'sed -n "w ${X}APPROVAL.md" README.md': "policy.core,read.shell,files.write.guarded",
     'F=APPROVAL.md; sed -n "s/a/b/w $F" README.md': "read.shell,policy.core",
     'sed -n "s/a/b/w $F" README.md': "read.shell,files.write.guarded",
     'sed -n "/$P/w .claude/settings.json" README.md': "policy.core,read.shell,files.write.guarded",
     'sed -i "" "s/a/b/w $F" README.md': "files.write.workspace,files.write.guarded",
-    // Not heavier than main: an in-place script with an expansion (ba3e8b88 added policy.core to each).
-    'sed -i "" "s/a/$V/w APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
-    'sed -i "" "s/x/$V/;w APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
-    'sed -i "" "/$P/w .claude/settings.json" README.md': "files.write.workspace,files.write.guarded",
-    'sed -i "" "w ${X}APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
-    'sed -i "1a $T;w APPROVAL.md" README.md': "files.write.workspace,files.write.guarded",
-    'sed "1i $T;w APPROVAL.md" -e p README.md': "read.shell",
+    'sed -i "" "w $F" README.md': "files.write.workspace,files.write.guarded",
+    "sed -i '' \"s/foo $V/bar with words/\" README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' \"s/approval.md $V/new wording/\" README.md": "files.write.workspace,files.write.guarded",
+    "sed -i '' \"y/$A/xyz/;s/q/w/\" README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' 's#path = .*#path = \"'$P'/w\"#' README.md": "files.write.workspace,files.write.guarded",
     "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' notes.md": "files.write.workspace,files.write.guarded",
+    // A visible value holding the delimiter: the hook's resolved-word pass gives main's guarded (stated, not closed).
+    "V='x/w APPROVAL.md'; sed -i '' \"s/a/$V/\" README.md": "read.shell,files.write.workspace,files.write.guarded",
   };
   const changed: string[] = [];
   for (const [line, classes] of Object.entries(asMain)) {
@@ -301,8 +301,21 @@ test("a script word holding an expansion is not read by #729 at all: every pass 
     if (text !== classes) changed.push(`${line}: ${text} (main ${classes})`);
   }
   assert.deepEqual(changed, []);
-  // A literal script keeps its true class (M2/M3 kinds): the bytes are known.
+  // A w target the line shows takes its true class: literal beside an
+  // expansion in a regex or replacement (parsed), or a w file name with an
+  // expansion resolved by the hook (every-word), or an expansion elsewhere
+  // (every-word; with T=$'y\n', GNU sed 4.9 ends `1a $T` and runs `;w
+  // APPROVAL.md`: the container wrote it). Literal scripts likewise.
   holdAll([
+    ['F=APPROVAL.md; sed -i "" "w $F" README.md', "policy.core"],
+    ['F=APPROVAL.md; C=README.md; sed -i "" "w $F" $C', "policy.core"],
+    ['sed -i "" "s/a/$V/w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" "s/x/$V/;w APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "" "/$P/w .claude/settings.json" README.md', "policy.core"],
+    ['sed -i "" "w ${X}APPROVAL.md" README.md', "policy.core"],
+    ['sed -i "1a $T;w APPROVAL.md" README.md', "policy.core"],
+    ['sed "1i $T;w APPROVAL.md" -e p README.md', "policy.core"],
+    ['sed -i "" "# $C;w APPROVAL.md" README.md', "policy.core"],
     ["sed -i '' 's/a/b/w APPROVAL.md' README.md", "policy.core"],
     ['sed -i "" "s/a/b/;w APPROVAL.md" README.md', "policy.core"],
     ["sed 'w APPROVAL.md' -e p README.md", "policy.core"],
