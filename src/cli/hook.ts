@@ -2303,6 +2303,43 @@ function resolvedPath(candidate: string): string | null {
   }
 }
 
+/**
+ * The path as the volume itself stores it (`realpathSync.native`, the
+ * kernel's `realpath(3)`), or `null` where it does not resolve. Plan's VERDICT
+ * L67762 on #730, the lead's ruling L67764: the gate test compares paths the
+ * way the volume does. The volume is asked, path by path, not guessed from the
+ * platform: where it folds letter case or Unicode form (APFS and HFS+ by
+ * default) it answers `/Users/carter/private/x` and `/users/CARTER/Private/x`
+ * with the one name it holds; where it does not (ext4, a case-sensitive APFS)
+ * another spelling is another entry, or none, and nothing is folded.
+ */
+function diskPath(candidate: string): string | null {
+  try {
+    return realpathSync.native(candidate);
+  } catch {
+    return null;
+  }
+}
+
+/** `path` as the volume stores its deepest existing ancestor ({@link diskPath}), the rest joined back on; `null` where nothing resolves. */
+function diskLanding(path: string): string | null {
+  let current = path;
+  const tail: string[] = [];
+  for (;;) {
+    const real = diskPath(current);
+    if (real !== null) return tail.length === 0 ? real : join(real, ...tail);
+    const parent = dirname(current);
+    if (parent === current) return null;
+    tail.unshift(basename(current));
+    current = parent;
+  }
+}
+
+/** A path's spellings: as given, by its real path, and as the volume stores it ({@link diskPath}). */
+function pathForms(candidate: string): string[] {
+  return [...new Set([candidate, resolvedPath(candidate) ?? candidate, diskPath(candidate) ?? candidate])];
+}
+
 /** Is `candidate` a strict descendant of `root`, by path segment? */
 function isBelow(candidate: string, root: string): boolean {
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
@@ -5995,10 +6032,31 @@ export function refineWriteLandings(
    * the primary checkout's). Otherwise every directory given, as before.
    */
   const gateRoot = scope.spellFromGateRoot === true && scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
+  // Each side in every spelling, the volume's own among them (plan's L67762: `--dir` typed `private` where the disk holds `Private`).
+  const gateRootForms = gateRoot === null ? [] : pathForms(gateRoot);
   const insideGate = (path: string): boolean =>
-    gateRoot !== null && [path, resolvedPath(path) ?? path].some((form) => [gateRoot, resolvedPath(gateRoot) ?? gateRoot].some((root) => form === root || form.startsWith(root.endsWith("/") ? root : `${root}/`)));
-  const starts = gateRoot === null ? [...here] : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd])];
-  const startForms = [...new Set([...starts, ...starts.flatMap((each) => resolvedPath(each) ?? [])])];
+    gateRoot !== null && pathForms(path).some((form) => gateRootForms.some((root) => form === root || form.startsWith(root.endsWith("/") ? root : `${root}/`)));
+  /**
+   * S1 (plan's L67762, the lead's L67764): a shell standing inside a worktree
+   * under the gate's `.claude/worktrees/<name>/` stands in that worktree's
+   * workspace, as main and {@link tierOf} read it. The worktree's root is a
+   * start, so a relative word there is judged as written; its own `.claude`
+   * and `APPROVAL.md` stay guarded by their text, and a word that climbs out
+   * of it is spelled from the gate root (the longest start that holds it).
+   * Read by the volume's own path, so a link named like a worktree is the
+   * folder it points at, and the worktrees folder itself is no worktree.
+   */
+  const worktreeOf = (path: string): string | null => {
+    if (gateRoot === null) return null;
+    const trees = diskPath(join(gateRoot, ...WORKTREE_DIR));
+    const real = diskLanding(path);
+    if (trees === null || real === null || !real.startsWith(`${trees}${sep}`)) return null;
+    const name = real.slice(trees.length + 1).split(sep)[0];
+    return name === undefined || name.length === 0 ? null : join(trees, name);
+  };
+  const worktreeStarts = gateRoot === null ? [] : [...new Set(here.flatMap((each) => worktreeOf(each) ?? []))];
+  const starts = gateRoot === null ? [...here] : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd]), ...worktreeStarts];
+  const startForms = [...new Set(starts.flatMap((each) => pathForms(each)))];
   /** A set of directories, or `null` where the shell may stand somewhere this pass cannot name. */
   type Standing = string[] | null;
   // Past 64 directories the set is unknown, as `here` is: a line of many cds
@@ -6014,7 +6072,7 @@ export function refineWriteLandings(
   };
   // Each start by its real path too (build-2, shell-cwd): a shell standing in
   // a symlink to `.claude` writes into `.claude`, as a followed `cd lnk` does.
-  let standing: Standing = here.length === 0 || scope.shellCwdUnknown !== undefined ? null : [...new Set([...here, ...here.flatMap((each) => resolvedPath(each) ?? [])])];
+  let standing: Standing = here.length === 0 || scope.shellCwdUnknown !== undefined ? null : [...new Set(here.flatMap((each) => pathForms(each)))];
   /** Paths an `&&` step skipped (resume at the next `||` or separator) and an `||` step skipped (at the next `&&` or separator). */
   let skippedFailed: Standing = [];
   let skippedSucceeded: Standing = [];
@@ -6233,7 +6291,8 @@ export function refineWriteLandings(
       if (spelling.length === 0 || isAbsolute(spelling) || spelling.startsWith("~") || /[$`]/u.test(spelling)) continue;
       for (const dir of moved) {
         const landed = resolvePathSegments(dir, spelling);
-        const start = startForms.find((each) => landed === each || landed.startsWith(each.endsWith("/") ? each : `${each}/`));
+        // The longest start that holds it: a worktree's root before the gate root around it (S1).
+        const start = startForms.filter((each) => landed === each || landed.startsWith(each.endsWith("/") ? each : `${each}/`)).sort((a, b) => b.length - a.length)[0];
         const text = start === undefined ? landed : landed === start ? "." : landed.slice(start.length + (start.endsWith("/") ? 0 : 1));
         if (text !== spelling && !out.includes(text)) out.push(text);
       }
@@ -6349,7 +6408,7 @@ export function refineWriteLandings(
    * A word inside the gate takes those under it (`.approval` holds the log).
    */
   const knownGateRoot = scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
-  const gateForms = knownGateRoot === null ? [] : [...new Set([knownGateRoot, resolvedPath(knownGateRoot) ?? knownGateRoot])];
+  const gateForms = knownGateRoot === null ? [] : pathForms(knownGateRoot);
   let gateOrgans: { path: string; cls: string }[] | null = null;
   const organsOfGate = (): { path: string; cls: string }[] => {
     if (gateOrgans !== null) return gateOrgans;
@@ -6392,7 +6451,7 @@ export function refineWriteLandings(
   };
   /** The gate's organs a landing removes, moves or locks: all of them at the gate root or above it, those under it inside. */
   const organsUnder = (landed: string): { path: string; cls: string }[] => {
-    const forms = [...new Set([landed.replace(/\/+$/u, "") || "/", ...(/[*?[]/u.test(landed) ? [] : [resolvedPath(landed) ?? landed])])];
+    const forms = [...new Set([landed.replace(/\/+$/u, "") || "/", ...(/[*?[]/u.test(landed) ? [] : pathForms(landed))])];
     const found: { path: string; cls: string }[] = [];
     for (const gate of gateForms) {
       const ancestors: string[] = [];
@@ -6507,7 +6566,8 @@ export function refineWriteLandings(
     // Each stand's real path (its scope judged when outside the gate) and its lexical spelling.
     const readings: { from: string; physical: boolean; stand: string }[] = [];
     for (const stand of standing) {
-      const real = resolvedPath(stand) ?? stand;
+      // The volume's own spelling: a stand typed in another letter case is the same folder (plan's L67762).
+      const real = diskPath(stand) ?? resolvedPath(stand) ?? stand;
       for (const [from, physical] of [[real, true], [stand, false]] as const) {
         const known = readings.find((each) => each.from === from);
         if (known === undefined) readings.push({ from, physical, stand });
@@ -6524,6 +6584,14 @@ export function refineWriteLandings(
       let changed: string | null = null;
       let operandSeen = false;
       const landings: { word: string; absolute: string; tree: boolean }[] = [];
+      // S1: from inside a worktree under the gate's `.claude/worktrees`, a relative word that lands in the same
+      // worktree is its own workspace, as written; one that climbs out is spelled absolutely like any other.
+      const worktree = worktreeOf(from);
+      const staysInWorktree = (word: string, absolute: string): boolean => {
+        if (worktree === null || isAbsolute(word) || /[$`~]/u.test(word)) return false;
+        const landed = diskLanding(absolute.replace(/\/+$/u, "") || "/");
+        return landed !== null && (landed === worktree || landed.startsWith(`${worktree}${sep}`));
+      };
       const spell = (word: string): string | null => {
         let spelling = word;
         if (/[$`~]/u.test(word)) {
@@ -6543,6 +6611,7 @@ export function refineWriteLandings(
         const absolute = spell(arg);
         if (absolute === null) return arg;
         landings.push({ word: arg, absolute, tree: targetWords.includes(arg) });
+        if (staysInWorktree(arg, absolute)) return arg;
         if (absolute !== arg) {
           changed ??= absolute;
         }
