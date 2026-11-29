@@ -167,6 +167,10 @@ test("GNU's -l takes the rest of its word (BSD's -l takes none): both readings o
     ['sed -e p -le "w APPROVAL.md" README.md', "policy.core"],
     // GNU: -l i is no in-place word, so .md stays the last suffix.
     ["sed -i.md -li s/a/b/ APPROVAL", "policy.core"],
+    // GNU's -l N takes the next word, BSD's -l none: with any -l form, every word that is no option may be the script.
+    ["sed -n -l 'w APPROVAL.md' p README.md", "policy.core"],
+    ["sed -l 5 'w APPROVAL.md' README.md", "policy.core"],
+    ["sed --line-length 5 'w .approval/log/events.jsonl' README.md", "log.mutate"],
   ]);
 });
 
