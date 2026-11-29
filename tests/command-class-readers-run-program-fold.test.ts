@@ -217,7 +217,7 @@ const VISIBLE_VALUE_RUNS: readonly string[] = [
   'sed -n "${!A}p" README.md',
   'sed -n "${A[0]}p" README.md',
   'sed -n "${A[@]}p" README.md',
-  'sed -n "${A[$(x)]}p" README.md',
+  'sed -n "${A[$(date)]}p" README.md',
   'sed "s/x/${A/x/y}/" README.md',
   'sed -n "${A:-${B}}p" README.md',
   'sed -n "${A%${B}}p" README.md',
