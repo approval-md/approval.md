@@ -107,8 +107,7 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   ['sed -n "${A}~2p" README.md', "read.shell sed-read"],
   ['sed "${LINE}d" README.md', "read.shell sed-read"],
   ['sed -n "${A:-3}p" README.md', "read.shell sed-read"],
-  // A braced expansion ends at its matching brace (planted fault g06).
-  ['sed -n "${A%${B}}p" README.md', "read.shell sed-read"],
+  // A default of digits is a placeholder.
   ['sed -n "${N:-10}p" README.md', "read.shell sed-read"],
   ['sed -n "p;${A}p" README.md', "read.shell sed-read"],
   ['sed "s/a/b/;${N}q" README.md', "read.shell sed-read"],
@@ -121,9 +120,6 @@ const AS_MAIN: readonly (readonly [string, string])[] = [
   ['V=$(git describe); sed "s/x/$V/" README.md', "read.shell assignment | read.shell sed-read"],
   ['A=$B; sed -n "${A}p" README.md', "read.shell assignment | read.shell sed-read"],
   // Other braced forms with no name the line assigns, and no word but digits: a placeholder, as main.
-  ['sed -n "${!A}p" README.md', "read.shell sed-read"],
-  ['sed -n "${A[0]}p" README.md', "read.shell sed-read"],
-  ['sed -n "${A[@]}p" README.md', "read.shell sed-read"],
   ['sed -n "${V:-3}p" README.md', "read.shell sed-read"],
   ['sed "s/x/${V%.*}/" README.md', "read.shell sed-read"],
   // Operator forms on a name the line does not assign stay read.
@@ -216,8 +212,19 @@ const VISIBLE_VALUE_RUNS: readonly string[] = [
   'sed -n "${A[0]:-1e ./x;#}p" README.md',
   'sed "s/a/${X:-$B}/" README.md',
   'sed "s/x/${A//x/y}/" README.md',
-  // A form this reader does not know.
+  // The allowlist (coordinator's last word): any body outside it is refused, assigned or not.
   'sed -n "${A@Q}p" README.md',
+  'sed -n "${!A}p" README.md',
+  'sed -n "${A[0]}p" README.md',
+  'sed -n "${A[@]}p" README.md',
+  'sed -n "${A[$(x)]}p" README.md',
+  'sed "s/x/${A/x/y}/" README.md',
+  'sed -n "${A:-${B}}p" README.md',
+  'sed -n "${A%${B}}p" README.md',
+  'sed -n "${A%x;y}p" README.md',
+  'sed -n "${#A}e ./x" README.md',
+  'sed -n "${#A[0]}p" README.md',
+  'sed -n "${!A}e ./x" README.md',
 ];
 
 /** The npm config verb (fold): an option word of unknown arity before the subcommand or the verb may take the next word. */
