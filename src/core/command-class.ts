@@ -2112,10 +2112,17 @@ interface CredentialOutcome {
  * gate's directory rather than a read of the material.
  */
 function credentialWritesOnly(basename: string, args: readonly string[]): boolean {
-  const inPlaceSed =
+  const mainInPlace =
     basename === "sed" &&
     (hasFlag(args, ["--in-place"]) ||
       args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--")));
+  // M3 (#729, the coordinator's bar: an in-place spelling carries every class
+  // its `-i` twin carries): `-Ei`, `-I` and a `--in-place` prefix edit in
+  // place as `-i` does, so their words are writes too. A rule main has not:
+  // off in main's pass, which joins the line (main's credential read rides beside).
+  const twinInPlace = basename === "sed" && !mainInPlace && !mainRulesOnly && sedEditsInPlace(args);
+  if (twinInPlace) markGlobWriteFired();
+  const inPlaceSed = mainInPlace || twinInPlace;
   const gitPathWrite = basename === "git" && gitWritesNamedPathsOnly(args);
   return CREDENTIAL_WRITE_BINS.includes(basename) || inPlaceSed || gitPathWrite;
 }

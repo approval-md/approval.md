@@ -257,11 +257,13 @@ test("main's every-word reading of a read's script stays (the boundary: main's p
   assert.deepEqual(wrong, []);
 });
 
-test("M3: every in-place spelling of the env file carries what its -i twin carries", () => {
-  for (const spelling of ["-Ei", "-nEi", "-ri", "-zi", "-E -i", "--in-place -E"]) {
-    const got = classes(`sed ${spelling} s/a/b/ .approval/env`);
-    const twin = classes("sed -i s/a/b/ .approval/env");
-    for (const cls of twin) assert.ok(got.includes(cls), `${spelling}: ${got.join(",")} lacks ${cls}`);
+test("M3: every in-place spelling carries what its -i twin carries (the env file, a computed name)", () => {
+  for (const file of [".approval/env", '"APPROVAL$S"', ".claude/settings.json"]) {
+    const twin = classes(`sed -i s/a/b/ ${file}`);
+    for (const spelling of ["-Ei", "-nEi", "-ri", "-zi", "-I", "-E -i", "--in-place -E"]) {
+      const got = classes(`sed ${spelling} s/a/b/ ${file}`);
+      for (const cls of twin) assert.ok(got.includes(cls), `${spelling} ${file}: ${got.join(",")} lacks ${cls}`);
+    }
   }
 });
 
