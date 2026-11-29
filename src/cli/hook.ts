@@ -2304,6 +2304,43 @@ function resolvedPath(candidate: string): string | null {
   }
 }
 
+/**
+ * The path as the volume itself stores it (`realpathSync.native`, the
+ * kernel's `realpath(3)`), or `null` where it does not resolve. Plan's VERDICT
+ * L67762 on #730, the lead's ruling L67764: the gate test compares paths the
+ * way the volume does. The volume is asked, path by path, not guessed from the
+ * platform: where it folds letter case or Unicode form (APFS and HFS+ by
+ * default) it answers `/Users/carter/private/x` and `/users/CARTER/Private/x`
+ * with the one name it holds; where it does not (ext4, a case-sensitive APFS)
+ * another spelling is another entry, or none, and nothing is folded.
+ */
+function diskPath(candidate: string): string | null {
+  try {
+    return realpathSync.native(candidate);
+  } catch {
+    return null;
+  }
+}
+
+/** `path` as the volume stores its deepest existing ancestor ({@link diskPath}), the rest joined back on; `null` where nothing resolves. */
+function diskLanding(path: string): string | null {
+  let current = path;
+  const tail: string[] = [];
+  for (;;) {
+    const real = diskPath(current);
+    if (real !== null) return tail.length === 0 ? real : join(real, ...tail);
+    const parent = dirname(current);
+    if (parent === current) return null;
+    tail.unshift(basename(current));
+    current = parent;
+  }
+}
+
+/** A path's spellings: as given, by its real path, and as the volume stores it ({@link diskPath}). */
+function pathForms(candidate: string): string[] {
+  return [...new Set([candidate, resolvedPath(candidate) ?? candidate, diskPath(candidate) ?? candidate])];
+}
+
 /** Is `candidate` a strict descendant of `root`, by path segment? */
 function isBelow(candidate: string, root: string): boolean {
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
@@ -4263,6 +4300,22 @@ export interface WriteScopeContext {
    * names, and what `$CLAUDE_PROJECT_DIR` in a hook command means (S2).
    */
   gateRoot?: string | undefined;
+  /**
+   * Why the directory the SHELL stands in cannot be placed, where the harness
+   * should have said and did not (build-2, shell-cwd): Claude Code's event
+   * `cwd` absent or relative. A relative write then lands
+   * where this hook cannot see, so it is the guarded write; an absolute one
+   * is placed as before. Absent: the shell's directory is known.
+   */
+  shellCwdUnknown?: string | undefined;
+  /**
+   * The shell's directory is the event's `cwd`, which may lie in a folder of
+   * the gate (build-2, shell-cwd): a relative word is spelled again from
+   * {@link gateRoot}, as an on-line `cd` is. Absent (a harness that names the
+   * directory per call, `hook classify`, a direct caller): the directories
+   * the pass is given are its starts, as before.
+   */
+  spellFromGateRoot?: boolean | undefined;
 }
 
 /** A policy that does not opt in, or no policy at all: the list and unreadable targets only. */
@@ -4299,6 +4352,10 @@ export const WRITE_UNREADABLE_RULE = "write-unreadable";
 export const WRITE_OUT_OF_SCOPE_RULE = "write-out-of-scope";
 /** The rule an entry for a resolved spelling's own class reports (review-b, CLAIMS L61530). */
 export const WRITE_RESOLVED_RULE = "write-resolved-landing";
+/** A delete, move or lock of the gate root, or of a folder that holds a guarded path (review-a's M1 on #730). */
+export const WRITE_GATE_ANCESTOR_RULE = "write-gate-ancestor";
+/** A relative path from a shell outside the gate, judged as its absolute spelling too (review-a's S2 on #730). */
+export const WRITE_OUTSIDE_TWIN_RULE = "write-outside-twin";
 
 /** Every rule this pass writes, so a caller can tell its entries from the classifier's. */
 export const WRITE_LANDING_RULES: readonly string[] = [
@@ -4951,6 +5008,8 @@ function resolveWriteWord(
     vars: Map<string, LineVariable>;
     cwd: string;
     env: NodeJS.ProcessEnv;
+    /** The shell may stand in more than one directory (an event `cwd` beside the hook's): `$PWD` is not one value. */
+    pwdUnknown?: boolean;
   },
   depth = 0,
   asAssigned = false,
@@ -5003,7 +5062,9 @@ function resolveWriteWord(
         } else {
           const value =
             name === "PWD"
-              ? line.cwd
+              ? line.pwdUnknown === true
+                ? undefined
+                : line.cwd
               : name === "HERMES_HOME"
                 ? (line.env["APPROVAL_HERMES_HOME"] ?? line.env["HERMES_HOME"])
                 : line.env[name];
@@ -5426,7 +5487,12 @@ export function refineWriteLandings(
     return answer;
   };
   const start = cwds.find((each) => isAbsolute(each)) ?? cwds[0] ?? "/";
-  const line = { shapes, vars: lineVariables(shapes), cwd: start, env };
+  // Build-2, shell-cwd (review-a's read of #730): where the event names the
+  // shell's directory beside the hook's own, `$PWD` is the shell's, not the
+  // hook's, and this resolver holds one value: unread, so a write through it
+  // is the unreadable one (never lighter than reading the hook's directory).
+  const pwdUnknown = scope.spellFromGateRoot === true && new Set(cwds.filter((each) => isAbsolute(each))).size > 1;
+  const line = { shapes, vars: lineVariables(shapes), cwd: start, env, pwdUnknown };
   /**
    * A word resolved for the classes its spellings earn (S1 of #709): as
    * {@link resolveWriteWord} reads it, and where that is unreadable, with the
@@ -5443,7 +5509,9 @@ export function refineWriteLandings(
   };
 
   let here = [...new Set(cwds.filter((each) => isAbsolute(each)))];
-  let cwdUnknown = here.length === 0;
+  // Build-2, shell-cwd: where the harness should have said where the shell
+  // stands and did not, a relative word lands nowhere this pass can name.
+  let cwdUnknown = here.length === 0 || scope.shellCwdUnknown !== undefined;
   /** What earlier segments changed: each path and everything under it. */
   const changed: string[] = [];
   /** `changed`, each path folded segment by segment, mapped to its spelling. */
@@ -6250,9 +6318,44 @@ export function refineWriteLandings(
   // pass cannot follow (an unread word, `cd -`, `popd`) stops it: the line
   // keeps today's answer, a relative write after it guarded as unreadable.
   // -------------------------------------------------------------------------
-  /** The directories the line may start in: a word that lands at one of them was judged as written. */
-  const starts = [...here];
-  const startForms = [...new Set([...starts, ...starts.flatMap((each) => resolvedPath(each) ?? [])])];
+  /**
+   * The directories the classifier's text reads a relative word from: a word
+   * that lands at one of them was judged as written. Build-2, shell-cwd (the
+   * lead's ruling L67527): the gate root where the caller knows it, never the
+   * shell's own directory. The shell may stand elsewhere (Claude Code's event
+   * `cwd` after a `cd` in an earlier call, or the hook's own directory in a
+   * folder of the gate), and a guarded name is matched by its text, so a word
+   * written from there is spelled again from the root, as a `cd` on the line
+   * is: after `cd .claude` in an earlier call, `echo x > settings.json` is
+   * `.claude/settings.json`. The hook's directory stays a start where it is
+   * not inside the gate root (a linked worktree's session, whose policy is
+   * the primary checkout's). Otherwise every directory given, as before.
+   */
+  const gateRoot = scope.spellFromGateRoot === true && scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
+  // Each side in every spelling, the volume's own among them (plan's L67762: `--dir` typed `private` where the disk holds `Private`).
+  const gateRootForms = gateRoot === null ? [] : pathForms(gateRoot);
+  const insideGate = (path: string): boolean =>
+    gateRoot !== null && pathForms(path).some((form) => gateRootForms.some((root) => form === root || form.startsWith(root.endsWith("/") ? root : `${root}/`)));
+  /**
+   * S1 (plan's L67762, the lead's L67764): the worktree under the gate's
+   * `.claude/worktrees/<name>/` that holds `path`, as main and
+   * {@link tierOf} read it, or `null`. Read by the volume's own path, so a
+   * link named like a worktree is the folder it points at, and the worktrees
+   * folder itself is no worktree. (The spelling from the gate root already
+   * reads `.claude/worktrees/<name>/x` as that worktree's own file, its
+   * `.claude` and `APPROVAL.md` guarded; the absolute twin below is what
+   * did not.)
+   */
+  const worktreeOf = (path: string): string | null => {
+    if (gateRoot === null) return null;
+    const trees = diskPath(join(gateRoot, ...WORKTREE_DIR));
+    const real = diskLanding(path);
+    if (trees === null || real === null || !real.startsWith(`${trees}${sep}`)) return null;
+    const name = real.slice(trees.length + 1).split(sep)[0];
+    return name === undefined || name.length === 0 ? null : join(trees, name);
+  };
+  const starts = gateRoot === null ? [...here] : [gateRoot, ...(insideGate(hookCwd) ? [] : [hookCwd])];
+  const startForms = [...new Set(starts.flatMap((each) => pathForms(each)))];
   /** A set of directories, or `null` where the shell may stand somewhere this pass cannot name. */
   type Standing = string[] | null;
   // Past 64 directories the set is unknown, as `here` is: a line of many cds
@@ -6266,7 +6369,9 @@ export function refineWriteLandings(
     const joined = [...new Set([...a, ...b])];
     return joined.length > 64 ? null : joined;
   };
-  let standing: Standing = here.length === 0 ? null : [...here];
+  // Each start by its real path too (build-2, shell-cwd): a shell standing in
+  // a symlink to `.claude` writes into `.claude`, as a followed `cd lnk` does.
+  let standing: Standing = here.length === 0 || scope.shellCwdUnknown !== undefined ? null : [...new Set(here.flatMap((each) => pathForms(each)))];
   /** Paths an `&&` step skipped (resume at the next `||` or separator) and an `||` step skipped (at the next `&&` or separator). */
   let skippedFailed: Standing = [];
   let skippedSucceeded: Standing = [];
@@ -6492,9 +6597,26 @@ export function refineWriteLandings(
     }
     return out;
   };
-  /** Is this spelling one whose direct write the classifier may class above a workspace write? Text only. */
+  /**
+   * A spelling as one shell word: quoted whole, or, where it holds a pattern
+   * character, quoted around each one so the pattern stays one (build-2,
+   * shell-cwd: `s*.json` written from `.claude` is the pattern
+   * `.claude/s*.json`, as a quoted `"s*.json"` would be a literal name; read
+   * as the pattern, the stricter).
+   */
+  const shellWord = (text: string): string =>
+    /[*?[]/u.test(text) ? text.split(/([*?[\]])/u).map((part, at) => (at % 2 === 1 ? part : part.length === 0 ? "" : quote(part))).join("") : quote(text);
+  /**
+   * Is this spelling one whose direct write the classifier may class above a
+   * workspace write? Text, and, where words are spelled from the gate root
+   * (the shell's own directory a folder of it), a pattern by the classifier's
+   * own reading of it.
+   */
   const guardedSpelling = (text: string): boolean =>
-    protectedPathClass(text, protectedPaths) !== null || isCredentialPath(text) || mayNameGitDirectory(text);
+    protectedPathClass(text, protectedPaths) !== null ||
+    isCredentialPath(text) ||
+    mayNameGitDirectory(text) ||
+    (gateRoot !== null && /[*?[]/u.test(text) && (movedLineClasses(`true >> ${shellWord(text)}`, text)?.length ?? 1) > 0);
   const movedLines = new Map<string, ResolvedClass[] | null>();
   /** A synthetic line's classes, its words spelled from the line's start; `null` where the classifier refuses it. */
   const movedLineClasses = (text: string, path: string): ResolvedClass[] | null => {
@@ -6536,8 +6658,8 @@ export function refineWriteLandings(
       for (const each of found) if (!out.some((known) => known.cls === each.cls)) out.push(each);
     };
     const guarded = (word: string): string[] => fromStart(word, at).filter(guardedSpelling);
-    for (const word of shape.writes) for (const spelling of guarded(word)) add(redirectClasses(`true >> ${quote(spelling)}`, spelling));
-    for (const word of shape.reads) for (const spelling of guarded(word)) add(redirectClasses(`true < ${quote(spelling)}`, spelling));
+    for (const word of shape.writes) for (const spelling of guarded(word)) add(redirectClasses(`true >> ${shellWord(spelling)}`, spelling));
+    for (const word of shape.reads) for (const spelling of guarded(word)) add(redirectClasses(`true < ${shellWord(spelling)}`, spelling));
     if (shape.bin === null) return out;
     // Each argv word the pass reads as written, spelled from the start where
     // that is guarded; a `key=value` word (`of=`, `--output=`) by its value.
@@ -6568,6 +6690,260 @@ export function refineWriteLandings(
       // no path to it, a mode or a script): each such word is judged as a
       // write, the strictest reading of a path the program may be handed.
       for (const word of replaced) add(redirectClasses(`true >> ${quote(word.replace(/^-{0,2}[A-Za-z][A-Za-z0-9_-]*=/u, ""))}`, word));
+    }
+    return out;
+  };
+
+  /**
+   * Review-a's M1 on #730: the gate root is a folder like any other to the
+   * classifier's text, so a delete, a move or a lock of it, or of a folder
+   * above it, from wherever the shell stands (`rm -rf gate` from its parent,
+   * `rm -rf ..` from `.claude`, `mv /abs/gate x`) named no guarded path and
+   * was a workspace write, though it removes the policy and the log at once.
+   * Such a word takes the classes of the guarded paths it holds: the gate's
+   * organs (`APPROVAL.md`, the log, and those of `.approval`, `.claude` and
+   * `.github/workflows` the disk shows), and the policy's own protected paths.
+   * A word inside the gate takes those under it (`.approval` holds the log).
+   */
+  const knownGateRoot = scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
+  const gateForms = knownGateRoot === null ? [] : pathForms(knownGateRoot);
+  let gateOrgans: { path: string; cls: string }[] | null = null;
+  const organsOfGate = (): { path: string; cls: string }[] => {
+    if (gateOrgans !== null) return gateOrgans;
+    gateOrgans = [];
+    if (knownGateRoot === null) return gateOrgans;
+    const always = ["APPROVAL.md", ".approval/log/events.jsonl"];
+    const seen = [".approval/env", ".approval/QUEUE.md", ".approval/attestation.json", ".claude/settings.json", ".claude/settings.local.json", ".github/workflows"];
+    const declared = protectedPaths.map((entry) => (typeof entry === "string" ? entry : entry.path).replace(/\/+$/u, "")).filter((path) => path.length > 0 && !isAbsolute(path) && !path.startsWith("~"));
+    for (const path of [...always, ...seen.filter((each) => existsSync(join(knownGateRoot, each))), ...declared]) {
+      const cls = protectedPathClass(path, protectedPaths) ?? (isCredentialPath(path) ? "account.credential" : null);
+      if (cls !== null && !gateOrgans.some((each) => each.path === path)) gateOrgans.push({ path, cls });
+    }
+    return gateOrgans;
+  };
+  /** One glob segment as a regular expression: `*`, `?` and a bracket within one name; a leading `.` only by name. */
+  const segmentPattern = (segment: string): RegExp => {
+    let out = "";
+    for (let at = 0; at < segment.length; at += 1) {
+      const char = segment[at] as string;
+      if (char === "*") out += "[^/]*";
+      else if (char === "?") out += "[^/]";
+      else if (char === "[") {
+        const close = segment.indexOf("]", at + 2);
+        if (close === -1) out += "\\[";
+        else {
+          const body = segment.slice(at + 1, close).replace(/^[!^]/u, "^").replace(/\\/gu, "\\\\");
+          out += `[${body}]`;
+          at = close;
+        }
+      } else out += char.replace(/[.+^${}()|\\]/gu, "\\$&");
+    }
+    return new RegExp(`^${segment.startsWith(".") ? "" : "(?!\\.)"}${out}$`, "u");
+  };
+  /** Does the absolute spelling `landed` name `path` (by text, or as a pattern the shell expands to it)? */
+  const namesPath = (landed: string, path: string): boolean => {
+    if (!/[*?[]/u.test(landed)) return landed === path;
+    const want = landed.split("/");
+    const have = path.split("/");
+    return want.length === have.length && want.every((segment, at) => (/[*?[]/u.test(segment) ? segmentPattern(segment).test(have[at] as string) : segment === have[at]));
+  };
+  /** The gate's organs a landing removes, moves or locks: all of them at the gate root or above it, those under it inside. */
+  const organsUnder = (landed: string): { path: string; cls: string }[] => {
+    const forms = [...new Set([landed.replace(/\/+$/u, "") || "/", ...(/[*?[]/u.test(landed) ? [] : pathForms(landed))])];
+    const found: { path: string; cls: string }[] = [];
+    for (const gate of gateForms) {
+      const ancestors: string[] = [];
+      for (let up = gate; ; up = dirname(up)) {
+        ancestors.push(up);
+        if (dirname(up) === up) break;
+      }
+      for (const form of forms) {
+        if (ancestors.some((each) => namesPath(form, each))) return organsOfGate();
+        const prefix = gate.endsWith("/") ? gate : `${gate}/`;
+        if (!form.startsWith(prefix)) continue;
+        const inside = form.slice(prefix.length);
+        for (const organ of organsOfGate()) {
+          const parts = organ.path.split("/");
+          for (let depth = 1; depth < parts.length; depth += 1) {
+            if (namesPath(inside, parts.slice(0, depth).join("/")) && !found.includes(organ)) found.push(organ);
+          }
+        }
+      }
+    }
+    return found;
+  };
+  /** Every absolute spelling of a word from where the shell stands: `$PWD` as each stand, a relative word from each. */
+  const landingsFrom = (word: string, at: number): string[] => {
+    if (word.length === 0 || standing === null) return [];
+    const stands = standing;
+    let spellings = [word];
+    const pwd = /^\$(?:\{PWD\}|PWD)(?=\/|$)/u.exec(word);
+    if (pwd !== null) spellings = stands.map((stand) => `${stand}${word.slice(pwd[0].length)}`);
+    else if (/[$`~]/u.test(word)) {
+      const resolved = resolvedOrAssigned(word, at);
+      if ("unreadable" in resolved) return [];
+      spellings = resolved.spellings;
+    }
+    const out: string[] = [];
+    for (const spelling of spellings) {
+      if (spelling.length === 0 || /[$`]/u.test(spelling)) continue;
+      const absolute = isAbsolute(spelling) ? [resolvePathSegments(spelling)] : spelling.startsWith("~") ? [] : stands.map((stand) => resolvePathSegments(stand, spelling));
+      for (const each of absolute) if (!out.includes(each)) out.push(each);
+    }
+    return out;
+  };
+  const gateAncestorClasses = (shape: CommandSegmentShape, at: number, segment: ClassifiedSegment | null, changes: readonly { word: string; kind: string }[], intoDirs: readonly IntoDir[]): ResolvedClass[] => {
+    if (knownGateRoot === null || shape.bin === null) return [];
+    const bin = basename(shape.bin);
+    const words: string[] = [];
+    // find's own start points are read below: its other words are tests and their values.
+    for (const change of bin === "find" ? [] : changes) {
+      if (change.kind === "remove") words.push(change.word);
+      else if (change.kind === "move" && !intoDirs.some((each) => each.dir === change.word)) words.push(change.word);
+    }
+    const ended = shape.args.indexOf("--");
+    const operands = shape.args.filter((arg, index) => arg.length > 0 && ((ended !== -1 && index > ended) || (!arg.startsWith("-") && arg !== "--")));
+    if (bin === "chmod" || bin === "chown" || bin === "chgrp") words.push(...operands);
+    if (bin === "rsync" && shape.args.some((arg) => arg.startsWith("--delete") || arg === "--remove-source-files")) words.push(...operands);
+    // A find that deletes everything under its start points (no test narrows it: `find gate -delete`).
+    if (bin === "find" && segment !== null && segment.class.startsWith("files.delete")) {
+      const firstTest = shape.args.findIndex((arg) => arg.startsWith("-") || arg === "(" || arg === "!");
+      const starts = firstTest === -1 ? shape.args : shape.args.slice(0, firstTest);
+      if (shape.args.slice(starts.length).every((arg) => ["-delete", "-depth", "-xdev", "-mount"].includes(arg))) words.push(...starts);
+    }
+    const out: ResolvedClass[] = [];
+    for (const word of new Set(words)) {
+      for (const landed of landingsFrom(word, at)) {
+        for (const organ of organsUnder(landed)) {
+          if (!out.some((each) => each.cls === organ.cls)) out.push({ cls: organ.cls, rule: WRITE_GATE_ANCESTOR_RULE, path: landed, why: `${word} lands at ${landed}, which holds ${organ.path}` });
+        }
+      }
+    }
+    return out;
+  };
+  /**
+   * Review-a's S2 on #730: from a shell outside the gate, a relative delete,
+   * move, copy or lock answers as its absolute spelling does (`rm -rf src` in
+   * another project is `rm -rf /abs/other/src`, out of scope; `cp
+   * id_ed25519 k` in `~/.ssh` copies the key). The segment is classified again
+   * with each relative operand spelled absolutely, the scratch roots known; a
+   * line the classifier refuses so adds nothing (the word may be no path to it).
+   *
+   * Each place the shell stands is read twice when a link makes two of it, and
+   * the strictest reading stands: from its real path, as the kernel walks a
+   * relative operand (`..` through a link is the physical parent), and from its
+   * lexical spelling. The scope (out of scope, scratch) is judged from the real
+   * path alone and only outside the gate: a lexical spelling lands nowhere
+   * (`/var/tmp/a` lands in the scratch root `/private/var/tmp`), and inside the
+   * gate a delete's absolute spelling is out of scope by rm's own rule while the
+   * relative one is the workspace delete it is. Every other class a reading
+   * finds (the policy, the log, a credential, the guarded list) counts from
+   * every reading, inside the gate or out.
+   *
+   * The guarded list is judged per landing, from every reading, and never
+   * skipped: each operand's absolute spelling, and each target directory the
+   * classifier's own parser reads (`copyTargetDirectories`: `-tDIR`, `-vt DIR`,
+   * `--targ DIR`). The write pass judges its own words from the gate root,
+   * which is not always this reading's landing (`cp --targ ../gate/.claude x`
+   * from a project beside the gate), so no word is taken as judged there. A
+   * copy's source and a word that climbs out of the gate
+   * (`../../.ssh/id_ed25519`) are judged here too. A target directory is also
+   * judged as a tree written there. A delete stays off the list, as point 7
+   * rules for the write pass and for the absolute twin alike: its absolute
+   * spelling answers by scope (`files.delete.out_of_scope`), counted above.
+   */
+  const TWIN_BINS: ReadonlySet<string> = new Set(["rm", "rmdir", "unlink", "shred", "mv", "cp", "ln", "install", "chmod", "chown", "chgrp", "rsync", "touch", "truncate"]);
+  const twinContext = { scratchRoots: resolveScratchRoots(hookCwd, env) };
+  const twinLines = new Map<string, readonly string[] | null>();
+  const scopeClass = (cls: string): boolean => /^files\.(?:write|delete)\.(?:out_of_scope|scratch)$/u.test(cls);
+  const inGateForm = (form: string): boolean => gateForms.some((gate) => form === gate || form.startsWith(gate.endsWith("/") ? gate : `${gate}/`));
+  const outsideTwinClasses = (shape: CommandSegmentShape, at: number): ResolvedClass[] => {
+    if (knownGateRoot === null || shape.bin === null || standing === null) return [];
+    const bin = basename(shape.bin);
+    if (!TWIN_BINS.has(bin)) return [];
+    // Each stand's real path (its scope judged when outside the gate) and its lexical spelling.
+    const readings: { from: string; physical: boolean; stand: string }[] = [];
+    for (const stand of standing) {
+      // The volume's own spelling: a stand typed in another letter case is the same folder (plan's L67762).
+      const real = diskPath(stand) ?? resolvedPath(stand) ?? stand;
+      for (const [from, physical] of [[real, true], [stand, false]] as const) {
+        const known = readings.find((each) => each.from === from);
+        if (known === undefined) readings.push({ from, physical, stand });
+        else if (physical) known.physical = true;
+      }
+    }
+    const out: ResolvedClass[] = [];
+    const ended = shape.args.indexOf("--");
+    // The target directories as the classifier reads them (every spelling of `-t` and `--target-directory`).
+    const targetWords = bin === "cp" || bin === "mv" || bin === "ln" || bin === "install" ? copyTargetDirectories(shape.args) : [];
+    for (const { from, physical, stand } of readings.slice(0, 16)) {
+      const inside = inGateForm(from);
+      const scoped = physical && !inside;
+      let changed: string | null = null;
+      let operandSeen = false;
+      const landings: { word: string; absolute: string; tree: boolean }[] = [];
+      // S1: from inside a worktree under the gate's `.claude/worktrees`, a relative word that lands in the same
+      // worktree is its own workspace, as written; one that climbs out is spelled absolutely like any other.
+      const worktree = worktreeOf(from);
+      const staysInWorktree = (word: string, absolute: string): boolean => {
+        if (worktree === null || isAbsolute(word) || /[$`~]/u.test(word)) return false;
+        const landed = diskLanding(absolute.replace(/\/+$/u, "") || "/");
+        return landed !== null && (landed === worktree || landed.startsWith(`${worktree}${sep}`));
+      };
+      const spell = (word: string): string | null => {
+        let spelling = word;
+        if (/[$`~]/u.test(word)) {
+          const resolved = resolvedOrAssigned(word, at);
+          if ("unreadable" in resolved || resolved.spellings.length !== 1) return null;
+          spelling = resolved.spellings[0] as string;
+        }
+        if (spelling.length === 0 || spelling.startsWith("~") || /[$`]/u.test(spelling)) return null;
+        return isAbsolute(spelling) ? spelling : resolvePathSegments(from, spelling) + (spelling.endsWith("/") ? "/" : "");
+      };
+      const argv = shape.args.map((arg, index) => {
+        const operand = arg.length > 0 && ((ended !== -1 && index > ended) || (!arg.startsWith("-") && arg !== "--"));
+        if (!operand) return arg;
+        const first = !operandSeen;
+        operandSeen = true;
+        if (first && (bin === "chmod" || bin === "chown" || bin === "chgrp")) return arg;
+        const absolute = spell(arg);
+        if (absolute === null) return arg;
+        landings.push({ word: arg, absolute, tree: targetWords.includes(arg) });
+        if (staysInWorktree(arg, absolute)) return arg;
+        if (absolute !== arg) {
+          changed ??= absolute;
+        }
+        return absolute;
+      });
+      for (const word of targetWords) {
+        const absolute = spell(word);
+        if (absolute !== null && !landings.some((each) => each.word === word)) landings.push({ word, absolute, tree: true });
+      }
+      // The guarded list, as each absolute spelling's own landing judges it (`~/.ssh/id_ed25519`); a delete stays off it (point 7).
+      for (const { absolute, tree } of LANDING_DELETE_EVERY.has(bin) ? [] : landings) {
+        if (/[*?[]/u.test(absolute)) continue;
+        for (const mode of tree ? [false, true] : [false]) {
+          const landing = judgeWriteLanding(absolute, scope, guard, mode);
+          if (landing.kind !== "guarded") continue;
+          const cls = landing.rule === WRITE_UNREADABLE_RULE ? DECISION_B_UNREADABLE_CLASS : WRITE_GUARDED_CLASS;
+          if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: absolute, why: `from ${from}, ${landing.why}` });
+          break;
+        }
+      }
+      if (changed === null) continue;
+      const text = [quote(shape.bin), ...argv.map(quote)].join(" ");
+      let found = twinLines.get(text);
+      if (found === undefined) {
+        // As the segment's own answer is read ({@link ownAnswer}): the classifier, then the write scope.
+        const plain = refineWriteScope(classifyCommandInThisReading(text, protectedPaths, twinContext), resolveWriteRoots(knownGateRoot), knownGateRoot, memo.writeTarget).result;
+        found = plain.ok ? plain.segments.map((each) => each.class).filter((cls) => !cls.startsWith("read.") && cls !== "files.write.workspace" && cls !== GATE_SELF_CLASS) : null;
+        twinLines.set(text, found);
+      }
+      const how = `from ${stand}${from === stand ? "" : ` (${physical ? "its real path" : "as spelled"} ${from})`} it is \`${text.slice(0, 160)}\``;
+      for (const cls of found ?? []) {
+        if (!scoped && scopeClass(cls)) continue;
+        if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: changed, why: how });
+      }
     }
     return out;
   };
@@ -6819,6 +7195,12 @@ export function refineWriteLandings(
         path: found.path,
         note: `${found.rule}: after a cd this hook follows, a word of \`${host}\` lands at ${found.path}, which is ${found.cls} as a plain spelling, so the segment is also ${found.cls}`,
       });
+    }
+
+    // Review-a's M1 and S2 on #730: the gate root or a folder above it, and the absolute twin from outside the gate.
+    for (const found of [...gateAncestorClasses(shape, index, segment, changes, intoDirs), ...outsideTwinClasses(shape, index)]) {
+      if (result.classes.includes(found.cls) || findings.some((each) => each.unit === index && each.cls === found.cls)) continue;
+      findings.push({ unit: index, text: host, cls: found.cls, rule: found.rule, path: found.path, note: `${found.rule}: ${found.why ?? found.path}, so \`${host}\` is also ${found.cls}` });
     }
 
     for (const found of patternWordClasses(shape, index, segment)) {
@@ -7562,15 +7944,42 @@ function classifyForHookAsRead(
   // it raises as the write it is, and the history-rewrite and write-scope
   // passes do not lower or narrow it again.
   const gitWrites = refineGitDirWrites(classified, cwd, landings.disk.entry, landings.disk.gitDirLandings, landings.disk.gitTrees);
-  const pushed = refinePushRepo(gitWrites.result, cwd, command);
-  const rewritten = refineRewrite(pushed.result, cwd);
+  // Build-2, shell-cwd (review-a's M2 on #730): a push is re-read in every
+  // directory the shell may stand in (each one's facts, the strictest), and a
+  // rewrite is lowered to a local commit only where every such directory
+  // lowers it, and never where the shell's directory is not known: from
+  // another checkout the hook's own unpushed branch says nothing.
+  const shellRepoDirs = credentialCwds.filter((each) => isAbsolute(each));
+  const pushed = refinePushRepo(gitWrites.result, [cwd, ...shellRepoDirs], command);
+  let rewritten = refineRewrite(pushed.result, cwd);
+  if (
+    rewritten.notes.length > 0 &&
+    (writeScope.shellCwdUnknown !== undefined || shellRepoDirs.some((each) => JSON.stringify(refineRewrite(pushed.result, each).result) !== JSON.stringify(rewritten.result)))
+  ) {
+    rewritten = { result: pushed.result, notes: [] };
+  }
   const scratched = refineScratchDelete(rewritten.result, roots);
-  const scoped = refineReadScope(scratched.result, readRoots, cwd);
+  // Build-2, shell-cwd: a relative read is scoped from each directory the
+  // shell may stand in (the envelope's `cwd` beside the hook's, where it is a
+  // directory: one that is not is the write pass's unknown directory, and a
+  // read there cannot run); a segment a pass already raised is not read
+  // again, so the strictest stands.
+  const shellDirs = credentialCwds.filter((each) => isAbsolute(each) && isDirectoryHere(each));
+  const scoped = shellDirs.reduce(
+    (acc, from) => {
+      const next = refineReadScope(acc.result, readRoots, from);
+      return { result: next.result, notes: [...acc.notes, ...next.notes] };
+    },
+    refineReadScope(scratched.result, readRoots, cwd),
+  );
   // APRV-402. Its roots are not `readRoots`: a read scope is a read notion and
   // must not become a write authorization, so this pass asks its own question
   // of the working directory and the scratch roots. Last in the chain because
   // it is the narrowest, and because nothing after it would re-read a segment
   // it has already tightened.
+  // The write scope from where the shell stands is the write-landing pass's:
+  // a relative write is spelled again from the gate root there and judged
+  // against the write roots (build-2, shell-cwd).
   const written = refineWriteScope(scoped.result, resolveWriteRoots(cwd), cwd, landings.writeTarget);
   // APRV-502. Touches only the two skill-script rules, which no pass above
   // reads, so its place in the chain changes nothing for any other segment.
@@ -11080,6 +11489,16 @@ function describeToolCallNow(
     // session's directory somewhere the hook process is not. It only adds.
     const credentialCwds =
       shellCwd === null && isAbsolute(input.cwd) && input.cwd !== cwd ? [input.cwd] : [];
+    // Build-2, shell-cwd (the lead's ruling L67527): that `cwd` is where the
+    // shell stands, so every relative word is judged from it too (the write
+    // pass spells it again from the gate root). Where the harness should have
+    // said and did not, the shell's directory is unknown: fail closed.
+    const shellUnknown = shellCwd === null ? unplacedShellCwd(adapter, input) : null;
+    const callScope: WriteScopeContext = {
+      ...writeScope,
+      ...(shellUnknown === null ? {} : { shellCwdUnknown: shellUnknown }),
+      ...(shellCwd === null && adapter.kind !== "codex" && adapter.kind !== "hermes" ? { spellFromGateRoot: true } : {}),
+    };
     const refined = classifyForHook(
       raw,
       protectedPaths,
@@ -11088,7 +11507,7 @@ function describeToolCallNow(
       callGate.shell,
       credentialCwds,
       adapter.kind === "claude-code" && toolPolicy?.defaults?.unclassified_command === "abstain",
-      writeScope,
+      callScope,
       globListings,
     );
     const classified = refined.result;
@@ -11377,6 +11796,39 @@ function describeToolCallNow(
     // `allow` says which checkout it authorized (APRV-124).
     notes: [...(gated.protectedPath ? [fileTierNote(gated)] : []), ...gated.landingNotes],
   };
+}
+
+/** Is this absolute path a directory on this disk (a link to one included)? */
+function isDirectoryHere(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why the directory the shell stands in cannot be placed from this event, or
+ * `null` when it can (build-2, shell-cwd). Only for a harness whose event
+ * `cwd` IS the shell's directory and that always sends it: Claude Code (and
+ * the Agent SDK recipe, which fills it in), Cursor (`Shell` carries `cwd`),
+ * Grok Build, and Muse when its call carries no `workdir` (its `cwd` is the
+ * session root the command runs in). There an absent or relative `cwd` is a
+ * malformed event, and the strict answer is to place no relative word. Muse
+ * with a relative `workdir` runs in a directory no field names. An absolute
+ * `cwd` that is not a directory here is placed as reported: no shell stands
+ * in it, so a relative word there writes nothing this hook must name (and
+ * every class from the hook's own directory stays). Codex binds its own
+ * directory and Hermes refuses an unbound call before this.
+ */
+function unplacedShellCwd(adapter: HarnessAdapter, input: HookInput): string | null {
+  if (adapter.kind === "codex" || adapter.kind === "hermes") return null;
+  if (adapter.shellCwdKey !== undefined && Object.hasOwn(input.toolInput, adapter.shellCwdKey)) {
+    return `the call's \`${adapter.shellCwdKey}\` is not an absolute path, so the directory the command runs in is not known`;
+  }
+  if (input.cwd.length === 0) return "the event carries no `cwd`, so the directory the shell stands in is not known";
+  if (!isAbsolute(input.cwd)) return `the event's \`cwd\` (${JSON.stringify(input.cwd)}) is not an absolute path, so the directory the shell stands in is not known`;
+  return null;
 }
 
 /**
