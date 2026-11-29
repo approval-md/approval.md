@@ -290,6 +290,9 @@ test("a piece that is a link takes its real file's class (hook), an attached nam
     // Past a cd the pass cannot follow, a relative name is not left unchecked.
     ['cd "$D" && sed -n \'w out\' f', "files.write.guarded"],
     ["cd $D && sed -i '' 's/a/b/' f", "files.write.guarded"],
+    // ... where main's own answer has no ask (the link pass's own; planted fault n19).
+    ["D=.claude; cd $D && sed -i -e s/a/b/ settings.json", "files.write.guarded"],
+    ["cd -P .claude && sed -i -e s/a/b/ settings.json", "files.write.guarded"],
   ];
   for (const [line, cls] of rows) {
     const got = classes(line);
