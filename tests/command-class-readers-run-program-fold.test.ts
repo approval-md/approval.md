@@ -39,7 +39,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { classifyCommand } from "../src/core/command-class.js";
+import { classifyCommand, commandSegmentShapes } from "../src/core/command-class.js";
 import { cpuSeconds, runner } from "./cost-runner.js";
 
 const CLI_ENTRY = fileURLToPath(new URL("../src/cli/main.js", import.meta.url));
@@ -542,4 +542,14 @@ test("second verdict through the built hook: M1's lines allow, an e script stays
     if (verdict !== "allow") wrong.push(`${command}: ${verdict}, expected allow`);
   }
   assert.deepEqual(wrong, []);
+});
+
+test("second verdict: a word the shell may still glob or expand keeps its quoted spelling in a synthetic line", () => {
+  // A raw `plain/*.md` beside a resolved word put a live glob back into the
+  // resolved-word pass's line, where no listing narrows it (the write-landings
+  // test "two glob readers on one line" caught it). Only a word with no
+  // unquoted glob, brace or zsh pattern character is spelled as the line does.
+  const shapes = commandSegmentShapes(`sed -n "1,\${E}p" plain/*.md ~/x '*.md' {a,b} x^y $C`);
+  assert.ok(shapes !== null);
+  assert.deepEqual(shapes[0]?.argSpellings, ["-n", '"1,${E}p"', null, null, "'*.md'", null, null, "$C"]);
 });
