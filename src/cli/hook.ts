@@ -6469,24 +6469,46 @@ export function refineWriteLandings(
    * move, copy or lock answers as its absolute spelling does (`rm -rf src` in
    * another project is `rm -rf /abs/other/src`, out of scope; `cp
    * id_ed25519 k` in `~/.ssh` copies the key). The segment is classified again
-   * with each relative operand spelled from each such stand, the scratch
-   * roots known; a line the classifier refuses so adds nothing (the word may
-   * be no path to it).
+   * with each relative operand spelled absolutely, the scratch roots known; a
+   * line the classifier refuses so adds nothing (the word may be no path to it).
+   *
+   * Each place the shell stands is read twice when a link makes two of it, and
+   * the strictest reading stands: from its real path, as the kernel walks a
+   * relative operand (`..` through a link is the physical parent), and from its
+   * lexical spelling. The scope (out of scope, scratch) is judged from the real
+   * path alone and only outside the gate: a lexical spelling lands nowhere
+   * (`/var/tmp/a` lands in the scratch root `/private/var/tmp`), and inside the
+   * gate a delete's absolute spelling is out of scope by rm's own rule while the
+   * relative one is the workspace delete it is. Every other class a reading
+   * finds (the policy, the log, a credential, the guarded list) counts from
+   * every reading, inside the gate or out.
    */
   const TWIN_BINS: ReadonlySet<string> = new Set(["rm", "rmdir", "unlink", "shred", "mv", "cp", "ln", "install", "chmod", "chown", "chgrp", "rsync", "touch", "truncate"]);
   const twinContext = { scratchRoots: resolveScratchRoots(hookCwd, env) };
-  const twinLines = new Map<string, ResolvedClass[] | null>();
+  const twinLines = new Map<string, readonly string[] | null>();
+  const scopeClass = (cls: string): boolean => /^files\.(?:write|delete)\.(?:out_of_scope|scratch)$/u.test(cls);
+  const inGateForm = (form: string): boolean => gateForms.some((gate) => form === gate || form.startsWith(gate.endsWith("/") ? gate : `${gate}/`));
   const outsideTwinClasses = (shape: CommandSegmentShape, at: number): ResolvedClass[] => {
     if (knownGateRoot === null || shape.bin === null || standing === null) return [];
     const bin = basename(shape.bin);
     if (!TWIN_BINS.has(bin)) return [];
-    const inGate = (dir: string): boolean => [dir, resolvedPath(dir) ?? dir].some((form) => gateForms.some((gate) => form === gate || form.startsWith(gate.endsWith("/") ? gate : `${gate}/`)));
-    const outside = standing.filter((stand) => !inGate(stand)).slice(0, 8);
+    // Each stand's real path (its scope judged when outside the gate) and its lexical spelling.
+    const readings: { from: string; physical: boolean; stand: string }[] = [];
+    for (const stand of standing) {
+      const real = resolvedPath(stand) ?? stand;
+      for (const [from, physical] of [[real, true], [stand, false]] as const) {
+        const known = readings.find((each) => each.from === from);
+        if (known === undefined) readings.push({ from, physical, stand });
+        else if (physical) known.physical = true;
+      }
+    }
     const out: ResolvedClass[] = [];
     const ended = shape.args.indexOf("--");
-    let operandSeen = false;
-    for (const stand of outside) {
+    for (const { from, physical, stand } of readings.slice(0, 16)) {
+      const inside = inGateForm(from);
+      const scoped = physical && !inside;
       let changed: string | null = null;
+      let operandSeen = false;
       const spelledAbsolutely: string[] = [];
       const argv = shape.args.map((arg, index) => {
         const operand = arg.length > 0 && ((ended !== -1 && index > ended) || (!arg.startsWith("-") && arg !== "--"));
@@ -6501,36 +6523,35 @@ export function refineWriteLandings(
           spelling = resolved.spellings[0] as string;
         }
         if (spelling.startsWith("~") || /[$`]/u.test(spelling)) return arg;
-        // From the stand's real path, as the kernel walks it (`/var/tmp` is `/private/var/tmp`, a scratch root).
-        const absolute = isAbsolute(spelling) ? spelling : resolvePathSegments(resolvedPath(stand) ?? stand, spelling) + (spelling.endsWith("/") ? "/" : "");
+        const absolute = isAbsolute(spelling) ? spelling : resolvePathSegments(from, spelling) + (spelling.endsWith("/") ? "/" : "");
         if (absolute !== arg) {
           changed ??= absolute;
           spelledAbsolutely.push(absolute);
         }
         return absolute;
       });
-      operandSeen = false;
       if (changed === null) continue;
       const text = [quote(shape.bin), ...argv.map(quote)].join(" ");
       let found = twinLines.get(text);
       if (found === undefined) {
         // As the segment's own answer is read ({@link ownAnswer}): the classifier, then the write scope.
         const plain = refineWriteScope(classifyCommandInThisReading(text, protectedPaths, twinContext), resolveWriteRoots(knownGateRoot), knownGateRoot, memo.writeTarget).result;
-        found = plain.ok
-          ? plain.segments
-              .filter((each) => !each.class.startsWith("read.") && each.class !== "files.write.workspace" && each.class !== GATE_SELF_CLASS)
-              .map((each) => ({ cls: each.class, rule: WRITE_OUTSIDE_TWIN_RULE, path: changed as string, why: `from ${stand} it is \`${text.slice(0, 160)}\`` }))
-          : null;
+        found = plain.ok ? plain.segments.map((each) => each.class).filter((cls) => !cls.startsWith("read.") && cls !== "files.write.workspace" && cls !== GATE_SELF_CLASS) : null;
         twinLines.set(text, found);
       }
-      for (const each of found ?? []) if (!out.some((known) => known.cls === each.cls)) out.push(each);
-      // The guarded list, as the absolute spelling's own landing judges it (`~/.ssh/id_ed25519`).
+      const how = `from ${stand}${from === stand ? "" : ` (${physical ? "its real path" : "as spelled"} ${from})`} it is \`${text.slice(0, 160)}\``;
+      for (const cls of found ?? []) {
+        if (!scoped && scopeClass(cls)) continue;
+        if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: changed, why: how });
+      }
+      // Outside the gate, the guarded list as the absolute spelling's own landing judges it (`~/.ssh/id_ed25519`); inside, the write pass judges it.
+      if (inside) continue;
       for (const absolute of spelledAbsolutely) {
         if (/[*?[]/u.test(absolute)) continue;
         const landing = judgeWriteLanding(absolute, scope);
         if (landing.kind !== "guarded") continue;
         const cls = landing.rule === WRITE_UNREADABLE_RULE ? DECISION_B_UNREADABLE_CLASS : WRITE_GUARDED_CLASS;
-        if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: absolute, why: `from ${stand}, ${landing.why}` });
+        if (!out.some((known) => known.cls === cls)) out.push({ cls, rule: WRITE_OUTSIDE_TWIN_RULE, path: absolute, why: `from ${from}, ${landing.why}` });
       }
     }
     return out;
