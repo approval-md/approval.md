@@ -16097,7 +16097,21 @@ function classifySegmentWithVerb(
   const outputWritten = outputs.length === 0 ? null : strictestProtectedWrite(outputs, protectedPaths, inexact, false, glob);
   if (outputWritten !== null) markGlobWriteFired();
   if (outputWritten !== null && cls.startsWith("read.")) {
-    return { ok: true, class: outputWritten.surface, rule: "protected-path", path: outputWritten.path, ...besideProtected(outputWritten.surface, [outputWritten]) };
+    // This answer comes before main's `.git` reading of git's own words
+    // (below), which main reaches for a git read: its class rides beside
+    // (review-a's N1 on #729: `git log --output .approval/log/*` kept
+    // `vcs.history.rewrite`, from a glob that may name `.git`).
+    const gitDir =
+      basename === "git"
+        ? gitWriteRefinement(writeTargets, gitWriteTargets(args), context.shellDir, true, context.lineNamesGit === true, (word) =>
+            organParent.git.has(word) || dotGlobNamesGit(word, inexact, glob) || splicedNamesGit(word, inexact, glob),
+          )
+        : null;
+    if (gitDir !== null && protectedRank(gitDir.class) < protectedRank(outputWritten.surface)) {
+      return { ok: true, class: gitDir.class, rule: gitDir.rule, path: gitDir.path, ...besideProtected(gitDir.class, [outputWritten]) };
+    }
+    const besideGit = gitDir === null ? [] : [{ class: gitDir.class, rule: gitDir.rule, path: gitDir.path }];
+    return { ok: true, class: outputWritten.surface, rule: "protected-path", path: outputWritten.path, ...besideProtected(outputWritten.surface, [outputWritten], "protected-path", besideGit) };
   }
   // A writer's `--option=value` (`eslint --output-file=F`, `tsc --outFile=F`,
   // `tar --create --file=F`): the value is judged as the same word spelled
