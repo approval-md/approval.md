@@ -41,7 +41,15 @@ import { cpuSeconds, runner, scaledBound, spelling } from "./cost-runner.js";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-copy-unknown-cost-")));
 after(() => rmSync(scratch, { recursive: true, force: true }));
-process.env["HOME"] = join(scratch, "home");
+// HOME is the scratch folder and the project sits inside it. The hook's write
+// pass guards a write into ANOTHER user's home (`guardedEntryOf` in
+// `core/write-scope.ts`: a path under a child of `/Users` or `/home` that is
+// not under HOME), so with HOME elsewhere the answer followed where the
+// temporary folder is: `files.write.guarded` beside the workspace write where
+// it is under `/Users/<name>` or `/home/<name>` (a TMPDIR set there), not
+// where it is `/tmp` or `/var/folders` (CI). With the project under HOME
+// every runner reads the same line, and main 5c7b9a03 answers it as this does.
+process.env["HOME"] = scratch;
 mkdirSync(join(scratch, "home"), { recursive: true });
 delete process.env["CDPATH"];
 const PROJECT = join(scratch, "proj");
@@ -98,7 +106,8 @@ function leastAt(bytes: number, answer: (command: string) => string): { least: n
 
 for (const [name, answer, bound, expected] of [
   ["classifyCommand", classifyAnswer, BOUND_CLASSIFY_S, "files.write.workspace"],
-  ["the hook", hookAnswer, BOUND_HOOK_S, "files.write.workspace,files.write.guarded"],
+  // Main 5c7b9a03's answer for this line, with the project under HOME, on macOS and on Linux.
+  ["the hook", hookAnswer, BOUND_HOOK_S, "files.write.workspace"],
 ] as const) {
   test(`cost: \`cp --zzz w0 w1 …\` at 16 KiB through ${name} is within its bound, and 32 KiB costs at most ${String(DOUBLING_BOUND)} times as much`, () => {
     const half = leastAt(16 * 1024, answer);
