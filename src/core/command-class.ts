@@ -14080,6 +14080,16 @@ export function inertLandingPair(into: string, name: string, protectedPaths: rea
   return inert !== null && inertDirectory(into.replace(/\/+$/u, ""), inert) && inertName(name, inert);
 }
 
+/**
+ * The class {@link organDestination} reads for a PLAIN landing (no pattern:
+ * the reading `plain` is given where {@link copyLandings}' answer is
+ * scanned), without marking the GLOB-WRITE flag. Exported for the inert
+ * test's harvest, which holds every left-out landing to no class here too.
+ */
+export function organDestinationOfLanding(path: string): string | null {
+  return organDestinationRule(path, () => false, defaultGlobReading())?.surface ?? null;
+}
+
 /** A kept path (`cp --parents`) with at least one component, every one inert, the last an inert name. */
 function inertTail(kept: string, inert: InertLandings): boolean {
   const parts = kept.split("/").filter((part) => part.length > 0);
