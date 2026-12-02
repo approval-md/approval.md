@@ -16,11 +16,13 @@
  *
  * How it is held: each line at 16 KiB under a fixed bound stretched by the
  * runner's factor (main is past it by a wide margin, the fix far under it),
- * and the same line at 32 KiB at most {@link DOUBLING_BOUND} times the 16 KiB
- * line (linear is 2, the square 4). Each is read once untimed and then
- * {@link ROUNDS} times, each round a distinct spelling of the option, and the
- * least reading is judged. CPU time, not wall-clock time. Hermetic: HOME and
- * the project are fixture folders; no line is run.
+ * and the same line at 64 KiB at most {@link GROWTH_BOUND} times the 16 KiB
+ * line: two doublings, so linear is 4 and the square 16. Each size is read
+ * once untimed and then in rounds, the 16 KiB and the 64 KiB readings taking
+ * turns so a slow spell of the runner falls on both, each round a distinct
+ * spelling of the option, and the least reading of each size is judged. CPU
+ * time, not wall-clock time. Hermetic: HOME and the project are fixture
+ * folders; no line is run.
  */
 
 import assert from "node:assert/strict";
@@ -67,17 +69,70 @@ const PROTECTED: readonly ProtectedPathEntry[] = [{ path: ".github/workflows/", 
 const BOUND_CLASSIFY_S = 1.5;
 const BOUND_HOOK_S = 4;
 
-/** The most the 32 KiB line may cost of the 16 KiB line: linear is 2, the square 4. */
-const DOUBLING_BOUND = 2.5;
+/**
+ * The most the 64 KiB line may cost of the 16 KiB line: four times the bytes,
+ * so linear is 4 and the square 16. One doubling against a bound of 2.5 read
+ * up to 2.46 on CI's shared runner for a linear line (#732's runs).
+ *
+ * Measured, six lines, ten runs of this file each (min to max of a line's
+ * ratio): a laptop on node 26, 3.62 to 4.43; on node 20, 2.67 to 4.65; Linux
+ * node 22 in a container beside a busy `yes`, 3.19 to 4.71, and limited to two
+ * CPUs, 3.20 to 4.78. Main read the same lines from 4 to 16 KiB at 12.0 to
+ * 14.8 (5c7b9a03, all three shapes; 710d7966, the two `.` shapes), where the
+ * quadratic part is smaller than at 16 to 64 KiB. Eight sits 40% above the
+ * largest linear reading and a third under main's least.
+ */
+const GROWTH_BOUND = 8;
 
-/** Timed readings of each line after one untimed; the least is judged. */
+/** Timed readings of the 16 KiB line after one untimed; the least is judged. */
 const ROUNDS = 5;
 
-/** `cp --zz<letter> w0 w1 …` while the line stays within `bytes`. */
-function line(bytes: number, k: number): string {
-  let text = `cp --zz${spelling("z", k)}`;
+/**
+ * Timed readings of the 64 KiB line, taken in the first rounds beside the
+ * 16 KiB ones: all of them through `classifyCommand`, fewer through the hook,
+ * whose 64 KiB reading takes about a CPU second.
+ */
+const ROUNDS_LARGE_CLASSIFY = 5;
+const ROUNDS_LARGE_HOOK = 3;
+
+/**
+ * The shapes held, each `head(option)` then `word(i)` for i = 0, 1, … while
+ * the line stays within the bytes, with its own bounds (CPU s at 16 KiB,
+ * before the runner's factor) for `classifyCommand` and for the hook.
+ *
+ * - `cp --zzz w0 w1 …`: see {@link BOUND_CLASSIFY_S}.
+ * - `cp --zzz ./w0 ./w1 …` and `cp --parents --zzz d0/./f0.txt …`: a `.`
+ *   component, which every scan of a landing drops, made every operand a
+ *   destination that was not inert, and the landings the square of the
+ *   words again (review-a's lane on #732). A laptop, node 26, 16 KiB: `./w`
+ *   0.05 and 0.49 (classifyCommand, hook) with the fix, 10.4 and 11.0 on
+ *   main 710d7966; `--parents d/./f` 0.04 and 0.31 with the fix, 3.07 and
+ *   3.23 on main. The `--parents` hook bound is under main's figure by
+ *   less than the others, so its doubling check is what holds it there.
+ */
+const SHAPES: readonly {
+  label: string;
+  head: (option: string) => string;
+  word: (index: number) => string;
+  classify: number;
+  hook: number;
+}[] = [
+  { label: "cp --zzz w0 w1 …", head: (option) => `cp ${option}`, word: (index) => ` w${String(index)}`, classify: BOUND_CLASSIFY_S, hook: BOUND_HOOK_S },
+  { label: "cp --zzz ./w0 ./w1 …", head: (option) => `cp ${option}`, word: (index) => ` ./w${String(index)}`, classify: 1.5, hook: 4 },
+  {
+    label: "cp --parents --zzz d0/./f0.txt …",
+    head: (option) => `cp --parents ${option}`,
+    word: (index) => ` d${String(index)}/./f${String(index)}.txt`,
+    classify: 1,
+    hook: 2,
+  },
+];
+
+/** A shape's line at `bytes`, its unknown option spelled `--zz<letter>` for round `k`. */
+function line(bytes: number, k: number, shape: (typeof SHAPES)[number] = SHAPES[0]!): string {
+  let text = shape.head(`--zz${spelling("z", k)}`);
   for (let index = 0; ; index += 1) {
-    const word = ` w${String(index)}`;
+    const word = shape.word(index);
     if (Buffer.byteLength(text + word) > bytes) return text;
     text += word;
   }
@@ -93,34 +148,67 @@ function hookAnswer(command: string): string {
   return result.ok ? result.classes.join(",") : `REF:${result.code}`;
 }
 
-/** The least of {@link ROUNDS} readings of the line at `bytes`, after one untimed, and its answer. */
-function leastAt(bytes: number, answer: (command: string) => string): { least: number; answers: Set<string> } {
-  const answers = new Set([answer(line(bytes, 0))]);
-  let least = Number.POSITIVE_INFINITY;
+/**
+ * The least reading, per call, of the shape's line at 16 KiB and at 64 KiB,
+ * and every answer. Each size is read once untimed; then each round reads the
+ * 16 KiB line and, in the first `largeRounds` rounds, the 64 KiB line beside
+ * it, so the two sizes share whatever the runner is doing. A reading is
+ * `batch` calls of the round's line, timed together: a call that takes a few
+ * CPU ms alone (the `.` shapes through `classifyCommand` take about 10) would
+ * let a collection or a scheduler tick move the ratio by a quarter.
+ */
+function leastPair(
+  answer: (command: string) => string,
+  shape: (typeof SHAPES)[number],
+  batch: number,
+  largeRounds: number,
+): { small: number; large: number; answers: Set<string> } {
+  const answers = new Set([answer(line(SMALL, 0, shape)), answer(line(LARGE, 0, shape))]);
+  const reading = (command: string): number =>
+    cpuSeconds(() => {
+      for (let call = 0; call < batch; call += 1) answers.add(answer(command));
+    }) / batch;
+  let small = Number.POSITIVE_INFINITY;
+  let large = Number.POSITIVE_INFINITY;
   for (let k = 1; k <= ROUNDS; k += 1) {
-    const command = line(bytes, k);
-    least = Math.min(least, cpuSeconds(() => void answers.add(answer(command))));
+    small = Math.min(small, reading(line(SMALL, k, shape)));
+    if (k <= largeRounds) large = Math.min(large, reading(line(LARGE, k, shape)));
   }
-  return { least, answers };
+  return { small, large, answers };
 }
 
-for (const [name, answer, bound, expected] of [
-  ["classifyCommand", classifyAnswer, BOUND_CLASSIFY_S, "files.write.workspace"],
-  // Main 5c7b9a03's answer for this line, with the project under HOME, on macOS and on Linux.
-  ["the hook", hookAnswer, BOUND_HOOK_S, "files.write.workspace"],
-] as const) {
-  test(`cost: \`cp --zzz w0 w1 …\` at 16 KiB through ${name} is within its bound, and 32 KiB costs at most ${String(DOUBLING_BOUND)} times as much`, () => {
-    const half = leastAt(16 * 1024, answer);
-    const whole = leastAt(32 * 1024, answer);
-    const ratio = whole.least / half.least;
-    console.log(
-      `# cost-line: CPUNKNOWN ${name}: ${half.least.toFixed(3)} CPU s at 16 KiB (the least of ${String(ROUNDS)}; bound ${scaledBound(bound).toFixed(2)}); ` +
-        `32 KiB ${whole.least.toFixed(3)}, ratio ${ratio.toFixed(2)} of ${String(DOUBLING_BOUND)}; ${runner().line}`,
-    );
-    assert.deepEqual([...half.answers, ...whole.answers].filter((each) => each !== expected), []);
-    assert.ok(half.least < scaledBound(bound), `${name}: ${half.least.toFixed(3)} CPU s at 16 KiB, bound ${scaledBound(bound).toFixed(2)}; ${runner().line}`);
-    assert.ok(ratio < DOUBLING_BOUND, `${name}: 32 KiB is ${ratio.toFixed(2)} times 16 KiB (${whole.least.toFixed(3)} and ${half.least.toFixed(3)} CPU s), bound ${String(DOUBLING_BOUND)}`);
-  });
+/** The two sizes judged. */
+const SMALL = 16 * 1024;
+const LARGE = 64 * 1024;
+
+/** Calls per timed reading: `classifyCommand` reads these lines in a few CPU ms, the hook in tenths of a second. */
+const BATCH_CLASSIFY = 4;
+const BATCH_HOOK = 1;
+
+for (const shape of SHAPES) {
+  for (const [name, answer, bound, expected, batch, largeRounds] of [
+    ["classifyCommand", classifyAnswer, shape.classify, "files.write.workspace", BATCH_CLASSIFY, ROUNDS_LARGE_CLASSIFY],
+    // Main's answer for each line, with the project under HOME, on macOS and on Linux
+    // (5c7b9a03 for the first shape, 710d7966 for the others).
+    ["the hook", hookAnswer, shape.hook, "files.write.workspace", BATCH_HOOK, ROUNDS_LARGE_HOOK],
+  ] as const) {
+    // The first shape keeps its cost-line label as it was, so CI's figures can be read across runs.
+    const id = shape === SHAPES[0] ? name : `${shape.label} through ${name}`;
+    test(`cost: \`${shape.label}\` at 16 KiB through ${name} is within its bound, and 64 KiB costs at most ${String(GROWTH_BOUND)} times as much`, () => {
+      const { small, large, answers } = leastPair(answer, shape, batch, largeRounds);
+      const ratio = large / small;
+      console.log(
+        `# cost-line: CPUNKNOWN ${id}: ${small.toFixed(3)} CPU s at 16 KiB (a call, the least of ${String(ROUNDS)} readings of ${String(batch)}; bound ${scaledBound(bound).toFixed(2)}); ` +
+          `64 KiB ${large.toFixed(3)} (the least of ${String(largeRounds)}), ratio ${ratio.toFixed(2)} of ${String(GROWTH_BOUND)}; ${runner().line}`,
+      );
+      assert.deepEqual([...answers].filter((each) => each !== expected), []);
+      assert.ok(small < scaledBound(bound), `${shape.label} through ${name}: ${small.toFixed(3)} CPU s at 16 KiB, bound ${scaledBound(bound).toFixed(2)}; ${runner().line}`);
+      assert.ok(
+        ratio < GROWTH_BOUND,
+        `${shape.label} through ${name}: 64 KiB is ${ratio.toFixed(2)} times 16 KiB (${large.toFixed(3)} and ${small.toFixed(3)} CPU s), bound ${String(GROWTH_BOUND)}`,
+      );
+    });
+  }
 }
 
 const words = (count: number, word: (index: number) => string = (index) => `a${String(index)}`): string =>
@@ -129,7 +217,7 @@ const words = (count: number, word: (index: number) => string = (index) => `a${S
 test("an unknown option's landings answer as on main 5c7b9a03, where a landing is the only hit and where it is not", () => {
   // Each segment as main 5c7b9a03 classified it: [class, rule, path].
   const entries: readonly ProtectedPathEntry[] = [{ path: "d1/w1", class: "policy.edit.x" }, "design/"];
-  const cases: readonly (readonly [string, readonly ProtectedPathEntry[], readonly (readonly [string, string, string | null])[]])[] = [
+  const cases: (readonly [string, readonly ProtectedPathEntry[], readonly (readonly [string, string, string | null])[]])[] = [
     // `d1/w1` is no operand: only the landing of `w1` in `d1` names the entry.
     [`cp --zzz ${words(40)} w1 d1`, entries, [["policy.edit.x", "protected-path", "d1/w1"], ["files.write.workspace", "workspace-write", null]]],
     [`cp --zzz ${words(40)} W1 D1`, entries, [["policy.edit.x", "protected-path", "D1/W1"], ["files.write.workspace", "workspace-write", null]]],
@@ -147,6 +235,32 @@ test("an unknown option's landings answer as on main 5c7b9a03, where a landing i
     [`rsync --zzz ${words(40)} .approval`, PROTECTED, [["policy.core", "protected-path", ".approval"], ["log.mutate", "protected-path", ".approval"]]],
     [`cp --zzz ${words(40)}`, PROTECTED, [["files.write.workspace", "workspace-write", null]]],
   ];
+  // A `.` component beside a guarded name, among operands spelled `./a1` and
+  // `d0/./a0.txt` (inert since the `.` shapes were made linear), as main
+  // 710d7966 classified each line. The reported path is the word as written,
+  // or for a landing that is the only hit, the landing with its `.` dropped
+  // (`./w1` in `./d1/.` reports `d1/w1`).
+  const dotted = words(40, (index) => (index % 2 === 1 ? `./a${String(index)}` : `d${String(index)}/./a${String(index)}.txt`));
+  const workspace = ["files.write.workspace", "workspace-write", null] as const;
+  cases.push(
+    [`cp --zzz ${dotted} ./.claude`, PROTECTED, [["policy.core", "protected-path", "./.claude"], workspace]],
+    [`cp --zzz ${dotted} a/./.github/workflows`, PROTECTED, [["policy.edit.ci", "protected-path", "a/./.github/workflows"]]],
+    [`cp --zzz ${dotted} ./CLAUDE.md`, entries, [["policy.edit", "protected-path", "./CLAUDE.md"]]],
+    [`cp --zzz ${dotted} d/./APPROVAL.md`, entries, [["policy.core", "protected-path", "d/./APPROVAL.md"]]],
+    [`cp --zzz ${dotted} ./w1 ./d1/.`, entries, [["policy.edit.x", "protected-path", "d1/w1"], workspace]],
+    [`cp --parents --zzz ${dotted} ./d1/./w1 ./x`, entries, [["policy.edit.x", "protected-path", "./d1/./w1"]]],
+    [
+      `cp --zzz ${dotted} ./workflows ./.github/.`,
+      PROTECTED,
+      [["policy.edit", "protected-path", "./.github/."], ["policy.edit.ci", "protected-path", ".github/workflows"], workspace],
+    ],
+    // `..` is never inert: it changes which directory a landing names.
+    [`cp --zzz ${dotted} ../.claude`, PROTECTED, [["policy.core", "protected-path", "../.claude"], workspace]],
+    [`cp --zzz ${dotted} ./settings.json d/../.claude`, PROTECTED, [["policy.core", "protected-path", "d/../.claude"], workspace]],
+    [`mv --zzz ${dotted} ./Design/.`, PROTECTED, [["policy.edit", "protected-path", "./Design/."], workspace]],
+    [`rsync -R --zzz ${dotted} ./.approval/./log`, PROTECTED, [["log.mutate", "protected-path", "./.approval/./log"]]],
+    [`cp --zzz ${dotted}`, PROTECTED, [workspace]],
+  );
   for (const [command, protectedPaths, segments] of cases) {
     const result = classifyCommand(command, protectedPaths);
     assert.ok(result.ok, command);
@@ -208,6 +322,10 @@ test("every landing the copy reader leaves out as inert takes no protected class
   ] as const) {
     assert.equal(inertLandingPair(into, name, []), false, `${into}/${name}`);
   }
+  // A `.` or empty component is dropped by every scan; `..` is never inert, wherever it sits.
+  for (const into of [".", "./d", "d/.", "./d/./e", "d//e", "/d"]) assert.equal(inertLandingPair(into, "w", []), true, into);
+  for (const into of ["..", "./..", "d/..", "../d", "d/../e", "./.claude", "d/./.github"]) assert.equal(inertLandingPair(into, "w", []), false, into);
+  assert.equal(inertLandingPair(".", "CLAUDE.md", []), false);
   assert.equal(inertLandingPair("design", "x", ["design/"]), false);
   assert.equal(inertLandingPair("x", "Design", ["design/"]), false);
   assert.equal(inertLandingPair("x", "design", ["Design/"]), false);

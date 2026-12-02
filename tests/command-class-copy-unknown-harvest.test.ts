@@ -21,9 +21,13 @@
  * Each harvested name N that the inert test calls inert in a position is held
  * there to no class, in both name readings, from `protectedPathClass` and
  * from the organ-destination reading: as the last segment (`d/N`), a middle
- * one (`d/N/x`), the first (`N/x`) and deep (`a/b/N/c/x`), under no entries
- * and under each protected set of the inert test; and a seeded sample of
- * pairs `N1/N2`.
+ * one (`d/N/x`), the first (`N/x`) and deep (`a/b/N/c/x`), and beside a `.`
+ * component, which the copy reader treats as dropped (`./N`, `d/./N`,
+ * `./d/N/x`), under no entries and under each protected set of the inert
+ * test; and a seeded sample of pairs `N1/N2`. Each landing is read as the
+ * scans read it: the organ reading takes it as written, and the protected
+ * scan takes it with `.` and empty components dropped (`lexicalParts`); it is
+ * also held as written there, the stricter test.
  *
  * What it cannot see: a rule that builds the name it compares from other
  * strings at run time (a concatenation, a `slice`, a computed table key); a
@@ -131,9 +135,14 @@ function harvest(): string[] {
 function classesOfLeftOut(into: string, name: string, protectedPaths: readonly ProtectedPathEntry[]): string[] | null {
   if (!inertLandingPair(into, name, protectedPaths)) return null;
   const path = `${into}/${name}`;
+  // As the protected scan reads a landing: `.` and empty components dropped, a leading `/` kept.
+  const parts = path.split("/").filter((part) => part.length > 0 && part !== ".");
+  const normalised = (path.startsWith("/") ? "/" : "") + parts.join("/");
   const found: (string | null)[] = [
     ...protectedPathClassReadings(path, protectedPaths),
     ...withNamesAsSpelled(() => protectedPathClassReadings(path, protectedPaths)),
+    ...protectedPathClassReadings(normalised, protectedPaths),
+    ...withNamesAsSpelled(() => protectedPathClassReadings(normalised, protectedPaths)),
     organDestinationOfLanding(path),
     withNamesAsSpelled(() => organDestinationOfLanding(path)),
   ];
@@ -160,6 +169,9 @@ test("the harvest reads the classifier's own names: the guarded ones are found, 
       hold(`d/${name}`, "x", protectedPaths); // a middle segment
       hold(name, "x", protectedPaths); // the first segment
       hold(`a/b/${name}/c`, "x", protectedPaths); // deep
+      hold(".", name, protectedPaths); // `./N`
+      hold("d/.", name, protectedPaths); // `d/./N`
+      hold(`./d/${name}`, "x", protectedPaths); // `./d/N/x`
     }
   }
   // Pairs, seeded: each name beside another as directory and name.

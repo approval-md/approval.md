@@ -14065,9 +14065,22 @@ function inertName(name: string, inert: InertLandings): boolean {
   return inertComponent(name, inert) && !inert.fileNames.has(foldFileName(name));
 }
 
-/** A destination (trailing `/` already gone) every component of which is inert; empty components are dropped by every scan. */
+/**
+ * A component every scan of a plain landing drops before any rule reads it:
+ * empty (`a//b`, a leading `/`) or `.` (`./a`, `a/./b`, `a/.`). Both scans
+ * read a landing through {@link lexicalParts}, which drops them:
+ * {@link organDestinationRule} its parts, and the protected scan the text
+ * joined from them (so a hit's reported path never holds one), and
+ * {@link pathSegments} drops them again. `..` is NOT one: it changes which
+ * directory a landing names (`d/../.claude`), so it is never inert.
+ */
+function droppedComponent(part: string): boolean {
+  return part.length === 0 || part === ".";
+}
+
+/** A destination (trailing `/` already gone) every component of which is inert or dropped ({@link droppedComponent}). */
 function inertDirectory(into: string, inert: InertLandings): boolean {
-  return into.split("/").every((part) => part.length === 0 || inertComponent(part, inert));
+  return into.split("/").every((part) => droppedComponent(part) || inertComponent(part, inert));
 }
 
 /**
@@ -14090,9 +14103,15 @@ export function organDestinationOfLanding(path: string): string | null {
   return organDestinationRule(path, () => false, defaultGlobReading())?.surface ?? null;
 }
 
-/** A kept path (`cp --parents`) with at least one component, every one inert, the last an inert name. */
+/**
+ * A kept path (`cp --parents`) with at least one component that is not
+ * dropped ({@link droppedComponent}), every such one inert, the last of them
+ * an inert name: the last segment a scan reads. A kept path of `.` alone
+ * lands as the destination itself, whose last component is no name this
+ * tests, so it is not inert.
+ */
 function inertTail(kept: string, inert: InertLandings): boolean {
-  const parts = kept.split("/").filter((part) => part.length > 0);
+  const parts = kept.split("/").filter((part) => !droppedComponent(part));
   const last = parts[parts.length - 1];
   return last !== undefined && inertName(last, inert) && parts.every((part) => inertComponent(part, inert));
 }
