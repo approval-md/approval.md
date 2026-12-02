@@ -13890,17 +13890,54 @@ function lexicalParts(path: string): { absolute: boolean; parts: string[] } {
  * come from the source, not the destination). `install -d` creates
  * directories only. Lexical: whether the destination IS a directory is not
  * asked; a file destination makes a path that names nothing new.
+ *
+ * Cost: an option a tool's table does not know makes every operand a source
+ * AND a destination ({@link copyPlan}), so the landings are the square of the
+ * operands (`cp --zzz w1 … wN`: 16 KiB of words was 7 million paths, 13 CPU s
+ * and 1.6 GB). A landing whose every component is inert
+ * ({@link InertLandings}) answers nothing in either scan that reads `plain`,
+ * so it is left out, and a source with an inert name visits only the
+ * destinations that are not: what the scans answer, in the order they answer
+ * it, is the same, and an inert line is read in linear time. `quietFold` is
+ * what the left-out scans would have recorded ({@link inertLandings}); the
+ * caller hands it to {@link foldNameExact} where it scans `plain`.
  */
 function copyLandings(
   plan: CopyPlan,
   inexact: (word: string) => boolean,
   glob: GlobReading,
-): { plain: string[]; patterns: string[] } | null {
+  protectedPaths: readonly ProtectedPathEntry[],
+): { plain: string[]; patterns: string[]; quietFold: string | null } | null {
   if (mainRulesOnly) return null;
   const { dests, sources } = plan;
   if (dests.length === 0 || sources.length === 0) return null;
   const plain: string[] = [];
   const patterns: string[] = [];
+  const inert = inertLandings(protectedPaths);
+  // Each destination's questions, asked once rather than once per source:
+  // every one is a pure function of the destination (`inexact` and
+  // `glob.live` are {@link containedInAny}'s remembered answers).
+  const intos = dests.map((dest) => dest.replace(/\/+$/u, ""));
+  const destPattern = dests.map((dest, at) => inexact(dest) && globLive(glob, dest) && hasGlobConstruct(intos[at] as string));
+  const destInert = intos.map((into) => inert !== null && inertDirectory(into, inert));
+  const every = dests.map((_, at) => at);
+  // The destinations a source with an inert name must still visit: a pattern
+  // one (its landing is a pattern whatever the name) or one that is not inert.
+  // Every inert destination's plain landing of such a source is left out.
+  const busy = every.filter((at) => destPattern[at] === true || destInert[at] !== true);
+  const someInertDest = destInert.some((each) => each);
+  // An inert destination spelled in upper case: its left-out scans would have
+  // folded it, and so recorded that the name readings differ.
+  const upperInertDest = intos.find((into, at) => destInert[at] === true && foldFileName(into) !== into) ?? null;
+  let skipped = false;
+  let quietFold: string | null = null;
+  // A source with an inert name or kept path, `text`, whose landings in every
+  // inert destination were left out.
+  const leftOut = (text: string): void => {
+    if (!someInertDest) return;
+    skipped = true;
+    quietFold ??= foldFileName(text) !== text ? text : upperInertDest;
+  };
   for (const source of sources) {
     // rsync and scp: `host:path` lands by the path's basename.
     const local = source.replace(/^[^/]*:/u, "");
@@ -13909,33 +13946,145 @@ function copyLandings(
       // `/./` (else the whole path), a leading `/` dropped.
       const cut = local.indexOf("/./");
       const kept = (cut === -1 ? local : local.slice(cut + 3)).replace(/^\/+/u, "");
-      for (const dest of dests) {
-        const into = dest.replace(/\/+$/u, "");
+      const keptPattern = inexact(source) && globLive(glob, source) && hasGlobConstruct(kept);
+      const keptInert = inert !== null && !keptPattern && inertTail(kept, inert);
+      for (const at of keptInert ? busy : every) {
+        const into = intos[at] as string;
         const landing = `${into}/${kept}`;
-        if (inexact(source) && globLive(glob, source) && hasGlobConstruct(kept)) patterns.push(landing);
-        else plain.push(landing);
+        if (keptPattern) patterns.push(landing);
+        else if (!keptInert || destInert[at] !== true) plain.push(landing);
         // A destination the shell may still glob is a pattern too (review of 4f0169ec, 3).
-        if (inexact(dest) && globLive(glob, dest) && hasGlobConstruct(into)) patterns.push(landing);
+        if (destPattern[at] === true) patterns.push(landing);
       }
+      if (keptInert) leftOut(kept);
     }
     const parts = local.split("/").filter((part) => part.length > 0);
     const base = parts[parts.length - 1];
     if (base === undefined || base === "." || base === "..") continue;
     const globbed = inexact(source) && globLive(glob, source) && hasGlobConstruct(base);
     const listed = globbed ? listedMatches(source, base, glob) : null;
-    for (const dest of dests) {
-      const into = dest.replace(/\/+$/u, "");
+    const baseInert = inert !== null && !globbed && inertName(base, inert);
+    for (const at of baseInert ? busy : every) {
+      const into = intos[at] as string;
       // A destination the shell may still glob is a pattern too.
-      if (inexact(dest) && globLive(glob, dest) && hasGlobConstruct(into)) patterns.push(`${into}/${base}`);
-      if (!globbed) plain.push(`${into}/${base}`);
-      else if (listed !== null) for (const name of listed) plain.push(`${into}/${name}`);
+      if (destPattern[at] === true) patterns.push(`${into}/${base}`);
+      if (!globbed) {
+        if (!baseInert || destInert[at] !== true) plain.push(`${into}/${base}`);
+      } else if (listed !== null) for (const name of listed) plain.push(`${into}/${name}`);
       else patterns.push(`${into}/${base}`);
     }
+    if (baseInert) leftOut(base);
   }
   // Where a file lands is GLOB-WRITE's reading (main judges the destination
-  // as written): the main pass joins the line.
-  if (plain.length > 0 || patterns.length > 0) markGlobWriteFired();
-  return { plain, patterns };
+  // as written): the main pass joins the line. A landing left out as inert
+  // was a landing.
+  if (plain.length > 0 || patterns.length > 0 || skipped) markGlobWriteFired();
+  return { plain, patterns, quietFold: skipped && inert !== null ? (inert.divergent ?? quietFold) : null };
+}
+
+/**
+ * A path component that no rule {@link protectedPathClass} or
+ * {@link organDestination} applies can turn on, whatever surrounds it: ASCII
+ * letters, digits, `_`, `-` and `.`, NOT opening with a `.`, and judged by its
+ * folded spelling (ASCII lower case) against the names below.
+ *
+ * Why that is enough, rule by rule (keep this in step with those rules: a rule
+ * that turns on a component that does not open with a dot, anywhere in a path,
+ * must be added here, and `tests/command-class-copy-unknown-cost.test.ts`
+ * holds the pairs against {@link protectedPathClass}):
+ *
+ * - every guarded directory the walk of {@link protectedClassOfWord} starts
+ *   from opens with a dot (`.approval`, `.claude`, `.claude-<x>`, `.cursor`,
+ *   `.grok`, `.muse`, `.hermes`, `.codex`, `.github`), and the names it reads
+ *   after one (`log`, `settings*`, `hooks`, `workflows`, ...) are read only
+ *   after one;
+ * - a Hermes home is `.hermes` or a segment holding a `$`
+ *   ({@link hermesHomeKind});
+ * - the guarded file names read anywhere are read on the LAST segment only
+ *   ({@link CORE_FILENAMES}, {@link PROTECTED_FILENAMES}): {@link inertName}
+ *   leaves those out;
+ * - the policy's own entries match a run of segments
+ *   ({@link matchesEntry}): a component equal to any entry's segment, folded,
+ *   is not inert;
+ * - {@link organDestination} reads the {@link ORGAN_DIRECTORIES}, each a
+ *   dot-name, and a plain landing is never read as a pattern;
+ * - no brace, `$`, `~`, `\`, `:`, glob character, private-use mark or
+ *   character outside ASCII: the word is its own single brace candidate,
+ *   splits only at `/`, and folds to its lower case. As spelled every compare
+ *   is exact, and a name equal as spelled is equal folded, so a component
+ *   inert folded is inert as spelled. Folding one in upper case records that
+ *   the readings differ; {@link copyLandings} records that for the landings
+ *   it leaves out.
+ */
+const INERT_COMPONENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/u;
+
+/** What {@link inertName} and {@link inertDirectory} read of the policy's entries. */
+interface InertLandings {
+  /** Every segment of every entry {@link parseProtectedEntry} reads, folded. */
+  entrySegments: ReadonlySet<string>;
+  /** The guarded file names, folded. */
+  fileNames: ReadonlySet<string>;
+  /**
+   * An entry segment that folds to another spelling, or `null`. A scan of any
+   * path that reaches the entries folds every entry segment
+   * ({@link matchesEntry}), and folding this one records that the readings
+   * differ: a landing left out must record it too.
+   */
+  divergent: string | null;
+}
+
+/**
+ * The entries' segments for the inert test, or `null` where landings are not
+ * left out: where the protected-path tier settles its own readings
+ * ({@link localReadingsSettling}), every landing is scanned as before.
+ */
+function inertLandings(protectedPaths: readonly ProtectedPathEntry[]): InertLandings | null {
+  if (localReadingsSettling()) return null;
+  const entrySegments = new Set<string>();
+  let divergent: string | null = null;
+  for (const raw of protectedPaths) {
+    const entry = parseProtectedEntry(raw);
+    if (entry === null) continue;
+    for (const segment of entry.segments) {
+      const folded = foldFileName(segment);
+      entrySegments.add(folded);
+      if (divergent === null && folded !== segment) divergent = segment;
+    }
+  }
+  const fileNames = new Set([...CORE_FILENAMES, ...PROTECTED_FILENAMES].map(foldFileName));
+  return { entrySegments, fileNames, divergent };
+}
+
+/** An inert component ({@link INERT_COMPONENT}) that is no entry's segment, folded. */
+function inertComponent(part: string, inert: InertLandings): boolean {
+  return INERT_COMPONENT.test(part) && !inert.entrySegments.has(foldFileName(part));
+}
+
+/** An inert component that may also be a path's LAST segment: no guarded file name, folded. */
+function inertName(name: string, inert: InertLandings): boolean {
+  return inertComponent(name, inert) && !inert.fileNames.has(foldFileName(name));
+}
+
+/** A destination (trailing `/` already gone) every component of which is inert; empty components are dropped by every scan. */
+function inertDirectory(into: string, inert: InertLandings): boolean {
+  return into.split("/").every((part) => part.length === 0 || inertComponent(part, inert));
+}
+
+/**
+ * Would {@link copyLandings} leave out the landing `<into>/<name>` under these
+ * entries (outside a settling reading)? Exported for its test, which holds
+ * every such landing to no class in {@link protectedPathClass}.
+ */
+export function inertLandingPair(into: string, name: string, protectedPaths: readonly ProtectedPathEntry[] = []): boolean {
+  const inert = inertLandings(protectedPaths);
+  return inert !== null && inertDirectory(into.replace(/\/+$/u, ""), inert) && inertName(name, inert);
+}
+
+/** A kept path (`cp --parents`) with at least one component, every one inert, the last an inert name. */
+function inertTail(kept: string, inert: InertLandings): boolean {
+  const parts = kept.split("/").filter((part) => part.length > 0);
+  const last = parts[parts.length - 1];
+  return last !== undefined && inertName(last, inert) && parts.every((part) => inertComponent(part, inert));
 }
 
 /**
@@ -17437,7 +17586,7 @@ function classifySegmentWithVerb(
     // Lead ruling L61195 (b): a copy, move, link or install into a DIRECTORY
     // writes `<dir>/<basename of each source>`, so that file is judged too
     // (`cp evil/settings.json .claude/` is `.claude/settings.json`).
-    const landed = landingPlan === null ? null : copyLandings(landingPlan, inexact, glob);
+    const landed = landingPlan === null ? null : copyLandings(landingPlan, inexact, glob, protectedPaths);
     // Review of b402adec (M2): a destination any name may land in that is a
     // guarded directory or under one, and a source landing AS one
     // (`cp -r evil/.claude .`). The ancestor rule is the follow-up's (L61320).
@@ -17463,6 +17612,9 @@ function classifySegmentWithVerb(
       landed === null
         ? organDest
         : (() => {
+            // The inert landings copyLandings left out fold the policy's entry
+            // segments here, as their scans would have ({@link copyLandings}).
+            if (landed.quietFold !== null) foldNameExact(landed.quietFold);
             // Landings are paths by construction, judged after lexical normalisation.
             const plainText = strictestProtected(
               landed.plain.map((path) => {
