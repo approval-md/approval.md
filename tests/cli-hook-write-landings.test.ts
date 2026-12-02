@@ -2040,40 +2040,50 @@ test("the write pass reads a segment by main's own row, not by #686's raise: a p
 // Cost: one call's landings are judged once, for all its name readings (COST686)
 // ---------------------------------------------------------------------------
 
-test("cost: a second name reading of the write pass answers from the call's memo, a fraction of the first", () => {
+test("cost: a second name reading of the write pass answers from the call's memo: it judges no landing and reads no landing's path again", () => {
   // #686's cost test `glob_sources` went over its bound on CI with this pass:
   // the chain, this pass with it, runs once in each name reading, and each
   // landing walked its ancestors again. One call now judges each landing once
-  // and asks the disk each path once. CPU time, the same process: the pass
-  // with a fresh memo (the first reading) against the pass again, as spelled,
-  // with that memo (the second reading of the same call).
+  // and asks the disk each path once.
+  //
+  // Held by what the second reading DOES, not by its CPU time. This was a CPU
+  // ratio (second under 0.6 of first). A laptop reads 0.13 to 0.28 for it, and
+  // CI's loaded node 20 runner read 0.65 (0.120 of 0.185 CPU s). What the memo
+  // cannot keep, because it differs by reading, is asked again in the second:
+  // the line re-read into segments, each word resolved, and the classifier's
+  // row for each segment (here the whole 1,500-word line, about 0.008 of the
+  // second reading's 0.02 CPU s on a laptop). That is the size of a busy
+  // runner's noise. So the memo's saving is counted where the pass counts it:
+  // the landings judged (`writeLandingJudgements`), the landing paths read from
+  // the disk (`memo.paths`) and the answers kept (`memo.landings`). A second
+  // reading with a fresh memo judges every landing again, and the counts see
+  // that whatever the runner's load.
   const dir = join(ws, "cost", "a", "b", "c", "d");
   mkdirSync(dir, { recursive: true });
-  // A line of plain words: its cost is the landings (a `~` or a pattern adds
-  // the classifier's re-read of the line, which each reading asks again).
-  const line = `touch ${Array.from({ length: 1500 }, (_, i) => `cost/a/b/c/d/p${String(i)}.txt`).join(" ")} ${join(home, ".zshrc")}`;
+  // A line of plain words: its cost is the landings.
+  const words = 1500;
+  const line = `touch ${Array.from({ length: words }, (_, i) => `cost/a/b/c/d/p${String(i)}.txt`).join(" ")} ${join(home, ".zshrc")}`;
   assert.ok(Buffer.byteLength(line) < 100 * 1024);
   const classified = classifyCommandInThisReading(line);
-  const cpu = (run: () => void): number => {
-    const start = process.cpuUsage();
-    run();
-    const used = process.cpuUsage(start);
-    return (used.user + used.system) / 1e6;
+  const judgedIn = (run: () => unknown): { judged: number; answer: unknown } => {
+    const before = writeLandingJudgements();
+    const answer = run();
+    return { judged: writeLandingJudgements() - before, answer };
   };
-  refineWriteLandings(classified, line, [ws], WRITE_SCOPE_OFF);
-  let first = Infinity;
-  let second = Infinity;
-  for (let round = 0; round < 5; round += 1) {
-    const memo = writeLandingMemo();
-    let one: unknown = null;
-    let two: unknown = null;
-    first = Math.min(first, cpu(() => { one = refineWriteLandings(classified, line, [ws], WRITE_SCOPE_OFF, process.env, [], memo).result; }));
-    second = Math.min(second, cpu(() => { two = withNamesAsSpelled(() => refineWriteLandings(classified, line, [ws], WRITE_SCOPE_OFF, process.env, [], memo).result); }));
-    assert.deepEqual(two, one, "the same answer from the memo");
-  }
-  assert.ok((first as number) > 0);
-  // About 0.4 here with the memo, and about 0.9 with a fresh one.
-  assert.ok(second < first * 0.6, `first reading ${first.toFixed(3)} CPU s, second ${second.toFixed(3)} CPU s`);
+  const memo = writeLandingMemo();
+  const first = judgedIn(() => refineWriteLandings(classified, line, [ws], WRITE_SCOPE_OFF, process.env, [], memo).result);
+  const kept = { landings: memo.landings.size, paths: memo.paths.size };
+  // Every word lands (and `~/.zshrc`), each judged once in the first reading.
+  assert.ok(first.judged >= words, `the first reading judged ${String(first.judged)} landings for ${String(words)} words`);
+  assert.ok(kept.landings >= words && kept.paths >= words, JSON.stringify(kept));
+  const second = judgedIn(() => withNamesAsSpelled(() => refineWriteLandings(classified, line, [ws], WRITE_SCOPE_OFF, process.env, [], memo).result));
+  assert.deepEqual(second.answer, first.answer, "the same answer from the memo");
+  assert.equal(second.judged, 0, "the second reading judged a landing again");
+  assert.deepEqual({ landings: memo.landings.size, paths: memo.paths.size }, kept, "the second reading read a landing's path from the disk again");
+  // The control: the same reading with a fresh memo judges every landing again.
+  const fresh = judgedIn(() => withNamesAsSpelled(() => refineWriteLandings(classified, line, [ws], WRITE_SCOPE_OFF, process.env, [], writeLandingMemo()).result));
+  assert.equal(fresh.judged, first.judged, "a fresh memo judges the line's landings, as the first reading did");
+  assert.deepEqual(fresh.answer, first.answer);
   assert.ok(see(line).classes.includes(GUARDED));
 });
 
