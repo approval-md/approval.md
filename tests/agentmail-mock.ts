@@ -256,6 +256,17 @@ export async function startMockAgentmail(options: {
   }
 
   const server: Server = createServer((request, response) => {
+    // Every answer closes its connection (`Connection: close`), so no call
+    // reuses a socket the server may be closing. With keep-alive, the client
+    // (Node's fetch) pooled the socket of one test's last call, and the next
+    // test reused it. The server closes an idle socket after its
+    // keepAliveTimeout (5 s), and the client retires one a little sooner, but
+    // both timers run on this process's event loop. A test's synchronous setup
+    // (`granted()`: attest, register, request, decide) that holds the loop past
+    // 5 s on a loaded runner leaves both due at once. The server's close won
+    // the race and the reused socket was reset (ECONNRESET), which the adapter
+    // reports as `agentmail-unreachable` (CI, node 22: test 3 at 5.94 s).
+    response.shouldKeepAlive = false;
     void handle(request, response).catch(() => {
       response.writeHead(500, { "content-type": "application/json" });
       response.end('{"message":"mock failed"}');
