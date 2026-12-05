@@ -57,6 +57,7 @@
  * directory. No clock, no network, no randomness, no cross-call caching.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -591,6 +592,16 @@ export type PolicyLoadResult =
        * force. Empty for almost every policy. Never a reason to fail closed.
        */
       notes: PolicyNote[];
+      /**
+       * SHA-256 (lowercase hex) of the exact bytes {@link loadPolicy} read and
+       * parsed: the digest `policyBytesHash` in `core/attest.ts` gives for the
+       * same bytes, so it equals what the gate binds and what an attestation of
+       * the same file carries. Set by {@link loadPolicy} alone; a caller of
+       * {@link loadPolicyText} hashes the bytes it read itself, as the gate
+       * does. The refusal record (amended APRV-553) names the policy that
+       * decided a refusal by it, with no second read.
+       */
+      bytesSha256?: string;
     }
   | {
       ok: false;
@@ -772,10 +783,20 @@ function parsePolicyYaml(source: string): PolicyLoadResult | { value: unknown } 
   return parsed.ok ? { value: parsed.value } : failure("yaml-error", parsed.message);
 }
 
-function resolveFile(options: LoadPolicyOptions): PolicyLoadResult | { path: string; text: string } {
+/**
+ * The text a read decodes to and the digest of the bytes behind it, from ONE
+ * read. `readFileSync(path, "utf8")` decodes exactly as `toString("utf8")` on
+ * the buffer does, so the text is the text this module always parsed.
+ */
+function readPolicyFile(path: string): { path: string; text: string; sha256: string } {
+  const bytes = readFileSync(path);
+  return { path, text: bytes.toString("utf8"), sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
+function resolveFile(options: LoadPolicyOptions): PolicyLoadResult | { path: string; text: string; sha256: string } {
   if (options.file !== undefined) {
     try {
-      return { path: options.file, text: readFileSync(options.file, "utf8") };
+      return readPolicyFile(options.file);
     } catch (cause) {
       return failure(
         "file-missing",
@@ -788,7 +809,7 @@ function resolveFile(options: LoadPolicyOptions): PolicyLoadResult | { path: str
   for (const filename of POLICY_FILENAMES) {
     const candidate = join(dir, filename);
     try {
-      return { path: candidate, text: readFileSync(candidate, "utf8") };
+      return readPolicyFile(candidate);
     } catch {
       continue;
     }
@@ -1267,14 +1288,17 @@ function aliasNotes(policy: Policy): PolicyNote[] {
  *
  * This is discovery plus {@link loadPolicyText}. A caller that has already read
  * the bytes (the gate, since APRV-142) calls the latter directly rather than
- * paying for a second read that could see different bytes.
+ * paying for a second read that could see different bytes. A successful load
+ * also carries `bytesSha256`, the digest of the bytes this one read parsed
+ * (APRV-553).
  */
 export function loadPolicy(options: LoadPolicyOptions = {}): PolicyLoadResult {
   const resolved = resolveFile(options);
   if ("ok" in resolved) return resolved;
-  return loadPolicyText(
+  const loaded = loadPolicyText(
     resolved.path,
     resolved.text,
     options.schemaDir === undefined ? {} : { schemaDir: options.schemaDir },
   );
+  return loaded.ok ? { ...loaded, bytesSha256: resolved.sha256 } : loaded;
 }

@@ -51,11 +51,18 @@ classification are not recorded at v1.
 
 The deny goes first. The hook prints its verdict, then starts one detached
 child and exits without waiting for it. The child reads the policy again,
-appends one record to `.approval/log/refusals.jsonl` under that file's own
-lock (`refusals.jsonl.lock`, tried once, never waited on and never taken from
+only to check that the switch is still on, appends one record to
+`.approval/log/refusals.jsonl` under that file's own lock
+(`refusals.jsonl.lock`, tried once, never waited on and never taken from
 another holder), and exits. The deny's text, its exit code and the ledger
 (`events.jsonl`, its lock and its head) are the same whether or not a record
 is written.
+
+The record's `policy_sha256` names the policy that decided the refusal: the
+SHA-256 of the bytes the hook itself read, which is the digest
+`approval policy attest` records for the same file. An edit to the policy
+after the hook decided does not change it; the child's own read never reaches
+the record.
 
 ## A count is a floor
 

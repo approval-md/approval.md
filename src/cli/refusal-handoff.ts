@@ -9,6 +9,12 @@
  * return. The child (`cli/refusal-child.ts`) reads the policy switch again,
  * appends to the sibling file through `core/refusals-log.ts`, and exits.
  *
+ * The record's `policy_sha256` is the digest of the policy that DECIDED the
+ * refusal: the bytes the hook's own load read and parsed (`bytesSha256` on the
+ * load, APRV-553), carried in the payload. The child's read checks the switch
+ * and nothing else, so a policy edited between the two reads cannot change
+ * which policy the record names.
+ *
  * Off is the default and off is free. The switch is read from the policy the
  * hook already loaded, so with `audit.record_refusals` absent or false this
  * module spawns nothing, touches no file and prints nothing: the hook's output,
@@ -37,8 +43,10 @@ export const REFUSAL_CHILD_SCRIPT = fileURLToPath(new URL("./refusal-child.js", 
 export interface RefusalNote {
   /** `audit.record_refusals: true` in the policy the hook loaded. */
   on: boolean;
-  /** The file that policy was read from, for the child's second read. */
+  /** The file that policy was read from, for the child's second read (the switch check). */
   policyPath: string | null;
+  /** SHA-256 of the policy bytes the hook's load read and decided under (`bytesSha256`). */
+  policySha256: string | null;
   /** The ledger this call would have registered in; the sibling sits beside it. */
   logPath: string | null;
   /** The task id the hook minted for the call, once it has. */
@@ -51,7 +59,7 @@ export interface RefusalNote {
 }
 
 export function newRefusalNote(): RefusalNote {
-  return { on: false, policyPath: null, logPath: null, task: null, callKind: null, bound: undefined, segments: [], classes: [] };
+  return { on: false, policyPath: null, policySha256: null, logPath: null, task: null, callKind: null, bound: undefined, segments: [], classes: [] };
 }
 
 /** The one line the hook writes to the child's stdin. */
@@ -90,7 +98,7 @@ export function handOffRefusal(
   const payload = refusalPayload(
     { code, harness, callKind, segments: note.segments, classes: note.classes },
     refusalFingerprint(key, callKind, note.bound),
-    null,
+    note.policySha256,
   );
   const message: RefusalHandOffMessage = {
     v: 1,

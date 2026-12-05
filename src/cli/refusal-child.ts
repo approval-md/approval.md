@@ -5,17 +5,20 @@
  *
  * It reads one line from stdin, reads the policy file the hook named and
  * checks the switch in THOSE bytes (a policy that no longer loads, or no
- * longer sets `audit.record_refusals: true`, writes nothing), stamps the
- * record with the SHA-256 of the bytes it read, appends through
+ * longer sets `audit.record_refusals: true`, writes nothing), appends through
  * `core/refusals-log.ts`, and exits. One append, no retry, and nothing it can
  * do reaches the deny the agent already has.
+ *
+ * Its read is for the switch check only. The record's `policy_sha256` arrives
+ * in the payload, the digest of the bytes the hook decided under (APRV-553),
+ * and is written as it came: a policy edited between the hook's read and this
+ * one cannot make the record name a policy that did not decide the refusal.
  *
  * Not a CLI verb, on purpose: a verb would be one an agent could run through
  * the hook's gate-self pass-through to write records of its own. It is a file
  * the hook runs with the same Node binary it runs under.
  */
 
-import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,13 +82,9 @@ export function recordHandOff(raw: string, env: NodeJS.ProcessEnv = process.env)
     return { outcome: "not-written", reason: "switch-off", detail: "the policy read here does not set audit.record_refusals: true" };
   }
   const stall = Number(env[REFUSAL_CHILD_STALL_ENV] ?? "");
-  const payload: CallRefusedPayload = {
-    ...message.payload,
-    policy_sha256: createHash("sha256").update(text, "utf8").digest("hex"),
-  };
   return appendRefusal(
     message.refusalsPath,
-    { event: "audit.call_refused", task: message.task, payload },
+    { event: "audit.call_refused", task: message.task, payload: message.payload },
     Number.isInteger(stall) && stall > 0 ? { beforeFsync: () => sleepSync(stall) } : {},
   );
 }

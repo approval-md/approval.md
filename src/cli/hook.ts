@@ -14445,6 +14445,7 @@ function* runBypass(
   if (load.ok) {
     refusalNote.on = load.policy.audit?.record_refusals === true;
     refusalNote.policyPath = load.source.path;
+    refusalNote.policySha256 = load.bytesSha256 ?? null;
     refusalNote.logPath = logPath;
   }
   noteDescribed(refusalNote, described, adapter, input);
@@ -15248,6 +15249,7 @@ function* decideHarnessSteps(decide: DecideInput): GateSteps<HarnessVerdict> {
   if (refusalNote !== null) {
     refusalNote.on = load.policy.audit?.record_refusals === true;
     refusalNote.policyPath = load.source.path;
+    refusalNote.policySha256 = load.bytesSha256 ?? null;
     refusalNote.logPath = logPath;
   }
   // APRV-347. Resolved from the LOADED policy's own directory, so the scope is

@@ -184,8 +184,9 @@ export interface RefusalFacts {
 }
 
 /**
- * The payload of an `audit.call_refused`, minus the fields the writer fills
- * (`policy_sha256`) and the fingerprint (passed in). Truncation keeps the
+ * The payload of an `audit.call_refused`, with the fingerprint and the digest of
+ * the policy that decided the refusal passed in (the hook's own load's,
+ * APRV-553). Truncation keeps the
  * first entries in order and sets the flag exactly when something was dropped.
  */
 export function refusalPayload(

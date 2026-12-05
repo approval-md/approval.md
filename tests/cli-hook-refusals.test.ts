@@ -13,6 +13,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,8 +21,11 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { commandHook } from "../src/cli/hook.js";
-import { refusalHandOffs } from "../src/cli/refusal-handoff.js";
-import { REFUSAL_CHILD_STALL_ENV } from "../src/cli/refusal-child.js";
+import { refusalHandOffs, type RefusalHandOffMessage } from "../src/cli/refusal-handoff.js";
+import { recordHandOff, REFUSAL_CHILD_STALL_ENV } from "../src/cli/refusal-child.js";
+import { policyBytesHash } from "../src/core/attest.js";
+import { openWindow } from "../src/core/gate-window.js";
+import { refusalPayload, refusalsPathFor } from "../src/core/refusal-record.js";
 import { holderRecord } from "../src/core/log-lock.js";
 import { HARNESS_KINDS, type HarnessKind } from "../src/core/harness-version.js";
 import { REFUSAL_HASH_KEY_ENV, refusalKeyId } from "../src/core/refusal-fingerprint.js";
@@ -416,6 +420,7 @@ test("a hand-off of the largest possible record (about 7.8 KB) survives the hand
     "const note = newRefusalNote();",
     "note.on = true;",
     `note.policyPath = ${JSON.stringify(join(dir, "APPROVAL.md"))};`,
+    `note.policySha256 = ${JSON.stringify(policyBytesHash(readFileSync(join(dir, "APPROVAL.md"))))};`,
     `note.logPath = ${JSON.stringify(logPath)};`,
     `note.task = ${JSON.stringify(`hook:${"s".repeat(509)}:${"t".repeat(509)}`)};`,
     'note.callKind = "native_tool";',
@@ -436,4 +441,81 @@ test("a hand-off of the largest possible record (about 7.8 KB) survives the hand
   assert.equal(payload["segments_truncated"], true);
   assert.equal(payload["classes_truncated"], true);
   assert.match(String(payload["command_hmac"]), /^hmac-sha256:/u);
+});
+
+/** The digest the attestation in `dir`'s ledger carries: what the gate binds for the file. */
+function attestedDigest(dir: string): string {
+  const attested = readFileSync(join(dir, LOG), "utf8")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as { event: string; payload: Record<string, unknown> })
+    .filter((record) => record.event === "policy.updated");
+  // `sha256`: the field `checkAttestation` compares the file's bytes against.
+  const digest = attested.at(-1)?.payload["sha256"];
+  assert.equal(typeof digest, "string");
+  return digest as string;
+}
+
+test("policy_sha256 is the digest of the policy that decided the refusal: an edit between the hook's read and the child's read does not change it", async () => {
+  const dir = ready("true");
+  const policyFile = join(dir, "APPROVAL.md");
+  const decided = readFileSync(policyFile);
+  const out: string[] = [];
+  const code = commandHook(["claude-code", "--dir", dir], { out: (text) => out.push(text), err: () => undefined }, dir, () => envelope("claude-code", dir, refusedCall("claude-code")));
+  assert.equal(code, 0);
+  assert.match(out.join(""), /hook-class-human-only/u);
+  // The hook has decided and returned; its child is started but cannot have
+  // read the policy yet: it reads its stdin whole first, and this process
+  // hands that over only once this synchronous block yields. The edit keeps
+  // the switch on, so the child still writes, now under different bytes.
+  const edited = Buffer.concat([decided, Buffer.from("\nEdited after the hook decided.\n", "utf8")]);
+  writeFileSync(policyFile, edited);
+  const [record] = await waitForRecordsAsync(dir, 1);
+  assert.ok(record !== undefined);
+  const payload = record["payload"] as Record<string, unknown>;
+  assert.notEqual(policyBytesHash(edited), policyBytesHash(decided));
+  assert.equal(payload["policy_sha256"], policyBytesHash(decided), "the record names the bytes the hook decided under");
+});
+
+test("the child writes the digest it was handed, whatever the policy file holds when it reads the switch", () => {
+  const dir = ready("true");
+  const policyFile = join(dir, "APPROVAL.md");
+  const decided = policyBytesHash(readFileSync(policyFile));
+  writeFileSync(policyFile, `${readFileSync(policyFile, "utf8")}\nEdited before the child read it.\n`, "utf8");
+  const message: RefusalHandOffMessage = {
+    v: 1,
+    refusals_path: refusalsPathFor(join(dir, LOG)),
+    policy_path: policyFile,
+    task: "hook:sess-1:tool-1",
+    payload: refusalPayload({ code: "hook-class-human-only", harness: "claude-code", callKind: "shell", segments: [{ class: "network.call", rule: null }], classes: ["network.call"] }, null, decided),
+  };
+  const outcome = recordHandOff(JSON.stringify(message), baseEnv());
+  assert.equal(outcome.outcome, "written", JSON.stringify(outcome));
+  const [record] = waitForRecords(dir, 1);
+  assert.ok(record !== undefined);
+  assert.equal((record["payload"] as Record<string, unknown>)["policy_sha256"], decided);
+});
+
+test("policy_sha256 equals the gate's digest for the same file, on the closed path and on the open-window path", () => {
+  const dir = ready("true");
+  const gate = attestedDigest(dir);
+  assert.equal(gate, policyBytesHash(readFileSync(join(dir, "APPROVAL.md"))));
+  const closed = hook("claude-code", dir, envelope("claude-code", dir, refusedCall("claude-code"), "tool-closed"));
+  assert.match(closed.stdout, /"permissionDecision":"deny"/u);
+  waitForRecords(dir, 1);
+  const opened = openWindow(join(dir, LOG), { durationText: "30m", durationMs: 30 * 60_000, reason: "the refusal record names its policy under a window too" }, "human:alice");
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const windowed = hook("claude-code", dir, envelope("claude-code", dir, refusedCall("claude-code"), "tool-window"));
+  assert.match(windowed.stdout, /"permissionDecision":"deny"/u);
+  assert.match(windowed.stdout, /open window does not reach it/u, "the second deny came from the window path");
+  const records = waitForRecords(dir, 2);
+  assert.deepEqual(
+    records.map((record) => [record["task"], (record["payload"] as Record<string, unknown>)["policy_sha256"]]),
+    [
+      ["hook:sess-1:tool-closed", gate],
+      ["hook:sess-1:tool-window", gate],
+    ],
+  );
+  // The same rule as the gate's: SHA-256 over the file's bytes, not its text.
+  assert.equal(gate, createHash("sha256").update(readFileSync(join(dir, "APPROVAL.md"))).digest("hex"));
 });

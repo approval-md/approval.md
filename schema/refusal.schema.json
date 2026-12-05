@@ -237,7 +237,7 @@
               "$ref": "#/$defs/hex64"
             }
           ],
-          "description": "SHA-256 of the policy bytes the writer read, or null."
+          "description": "SHA-256 of the policy bytes that decided the refusal: the bytes the hook read and decided under, the digest the gate binds for the same file. Never the digest of a later read. Null when no digest was handed over."
         },
         "policy_attested": {
           "type": [
