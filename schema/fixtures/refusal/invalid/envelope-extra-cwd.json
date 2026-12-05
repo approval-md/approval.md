@@ -1,0 +1,31 @@
+{
+  "seq": 1,
+  "ts": "2026-12-05T04:12:30.511Z",
+  "event": "audit.call_refused",
+  "actor": "system:hook",
+  "alg": "sha256/jcs",
+  "prev": null,
+  "hash": "5555555555555555555555555555555555555555555555555555555555555555",
+  "task": "hook:session-1:toolu_01",
+  "payload": {
+    "refusal_code": "hook-class-human-only",
+    "harness": "claude-code",
+    "call_kind": "shell",
+    "segments": [
+      {
+        "class": "network.call",
+        "rule": "curl"
+      }
+    ],
+    "segments_truncated": false,
+    "classes": [
+      "network.call"
+    ],
+    "classes_truncated": false,
+    "policy_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "policy_attested": null,
+    "command_hmac": "hmac-sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "hmac_key_id": "0123456789abcdef"
+  },
+  "cwd": "/repo"
+}

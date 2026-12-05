@@ -429,6 +429,13 @@ export interface Policy {
      * direction; there is no path from due to refused.
      */
     checkpoint_every?: string;
+    /**
+     * Amended SPEC.md §8 (APRV-543): record the hook's policy refusals in the
+     * sibling file `log/refusals.jsonl`, never in the ledger. Absent means
+     * false, and false is what every policy written before the key existed
+     * means. A record, never an input: no verdict reads the file.
+     */
+    record_refusals?: boolean;
   };
   /**
    * Amended SPEC.md §5.2 (APRV-217): how the long-lived readers of this log

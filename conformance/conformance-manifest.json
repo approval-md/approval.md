@@ -13,7 +13,7 @@
     "conformance/vectors/jcs-canonicalization.v1.json": "c077cfc2c7712e747dbff261a7e1f5f12d63323b943a9a898134215d4ffac37f",
     "conformance/vectors/policy-resolution.v1.json": "3c91cfd6bd8e4a2283bb2e942015c5bef74f9315bf123a6729a89e728bfe93f8",
     "conformance/vectors/refusal-unions.v1.json": "b76ee756f39f40a9f63b350de77aa6848f5029f566f37ddc1b636f892924ff26",
-    "conformance/vectors/schema-validation.v1.json": "0cdbbadad27ab88e2e164dc2b3d9b88bd4f0712c8819715212af2729f8391558",
+    "conformance/vectors/schema-validation.v1.json": "387213ad3a11ef1c498dd949f600e731973ecaf984036faaed0b6c79327c0634",
     "tests/conformance-harness.ts": "9edac267ef2822ba561386a16b10d244c219c6aacf83bf4cd1fdb65862a09ff2"
   }
 }

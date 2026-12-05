@@ -917,8 +917,9 @@ function schemaFixtureVectors(root) {
   // Every schema in `schema/`, named rather than discovered, so adding one is a
   // reviewable diff. `values` joined in APRV-237 (SPEC.md §5.3): the block is
   // guidance and never enforcement, but the SHAPE it must have to be shown to a
-  // human at all is a write-boundary rule like any other.
-  for (const schema of ["codex-instance", "envelope", "event", "policy", "sample-record", "values"]) {
+  // human at all is a write-boundary rule like any other. `refusal` joined in
+  // APRV-543: the sibling record beside the ledger has a schema of its own.
+  for (const schema of ["codex-instance", "envelope", "event", "policy", "refusal", "sample-record", "values"]) {
     for (const kind of ["valid", "invalid"]) {
       const dir = join(root, schema, kind);
       let entries;
@@ -5821,7 +5822,22 @@ const SUITES = [
     // `looks_wrong` naming an operator or arriving on `cli`). No existing
     // expectation moves: the field is OPTIONAL, and every record written
     // before it validates exactly as it did.
-    vectors_version: "3.5.0",
+    // 3.6.0 (APRV-543, amended SPEC.md §8, the refusals sibling record): a
+    // MINOR bump. A new schema, `refusal`, joins the suite with thirteen
+    // accepted fixtures (0, 1 and 32 segments, 33 truncated to 32, 8 classes,
+    // 9 truncated to 8, a 65-character class kept as its hash, null class and
+    // rule, no key, no policy, a chained record, a Codex patch, the cap
+    // record) and twenty-four refused (33 segments, 9 classes, a 65-character
+    // or upper-case class as text, each truncated flag below its maximum,
+    // each half of the fingerprint pair alone, an unkeyed fingerprint, an
+    // unrecorded code, an unknown harness or call kind, a command, cwd or
+    // segment text field, an agent actor, a ledger event type, a missing or
+    // non-hook task, a missing field, the cap record with a task, an extra
+    // key or another size, a missing alg). Two policy fixtures for
+    // `audit.record_refusals`: a boolean accepted, a string refused. No
+    // existing expectation moves: the policy key is OPTIONAL and absent means
+    // false, and the ledger's event schema is untouched.
+    vectors_version: "3.6.0",
     algorithm: "SPEC.md §8 write-boundary validation, JSON Schema 2020-12",
     description:
       "Every committed schema fixture, with the constraint each refusal violates named. Before APRV-122 the invalid fixtures asserted only that validation failed somehow; a refusal for the wrong reason passed.",
