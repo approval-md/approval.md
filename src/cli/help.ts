@@ -542,7 +542,7 @@ ${why("log-advance")}`;
 export const VERIFY_HELP = `approval log verify — verify the log's hash chain
 
 Usage:
-  approval log verify [--log <path>] [--anchor] [--checkpoints] [--json]
+  approval log verify [--log <path>] [--anchor] [--checkpoints] [--refusals] [--json]
 
 Flags:
   --log <path>        log file to verify (default .approval/log/events.jsonl)
@@ -588,6 +588,29 @@ hashes they replaced, which is what \`log verify --checkpoints\` then catches.
 ${EXIT_CODES_POINTER}
 ${JSON_ERRORS}
 ${why("log-checkpoint")}`;
+
+export const REFUSALS_HELP = `approval refusals unlock — clear the refusal record's lock a dead child left
+
+Usage:
+  approval refusals unlock --as human:<id> [--log <path>] [--json]
+
+Flags:
+  --as human:<id>   who is unlocking; or set APPROVAL_HUMAN
+  --log <path>      ledger beside which the refusals file sits
+                    (default .approval/log/events.jsonl; the lock is
+                    log/refusals.jsonl.lock beside it)
+  --json / -h, --help   machine-readable output / this text
+
+The hook's refusal record (audit.record_refusals) is written by a short-lived
+child under its own lock, tried once and never reclaimed. A child killed while
+holding it stops recording until this runs. It removes the lock only when its
+holder is provably gone, refuses one that may be alive or names no holder, and
+appends nothing anywhere. A holder under another boot, host or container cannot
+be judged here: with no hook child running, remove the lock by hand. HUMAN-ONLY.
+
+${EXIT_CODES_POINTER}
+${JSON_ERRORS}
+${why("refusals-unlock")}`;
 
 export const LOG_UNLOCK_HELP = `approval log unlock — take over a lock a dead writer left, by hand
 

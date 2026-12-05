@@ -60,6 +60,17 @@ flag to silence.
 An unreadable log is exit 4, not 1: a permission bit is not evidence of
 tampering.
 
+**The refusals file.** When `log/refusals.jsonl` exists beside the log (the
+refusal record, `audit.record_refusals`), its chain is walked too and reported
+as a second result: a `refusals: …` line after the log's, or a `refusals`
+field in `--json`. The two chains are separate. A broken refusals chain never
+changes the log's verdict or exit code. The chain has no key and no anchor: a
+clean one shows the file is consistent with itself (no record changed without
+the later hashes recomputed, none removed from the middle), not that nobody
+with write access rewrote it, nor that none is missing from the end.
+`--refusals` verifies that file alone, with its own exit code (clean 0,
+corrupt 1, torn tail 3).
+
 **`--json`** (one object on stdout):
 
 ```
@@ -310,6 +321,30 @@ that is due to a refusal of anything: it is a warning on `log verify`, a
 `checkpoint-due` warning on the daemon's tick, and a `fix` line on `approval
 doctor`'s `checkpoint` row. A gate that held up an action for want of a tap is a
 gate whose operator turns the check off.
+
+## refusals unlock
+
+Clears `log/refusals.jsonl.lock`, the refusal record's own lock, when a hook
+child died holding it.
+
+```
+approval refusals unlock --as human:<id> [--log <path>] [--json]
+```
+
+**Why a person.** The child that writes a refusal record tries that lock once,
+never waits and never takes it from another holder, so a child killed while it
+held the lock stops recording until someone clears it. Nothing else depends on
+the file, so a stuck lock is a visible, harmless state, and reclaiming it
+automatically would be one more place a lock writes a record. This verb judges
+the holder the way the ledger's lock judges one (a dead pid in this process's
+own pid namespace and boot), removes the lockfile only when the holder is
+gone, refuses one that may be alive or names no holder, and appends nothing to
+either file. A lock taken under another boot, on another host or in another
+container cannot be judged from here and is refused; when no hook child is
+running, remove the lock file by hand, as the refusal says. The next refusal
+record chains on the file's tail as before.
+`docs/refusals-record.md` has the operator's whole view, the archive steps
+included.
 
 ## log unlock
 

@@ -286,6 +286,8 @@ The hand-typed verbs (`setup`, `arm <trial>`, `report`) still work for a round
 where somebody wants to watch one trial, and the report says which way the round
 was run.
 
+**The refusal record (APRV-545).** When the policy sets `audit.record_refusals: true`, a deny with `hook-class-human-only`, `hook-harness-launch-unruled`, `hook-sandbox-required`, `hook-unclassified`, `hook-opaque`, `hook-unparseable` or `hook-harness-cap-too-short` may also leave an audit record beside the ledger, in `.approval/log/refusals.jsonl`, written after the deny is printed by a detached child; the deny's text, exit code and the ledger are unchanged, and the record never carries the command. Off by default. See [docs/refusals-record.md](refusals-record.md).
+
 ## SPEC status
 
 SPEC.md has not been amended for this adapter, deliberately.

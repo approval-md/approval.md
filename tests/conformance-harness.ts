@@ -94,6 +94,7 @@ import {
 import { CHANNEL_DECISION_REFUSAL_CODES } from "../src/core/sender-identity.js";
 import { RELAY_REFUSAL_CODES } from "../src/channels/relay.js";
 import { STUDY_WITHDRAW_REFUSAL_CODES } from "../src/core/study-withdraw.js";
+import { RECORDED_REFUSAL_CODES } from "../src/core/refusal-record.js";
 import { TOKEN_REFUSAL_CODES, TOKEN_VERIFY_REFUSAL_CODES } from "../src/core/token.js";
 import { validate, type ValidationMode } from "../src/core/validate.js";
 import { verifyText } from "../src/core/verify.js";
@@ -378,6 +379,10 @@ const UNIONS: Readonly<Record<string, readonly string[]>> = {
   // branches on these strings, so they are pinned here for the reason the
   // relay's are.
   study_withdraw_refusal_codes: STUDY_WITHDRAW_REFUSAL_CODES,
+  // APRV-547, amended SPEC.md §8: which hook denies the refusals sibling
+  // record covers. A subset of `hook_deny_codes`, pinned on its own because a
+  // second implementation that records refusals must record exactly these.
+  recorded_refusal_codes: RECORDED_REFUSAL_CODES,
 };
 
 function runUnion(input: Record<string, unknown>): Expectation {

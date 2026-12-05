@@ -1825,6 +1825,8 @@ The `permissionDecisionReason` is `<code>: <detail>`, and the codes are frozen i
 | `hook-exec-code-unreadable` | an `exec.code` file program this hook cannot read and hash: absent, EACCES, not a regular file, over 16 MiB, or relative after a `cd` in the same line (APRV-510); or one it cannot place by the kernel's reading: a path with `..` (or a `.` or empty component after the first), a directory that is not its own realpath, a program that is not the line's sole segment, or an envelope with no absolute `cwd` (fix round 2). A record of an opaque program binds its hash, so a program whose bytes cannot be read is refused rather than recorded without one. Nothing is appended |
 | `hook-io` | malformed hook input, or an unreadable log |
 
+**The refusal record (APRV-545).** When the policy sets `audit.record_refusals: true`, a deny with `hook-class-human-only`, `hook-harness-launch-unruled`, `hook-sandbox-required`, `hook-unclassified`, `hook-opaque`, `hook-unparseable` or `hook-harness-cap-too-short` may also leave an audit record beside the ledger, in `.approval/log/refusals.jsonl`, written after the deny is printed by a detached child; the deny's text, exit code and the ledger are unchanged, and the record never carries the command. Off by default. See [docs/refusals-record.md](refusals-record.md).
+
 `hook-opaque` is the one worth knowing by sight. `eval`, `source`, `sudo`,
 `env`, `xargs`, `node -e`, `python3 -c`, backticks, arithmetic expansion, and
 any `$(…)` that is not purely a read: all deny. The fix is to write the command

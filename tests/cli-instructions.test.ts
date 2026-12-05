@@ -391,6 +391,9 @@ const HUMAN_ONLY: readonly string[] = [
   // the constant human:study-team: a decision under a human identity, like reject.
   "study withdraw",
   "expire",
+  // APRV-546: clearing the refusal record's lock is the operator's, as clearing
+  // the ledger's is.
+  "refusals unlock",
   "execution resolve",
   "execution reconcile",
   "audit review",
