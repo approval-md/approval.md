@@ -139,12 +139,31 @@ const ALLOW = "ls";
 function runHook(kind, dir, command, session, tool, env = cleanEnv()) {
   return new Promise((resolve) => {
     const began = process.hrtime.bigint();
-    const child = spawn(process.execPath, [CLI, "hook", kind, "--dir", dir], { cwd: dir, env, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(process.execPath, [CLI, "hook", kind, "--dir", dir], { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
+    let err = "";
     child.stdout.on("data", (chunk) => (out += chunk));
-    child.on("exit", (code) => resolve({ code, out, ms: Number(process.hrtime.bigint() - began) / 1e6 }));
+    child.stderr.on("data", (chunk) => (err += chunk));
+    child.on("exit", (code) => resolve({ code, out, err, outcome: outcomeOf(out), ms: Number(process.hrtime.bigint() - began) / 1e6 }));
     child.stdin.end(JSON.stringify(envelope(kind, dir, command, session, tool)));
   });
+}
+
+/** The permission the harness reads from stdout: allow, deny, or none printed. */
+function outcomeOf(out) {
+  if (/"(permissionDecision|permission|decision)":"allow"|^\{\}\s*$/u.test(out)) return "allow";
+  if (/"(permissionDecision|permission|decision)":"deny"|"action":"block"/u.test(out)) return "deny";
+  return "none";
+}
+
+/** One call as a trial row: its time, its exit code and its permission. */
+const trial = (run) => ({ ms: Math.round(run.ms * 10) / 10, exit: run.code, outcome: run.outcome });
+const msOf = (rows) => rows.map((row) => row.ms);
+/** How many trials ended in each exit code and permission, e.g. {"0/allow": 15}. */
+function tally(rows) {
+  const counts = {};
+  for (const row of rows) counts[`${row.exit}/${row.outcome}`] = (counts[`${row.exit}/${row.outcome}`] ?? 0) + 1;
+  return counts;
 }
 
 const median = (values) => {
@@ -216,7 +235,9 @@ try {
       for (const kind of HARNESS_KINDS) {
         const where = home(true, FULL_DISK_DIR);
         const run = await runHook(kind, where, DENY, "full", `full-${kind}`);
-        full[kind] = { exit: run.code, denied: /deny|block/u.test(run.out) };
+        // Only an errno the run actually printed is claimed; nothing is inferred.
+        const errno = /\b(E[A-Z]{3,})\b/u.exec(`${run.out}\n${run.err}`)?.[1] ?? "not observed";
+        full[kind] = { exit: run.code, outcome: run.outcome, errno };
       }
       results.full_disk = full;
       say(`   full disk, per harness: ${JSON.stringify(full)}`);
@@ -228,7 +249,7 @@ try {
     const dir = home(true);
     const sibling = join(dir, ".approval", "log", "refusals.jsonl");
     const baseline = [];
-    for (let index = 0; index < N.timing; index += 1) baseline.push((await runHook("claude-code", dir, ALLOW, "base", `b-${index}`)).ms);
+    for (let index = 0; index < N.timing; index += 1) baseline.push(trial(await runHook("claude-code", dir, ALLOW, "base", `b-${index}`)));
     let issued = 0;
     let peak = { count: 0, rssKb: 0, cpu: 0 };
     const sampler = setInterval(() => {
@@ -236,13 +257,14 @@ try {
       if (now.count > peak.count) peak = now;
     }, 50);
     const allowDuring = [];
+    const denies = [];
     const floodBegan = Date.now();
     const intervalMs = 1000 / N.rate;
     const inFlight = new Set();
     const allowLoop = (async () => {
       let index = 0;
       while (issued < N.flood) {
-        allowDuring.push((await runHook("claude-code", dir, ALLOW, "during", `a-${index++}`)).ms);
+        allowDuring.push(trial(await runHook("claude-code", dir, ALLOW, "during", `a-${index++}`)));
       }
     })();
     for (; issued < N.flood; issued += 1) {
@@ -250,7 +272,10 @@ try {
       const session = `flood-${issued % 7}`; // rotating sessions
       const run = runHook(HARNESS_KINDS[issued % HARNESS_KINDS.length], dir, DENY, session, `d-${issued}`);
       inFlight.add(run);
-      run.then(() => inFlight.delete(run));
+      run.then((done) => {
+        denies.push(trial(done));
+        inFlight.delete(run);
+      });
       await sleep(intervalMs);
     }
     await Promise.all(inFlight);
@@ -270,12 +295,14 @@ try {
       peak_children: peak.count,
       peak_children_rss_kb: peak.rssKb,
       peak_children_cpu_percent: peak.cpu,
-      allow_ms_alone: { median: median(baseline), p95: p95(baseline) },
-      allow_ms_during_flood: { median: median(allowDuring), p95: p95(allowDuring), n: allowDuring.length },
+      allow_ms_alone: { median: median(msOf(baseline)), p95: p95(msOf(baseline)), outcomes: tally(baseline) },
+      allow_ms_during_flood: { median: median(msOf(allowDuring)), p95: p95(msOf(allowDuring)), n: allowDuring.length, outcomes: tally(allowDuring) },
+      deny_outcomes: tally(denies),
+      trials: { alone: baseline, during: allowDuring, denies },
       chain: verifyRefusals(sibling).status,
     };
     results.dead_holder_lock = { lock_left_after_flood: lockLeft, unlock: unlock.kind };
-    say(`2. flood: ${issued} refusals at ${N.rate}/s, ${N.concurrency} at once: ${recorded} recorded (unrecorded share ${results.flood.unrecorded_share}), peak ${peak.count} children, ${peak.rssKb} KiB, ${peak.cpu}% CPU; allow median ${results.flood.allow_ms_alone.median}ms alone, ${results.flood.allow_ms_during_flood.median}ms during (p95 ${results.flood.allow_ms_during_flood.p95}ms); chain ${results.flood.chain}`);
+    say(`2. flood: ${issued} refusals at ${N.rate}/s, ${N.concurrency} at once (outcomes ${JSON.stringify(results.flood.deny_outcomes)}): ${recorded} recorded (unrecorded share ${results.flood.unrecorded_share}), peak ${peak.count} children, ${peak.rssKb} KiB, ${peak.cpu}% CPU; allow median ${results.flood.allow_ms_alone.median}ms alone ${JSON.stringify(results.flood.allow_ms_alone.outcomes)}, ${results.flood.allow_ms_during_flood.median}ms during (p95 ${results.flood.allow_ms_during_flood.p95}ms) ${JSON.stringify(results.flood.allow_ms_during_flood.outcomes)}; chain ${results.flood.chain}`);
     say(`4. dead-holder lock: left after the flood: ${lockLeft}; operator unlock: ${unlock.kind}`);
   }
 
@@ -285,13 +312,16 @@ try {
     const sibling = join(dir, ".approval", "log", "refusals.jsonl");
     const alone = {};
     for (const kind of HARNESS_KINDS) {
-      const times = [];
-      for (let index = 0; index < N.timing; index += 1) times.push((await runHook(kind, dir, ALLOW, "alone", `x-${kind}-${index}`)).ms);
-      alone[kind] = median(times);
+      const rows = [];
+      for (let index = 0; index < N.timing; index += 1) rows.push(trial(await runHook(kind, dir, ALLOW, "alone", `x-${kind}-${index}`)));
+      alone[kind] = { median_ms: median(msOf(rows)), outcomes: tally(rows), trials: rows };
     }
     // Each child writes its own file (one lock each), so all of them are alive
     // at once inside their stalled fsync, as a flood across many homes would be.
-    const stalled = cleanEnv({ APPROVAL_REFUSAL_CHILD_STALL_MS: "15000" });
+    // The stall outlives every trial below by a margin; each trial still counts
+    // the live children at its start and end and is marked invalid if any died.
+    const stallMs = HARNESS_KINDS.length * N.timing * 2_000 + 30_000;
+    const stalled = cleanEnv({ APPROVAL_REFUSAL_CHILD_STALL_MS: String(stallMs) });
     const kidFiles = [];
     for (let index = 0; index < N.children; index += 1) {
       const logDir = join(scratch, "kids", `k-${index}`, "log");
@@ -307,13 +337,19 @@ try {
     const running = childStats();
     const during = {};
     for (const kind of HARNESS_KINDS) {
-      const times = [];
-      for (let index = 0; index < N.timing; index += 1) times.push((await runHook(kind, dir, ALLOW, "with-children", `y-${kind}-${index}`)).ms);
-      during[kind] = median(times);
+      const rows = [];
+      for (let index = 0; index < N.timing; index += 1) {
+        const startChildren = childStats().count;
+        const row = trial(await runHook(kind, dir, ALLOW, "with-children", `y-${kind}-${index}`));
+        const endChildren = childStats().count;
+        rows.push({ ...row, children_start: startChildren, children_end: endChildren, valid: startChildren === N.children && endChildren === N.children });
+      }
+      const valid = rows.filter((row) => row.valid);
+      during[kind] = { median_ms_valid: median(msOf(valid)), valid: valid.length, invalid: rows.length - valid.length, outcomes: tally(rows), trials: rows };
     }
-    results.allow_with_children = { children_running: running.count, children_rss_kb: running.rssKb, allow_ms_alone: alone, allow_ms_with_children: during };
-    say(`3. allow with ${running.count} children running (${running.rssKb} KiB): median ms per harness alone ${JSON.stringify(alone)}, with children ${JSON.stringify(during)}`);
-    await waitQuiet(sibling, 60_000);
+    results.allow_with_children = { children_started: N.children, children_running: running.count, children_rss_kb: running.rssKb, stall_ms: stallMs, alone, with_children: during };
+    say(`3. allow with ${running.count} of ${N.children} children running (${running.rssKb} KiB, stall ${stallMs}ms): per harness alone ${JSON.stringify(Object.fromEntries(Object.entries(alone).map(([k, v]) => [k, [v.median_ms, v.outcomes]])))}, with children ${JSON.stringify(Object.fromEntries(Object.entries(during).map(([k, v]) => [k, [v.median_ms_valid, v.outcomes, `${v.valid} valid, ${v.invalid} invalid`]])))}`);
+    await waitQuiet(sibling, stallMs + 30_000);
     results.allow_with_children.children_records = kidFiles.filter((path) => lines(path).length === 1).length;
   }
 
@@ -354,17 +390,19 @@ try {
     const on = home(true);
     const added = {};
     for (const kind of HARNESS_KINDS) {
-      const offTimes = [];
-      const onTimes = [];
+      const offRows = [];
+      const onRows = [];
       for (let index = 0; index < N.timing; index += 1) {
-        offTimes.push((await runHook(kind, off, DENY, "time", `off-${kind}-${index}`)).ms);
-        onTimes.push((await runHook(kind, on, DENY, "time", `on-${kind}-${index}`)).ms);
+        offRows.push(trial(await runHook(kind, off, DENY, "time", `off-${kind}-${index}`)));
+        onRows.push(trial(await runHook(kind, on, DENY, "time", `on-${kind}-${index}`)));
       }
-      added[kind] = { off_median_ms: median(offTimes), on_median_ms: median(onTimes), added_ms: Math.round(((median(onTimes) ?? 0) - (median(offTimes) ?? 0)) * 10) / 10 };
+      const offMs = median(msOf(offRows));
+      const onMs = median(msOf(onRows));
+      added[kind] = { off_median_ms: offMs, on_median_ms: onMs, added_ms: Math.round(((onMs ?? 0) - (offMs ?? 0)) * 10) / 10, off_outcomes: tally(offRows), on_outcomes: tally(onRows), trials: { off: offRows, on: onRows } };
     }
     await waitQuiet(join(on, ".approval", "log", "refusals.jsonl"));
     results.deny_added_ms = added;
-    say(`6. time a recorded deny adds to the hook, per harness: ${JSON.stringify(added)}`);
+    say(`6. time a recorded deny adds to the hook, per harness: ${JSON.stringify(Object.fromEntries(Object.entries(added).map(([k, v]) => [k, { off: v.off_median_ms, on: v.on_median_ms, added: v.added_ms, off_outcomes: v.off_outcomes, on_outcomes: v.on_outcomes }])))}`);
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
