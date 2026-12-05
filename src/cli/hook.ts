@@ -275,6 +275,8 @@ import {
   readCodexReportedOutcome,
 } from "./hook-codex.js";
 import { bindExecCodeCommand, bindExecuteCode, describeProgram } from "./hook-exec-code.js";
+import { handOffRefusal, newRefusalNote, type RefusalNote } from "./refusal-handoff.js";
+import type { CallKind } from "../core/refusal-record.js";
 import { globDiskFor, GlobListingDeadline, listGlobWriteDirsFor, type GlobListing } from "./glob-listing.js";
 
 /** Identity accepted for the proposing side: a person or an agent. */
@@ -1505,6 +1507,9 @@ function deny(streams: Streams, code: string, detail: string, harness: HarnessKi
   if (harness === "hermes") return HERMES_DENY_EXIT;
   return EXIT_OK;
 }
+
+/** {@link deny} under a second name, for a scope that wraps it (APRV-545). */
+const denyVerdict = deny;
 
 /**
  * The block directive a harness reads, as bytes, for a refusal raised OUTSIDE
@@ -11495,6 +11500,13 @@ type ToolDescription =
        * `code` and `detail` are the deny it gives anywhere else, today's.
        */
       abstain?: { code: string; detail: string };
+      /**
+       * What kind of call this is, for the refusal record (APRV-545), where it
+       * is not what the tool name says: a program bound by its hash
+       * (`exec_code`) or a Codex patch (`patch`). Absent means `shell` for the
+       * adapter's shell tool and `native_tool` for any other.
+       */
+      callKind?: CallKind;
     }
   /**
    * A tool call this hook does not gate at all. `unclaimed` marks the
@@ -11503,8 +11515,18 @@ type ToolDescription =
    * policy (see {@link unclaimedStanding}).
    */
   | { kind: "allow"; reason: string; unclaimed?: true }
-  /** The classifier could not read it, or the input was malformed. */
-  | { kind: "deny"; code: string; detail: string };
+  /**
+   * The classifier could not read it, or the input was malformed. `bound`
+   * (APRV-545) is what the call was, where the classifier got that far: the
+   * value the hook binds for it, its kind, and the segments and classes it
+   * had. Read by the refusal record only; no verdict reads it.
+   */
+  | {
+      kind: "deny";
+      code: string;
+      detail: string;
+      bound?: { value: unknown; callKind: CallKind; segments: readonly ClassifiedSegment[]; classes: readonly string[] };
+    };
 
 /**
  * The longest this hook spends describing one tool call before it refuses it
@@ -11694,6 +11716,7 @@ function describeToolCallNow(
       payload: bound.payload,
       headline: bound.headline,
       notes: bound.notes,
+      callKind: "exec_code",
     };
   }
   if (adapter.kind === "codex" && input.toolName === "apply_patch") {
@@ -11718,7 +11741,8 @@ function describeToolCallNow(
     // one would be the one nobody reviewed.
     const changes = codexFileChanges(input.toolInput);
     if (changes !== null) {
-      return describeCodexFileChanges(changes, protectedPaths, cwd);
+      const described = describeCodexFileChanges(changes, protectedPaths, cwd);
+      return described.kind === "gated" ? { ...described, callKind: "patch" } : described;
     }
     const raw = readString(input.toolInput, "command");
     if (raw === null) {
@@ -11736,6 +11760,7 @@ function describeToolCallNow(
       notes: classified.targets.map(
         (target) => `${target.role} ${target.path} (${target.classes.join(", ")})`,
       ),
+      callKind: "patch",
     };
   }
   if (input.toolName === adapter.shellTool) {
@@ -11858,6 +11883,7 @@ function describeToolCallNow(
         kind: "deny",
         code: `hook-${classified.code}`,
         detail: `${classified.detail} (segment: ${classified.segment}). Rewrite it as a command the classifier can read, or run the effect through \`approval run\` with a granted token.`,
+        bound: { value: payload, callKind: "shell", segments: [], classes: [] },
       };
     }
     // `defaults.unclassified_command: abstain`. The rule: abstain ONLY when
@@ -11875,7 +11901,11 @@ function describeToolCallNow(
       abstain !== undefined &&
       classified.classes.some((cls) => cls !== NO_RULE_CLASS && isSideEffectingClass(cls))
     ) {
-      return { kind: "deny", ...abstain };
+      return {
+        kind: "deny",
+        ...abstain,
+        bound: { value: payload, callKind: "shell", segments: classified.segments, classes: classified.classes },
+      };
     }
     // APRV-510: a program segment is bound by its hash and length, never its
     // text, so the payload is the exec.code shape rather than `{command, cwd}`.
@@ -11999,7 +12029,14 @@ function describeToolCallNow(
     // The rule again, over the classes as they now stand (a resolved path
     // only ever adds one), and never beside a program (`exec.code`).
     if (abstain !== undefined && (execBound !== null || classes.some((cls) => isSideEffectingClass(cls)))) {
-      return { kind: "deny", ...abstain };
+      return {
+        kind: "deny",
+        ...abstain,
+        bound:
+          execBound === null
+            ? { value: payload, callKind: "shell", segments: classified.segments, classes }
+            : { value: execBound.payload, callKind: "exec_code", segments: classified.segments, classes },
+      };
     }
     if (execBound !== null) {
       return {
@@ -12009,6 +12046,7 @@ function describeToolCallNow(
         headline: execBound.headline,
         notes: [...refined.notes, ...execBound.notes],
         segments: classified.segments,
+        callKind: "exec_code",
       };
     }
     return {
@@ -14400,6 +14438,21 @@ function* runBypass(
     resolveWriteScope(cwd, policyRootOf(load, scope.root), load.ok ? load.policy : null),
     globListings,
   );
+  // APRV-545: a refusal the window path prints is recorded on the same terms
+  // as the closed path's, after it is printed. A policy that did not load has
+  // no switch, so nothing is recorded under it.
+  const refusalNote = newRefusalNote();
+  if (load.ok) {
+    refusalNote.on = load.policy.audit?.record_refusals === true;
+    refusalNote.policyPath = load.source.path;
+    refusalNote.logPath = logPath;
+  }
+  noteDescribed(refusalNote, described, adapter, input);
+  const deny = (out: Streams, code: string, detail: string, harness: HarnessKind): number => {
+    const exit = denyVerdict(out, code, detail, harness);
+    handOffRefusal(refusalNote, code, harness, () => refusalTaskOf(input, adapter, cwd), out.err);
+    return exit;
+  };
   if (described.kind === "deny" || (described.kind === "gated" && described.abstain !== undefined)) {
     const refused = described.kind === "deny" ? described : (described.abstain as { code: string; detail: string });
     return deny(
@@ -14985,33 +15038,79 @@ function* runHarnessHook(
     );
   }
 
-  return renderVerdict(
+  const refusalNote = newRefusalNote();
+  const verdict = yield* decideHarnessSteps({
     streams,
+    input,
     adapter,
+    cwd,
+    logPath,
+    root,
+    options,
+    actor,
+    timeoutMs,
+    intervalMs,
+    graceMs,
+    harnessCapMs,
+    harnessCapStated,
+    // The ceiling before the time in line was charged, for the refusal's
+    // wording only: the charged number is the one everything is judged by.
+    ...(harnessCapMs !== capMs && capMs !== null ? { harnessCapCeilingMs: capMs } : {}),
     codexCommand,
-    yield* decideHarnessSteps({
-      streams,
-      input,
-      adapter,
-      cwd,
-      logPath,
-      root,
-      options,
-      actor,
-      timeoutMs,
-      intervalMs,
-      graceMs,
-      harnessCapMs,
-      harnessCapStated,
-      // The ceiling before the time in line was charged, for the refusal's
-      // wording only: the charged number is the one everything is judged by.
-      ...(harnessCapMs !== capMs && capMs !== null ? { harnessCapCeilingMs: capMs } : {}),
-      codexCommand,
-      windowRecords: looked.records,
-      waitSeam,
-      globListings,
-    }),
-  );
+    windowRecords: looked.records,
+    waitSeam,
+    globListings,
+    refusalNote,
+  });
+  const exit = renderVerdict(streams, adapter, codexCommand, verdict);
+  // APRV-545: AFTER the verdict is printed and its exit code fixed, and only
+  // for a deny that was printed (Claude Code's abstain prints nothing). Off by
+  // default, and off spawns nothing (`handOffRefusal` returns at its first
+  // line).
+  if (verdict.permission === "deny" || (verdict.permission === "abstain" && adapter.kind !== "claude-code")) {
+    handOffRefusal(refusalNote, verdict.code, adapter.kind, () => refusalTaskOf(input, adapter, cwd), streams.err);
+  }
+  return exit;
+}
+
+/**
+ * The task id a refusal record names when the decision refused before minting
+ * one: the same spelling `decideHarnessSteps` mints (APRV-545).
+ */
+function refusalTaskOf(input: HookInput, adapter: HarnessAdapter, cwd: string): string {
+  if (adapter.kind === "codex") {
+    try {
+      return codexBinding(input, cwd).task;
+    } catch {
+      // Falls through to the plain spelling below.
+    }
+  }
+  return `hook:${input.sessionId}:${input.toolUseId ?? randomBytes(8).toString("hex")}`;
+}
+
+/**
+ * What the description of a call says about it, written into the refusal note
+ * (APRV-545): its kind, the value the hook binds for it, its segments and its
+ * classes. A description that refused before it bound anything leaves the
+ * value `undefined`, and the record's fingerprint is then null.
+ */
+function noteDescribed(note: RefusalNote, described: ToolDescription, adapter: HarnessAdapter, input: HookInput): void {
+  const plainKind: CallKind = input.toolName === adapter.shellTool ? "shell" : "native_tool";
+  if (described.kind === "gated") {
+    note.callKind = described.callKind ?? plainKind;
+    note.bound = described.payload;
+    note.segments = described.segments ?? [];
+    note.classes = described.classes;
+    return;
+  }
+  if (described.kind === "deny" && described.bound !== undefined) {
+    note.callKind = described.bound.callKind;
+    note.bound = described.bound.value;
+    note.segments = described.bound.segments;
+    note.classes = described.bound.classes;
+    return;
+  }
+  note.callKind = plainKind;
 }
 
 /**
@@ -15074,6 +15173,13 @@ export interface DecideInput {
    * every CLI route, where it is a no-op.
    */
   waitSeam?: HookWaitSeam | null;
+  /**
+   * Where this decision writes what it learned about the call, for the refusal
+   * record the hook may hand off after it prints a deny (APRV-545). Filled in
+   * place and read by nothing that decides; omitted by every caller but the
+   * hook's own verb, which is the one surface that prints a deny.
+   */
+  refusalNote?: RefusalNote | null;
 }
 
 /**
@@ -15138,6 +15244,12 @@ function* decideHarnessSteps(decide: DecideInput): GateSteps<HarnessVerdict> {
     };
   }
   const protectedPaths = load.policy.protected_paths ?? [];
+  const refusalNote = decide.refusalNote ?? null;
+  if (refusalNote !== null) {
+    refusalNote.on = load.policy.audit?.record_refusals === true;
+    refusalNote.policyPath = load.source.path;
+    refusalNote.logPath = logPath;
+  }
   // APRV-347. Resolved from the LOADED policy's own directory, so the scope is
   // anchored to the gate a decision will be recorded in, and widened by
   // `read_scope.roots` if that policy declares any.
@@ -15164,6 +15276,7 @@ function* decideHarnessSteps(decide: DecideInput): GateSteps<HarnessVerdict> {
   );
   // The listing pass (GLOB-WRITE) read before this did, on the same timer.
   const readMs = readClock() - readBeganMs + listingCostOf(decide.globListings ?? null).spentMs;
+  if (refusalNote !== null) noteDescribed(refusalNote, described, adapter, input);
   if (described.kind === "deny") {
     return { permission: "deny", code: described.code, detail: described.detail };
   }
@@ -15229,6 +15342,7 @@ function* decideHarnessSteps(decide: DecideInput): GateSteps<HarnessVerdict> {
     adapter.kind === "codex"
       ? codexBinding(input, cwd).task
       : `hook:${input.sessionId}:${input.toolUseId ?? randomBytes(8).toString("hex")}`;
+  if (refusalNote !== null) refusalNote.task = task;
 
   const run: HookRun = {
     waitSeam: decide.waitSeam ?? null,
