@@ -474,6 +474,10 @@ const unionVectors = [
     "every way `approval channel relay` refuses an operator relay's post before or instead of applying the gesture it carries: a missing, wrong or duplicated secret header, a request this transport does not serve, a body too large, unreadable or outside the closed gesture shape, a sender that is not an EdgeOS id in the pinned grammar, an issued_at outside the freshness window, a nonce already claimed or a ledger that could not claim it, a propose whose hash is not the file on disk, and a gesture that threw. None of them appends to the log. Refusals the gate or the decision surface makes reach the caller verbatim from their own unions and are not members here",
   ],
   [
+    "recorded_refusal_codes",
+    "the subset of `hook_deny_codes` that the refusals sibling record (`log/refusals.jsonl`, `audit.call_refused`) records when `audit.record_refusals` is true: the denies the hook reaches after the call was classified and before anything was registered. Every other hook deny is unrecorded at v1 (a rejection's own records are already in the ledger; plumbing failures are not policy refusals; a refusal before classification has no resolved home). It is a RECORD vocabulary and never a refusal of its own: a member here is still emitted under its `hook_deny_codes` spelling, and no verdict depends on whether it was recorded",
+  ],
+  [
     "study_withdraw_refusal_codes",
     "every way `approval study withdraw` refuses on its own, in evaluation order: the process was not launched with APPROVAL_STUDY_MODE=1, the request is not pending (decided, expired, withdrawn, never requested, or answered by someone else between the read and the append), or an action ref names more than one pending request. Only not-pending on a request that exists writes, and it writes one audit.decision_refused with the gate's own code. A log that cannot be read or written reaches the caller under the gate's own code, appends nothing, and is not a member here",
   ],
@@ -917,8 +921,9 @@ function schemaFixtureVectors(root) {
   // Every schema in `schema/`, named rather than discovered, so adding one is a
   // reviewable diff. `values` joined in APRV-237 (SPEC.md §5.3): the block is
   // guidance and never enforcement, but the SHAPE it must have to be shown to a
-  // human at all is a write-boundary rule like any other.
-  for (const schema of ["codex-instance", "envelope", "event", "policy", "sample-record", "values"]) {
+  // human at all is a write-boundary rule like any other. `refusal` joined in
+  // APRV-543: the sibling record beside the ledger has a schema of its own.
+  for (const schema of ["codex-instance", "envelope", "event", "policy", "refusal", "sample-record", "values"]) {
     for (const kind of ["valid", "invalid"]) {
       const dir = join(root, schema, kind);
       let entries;
@@ -5561,7 +5566,15 @@ const SUITES = [
     // ungated when the harness stops listening. Major for the same reason as
     // every bump here: the vector pins the whole array in definition order.
     // #693 merged with the number standing at 31.0.0; the release cut set it.
-    vectors_version: "32.0.0",
+    //
+    // 33.0.0 (APRV-547, amended SPEC.md §8, the refusals sibling record): a
+    // new union, `recorded_refusal_codes`, the seven hook denies the sibling
+    // record covers. Major for the reason 7.0.0 and 31.0.0 were: this suite
+    // pins WHICH unions exist, and a second implementation that records
+    // refusals must record exactly these and no others. No existing union
+    // moves. If another lane's major merges first, the collision rule above
+    // applies and this takes the next major on regeneration.
+    vectors_version: "33.0.0",
     algorithm: "SPEC.md §11.1 invariant 6: refusals are machine-readable and distinct",
     description:
       "The closed unions of refusal codes. A caller branches on these strings, so adding, removing, or renaming one is a breaking change and shows up here as a diff.",
@@ -5821,7 +5834,22 @@ const SUITES = [
     // `looks_wrong` naming an operator or arriving on `cli`). No existing
     // expectation moves: the field is OPTIONAL, and every record written
     // before it validates exactly as it did.
-    vectors_version: "3.5.0",
+    // 3.6.0 (APRV-543, amended SPEC.md §8, the refusals sibling record): a
+    // MINOR bump. A new schema, `refusal`, joins the suite with thirteen
+    // accepted fixtures (0, 1 and 32 segments, 33 truncated to 32, 8 classes,
+    // 9 truncated to 8, a 65-character class kept as its hash, null class and
+    // rule, no key, no policy, a chained record, a Codex patch, the cap
+    // record) and twenty-four refused (33 segments, 9 classes, a 65-character
+    // or upper-case class as text, each truncated flag below its maximum,
+    // each half of the fingerprint pair alone, an unkeyed fingerprint, an
+    // unrecorded code, an unknown harness or call kind, a command, cwd or
+    // segment text field, an agent actor, a ledger event type, a missing or
+    // non-hook task, a missing field, the cap record with a task, an extra
+    // key or another size, a missing alg). Two policy fixtures for
+    // `audit.record_refusals`: a boolean accepted, a string refused. No
+    // existing expectation moves: the policy key is OPTIONAL and absent means
+    // false, and the ledger's event schema is untouched.
+    vectors_version: "3.6.0",
     algorithm: "SPEC.md §8 write-boundary validation, JSON Schema 2020-12",
     description:
       "Every committed schema fixture, with the constraint each refusal violates named. Before APRV-122 the invalid fixtures asserted only that validation failed somehow; a refusal for the wrong reason passed.",

@@ -97,6 +97,7 @@ import { HUMAN_ACTOR_ENV } from "./attest.js";
 import { telegramChatEnvFor, telegramTokenEnvFor } from "./telegram-config.js";
 import type { PolicyLoadResult } from "./policy-load.js";
 import { passphraseEnvFor } from "./vault.js";
+import { REFUSAL_HASH_KEY_ENV } from "./refusal-fingerprint.js";
 
 // ---------------------------------------------------------------------------
 // Location
@@ -1082,6 +1083,19 @@ export function wantedVariables(load: PolicyLoadResult): Wanted[] {
       declared: true,
       secretBearing: true,
       fix: setupFix("sampling", samplingEnv),
+    });
+  }
+
+  // APRV-545: the refusal record's fingerprint key, wanted only where the
+  // policy turns the record on. It has a fixed name (no `_env` key names it),
+  // and like the sampling secret it is resolved from the source map by
+  // `approval env` into the shell a human launches the harness from.
+  if (policy?.audit?.record_refusals === true) {
+    wanted.push({
+      name: REFUSAL_HASH_KEY_ENV,
+      declared: true,
+      secretBearing: true,
+      fix: setupFix(null, REFUSAL_HASH_KEY_ENV),
     });
   }
 

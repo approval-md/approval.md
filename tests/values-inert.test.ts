@@ -392,10 +392,17 @@ test("loadPolicy answers identically across the four values-block variants (APRV
   // every comparison below and prove nothing.
   assert.equal(baseline.result.ok, true, "the shared policy block did not load");
 
+  // `bytesSha256` (APRV-553) is the digest of the whole file's bytes, as the
+  // attestation's is: a different values block is a different file, so it
+  // differs by design and is compared apart. Everything the policy decides by
+  // is compared whole.
+  const { bytesSha256: baselineDigest, ...baselineLoad } = baseline.result as typeof baseline.result & { bytesSha256?: string };
   for (const entry of answers.slice(1)) {
+    const { bytesSha256: digest, ...load } = entry.result as typeof entry.result & { bytesSha256?: string };
+    assert.notEqual(digest, baselineDigest, "a different file has a different byte digest");
     assert.deepEqual(
-      entry.result,
-      baseline.result,
+      load,
+      baselineLoad,
       `the policy load differs between the "${baseline.label}" and "${entry.label}" values blocks. SPEC.md §11.1 invariant 10: the values block is guidance, and guidance may not move the policy by any route.`,
     );
   }

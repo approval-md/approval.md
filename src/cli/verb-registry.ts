@@ -503,6 +503,9 @@ const VERBS: VerbSpec[] = [
         reason: STRING,
         message: STRING,
         anomalies: arrayOf(OPEN_OBJECT),
+        // APRV-546: the refusals sibling file's own result, present when the
+        // file exists. A separate chain; it never moves `status`.
+        refusals: OPEN_OBJECT,
       },
       required: ["status", "records", "head"],
       additionalProperties: false,
@@ -690,6 +693,28 @@ const VERBS: VerbSpec[] = [
       USAGE,
       IO,
     ],
+  },
+
+  // APRV-546. The refusal record's one operator verb: clear the sibling lock a
+  // dead hook child left. Human-only, like `log unlock`, and it appends nothing.
+  {
+    name: "refusals",
+    subcommand: "unlock",
+    purpose:
+      "Clear `log/refusals.jsonl.lock`, the refusal record's own lock, when a hook child died holding it. The writer tries that lock once and never reclaims it, so recording stops until this runs. It removes the lock only when its holder is provably gone (a dead pid in this process's own pid namespace and boot), refuses a holder that may be alive or a lockfile naming no holder, and appends nothing to the ledger or to the refusals file.",
+    human_only: true,
+    human_only_note:
+      "A person's assertion that no hook child is running, as `log unlock` is for the ledger's lock. The actor is resolved from --as or APPROVAL_HUMAN, and the invocation classifies `policy.core`, so a policy holding that human-only makes the hook refuse an agent that tries.",
+    input: input({
+      positionals: positionals([{ name: "unlock", description: "the subcommand" }], 1),
+      flags: { ...AS_FLAG, ...LOG_FLAG, ...JSON_FLAG, ...HELP_FLAGS },
+    }),
+    output: object(
+      { ok: { const: true }, unlocked: BOOLEAN, holder: STRING, actor: STRING },
+      ["ok", "unlocked"],
+    ),
+    error: ERROR_SCHEMA,
+    exit_codes: [OK, USAGE, { code: 4, meaning: "the lock was not removed: its holder may be alive, it names no holder, or it could not be read" }],
   },
 
   {

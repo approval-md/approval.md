@@ -289,6 +289,8 @@ The desktop trust flow and this phone ceremony are pending manual verification.
 Do not report everyday activation from source, example, doctor, or unit-test
 evidence alone.
 
+**The refusal record (APRV-545).** When the policy sets `audit.record_refusals: true`, a deny with `hook-class-human-only`, `hook-harness-launch-unruled`, `hook-sandbox-required`, `hook-unclassified`, `hook-opaque`, `hook-unparseable` or `hook-harness-cap-too-short` may also leave an audit record beside the ledger, in `.approval/log/refusals.jsonl`, written after the deny is printed by a detached child; the deny's text, exit code and the ledger are unchanged, and the record never carries the command. Off by default. See [docs/refusals-record.md](refusals-record.md).
+
 ## Coverage and failure boundary
 
 Starting a Codex session from inside another gated session is itself a gated act

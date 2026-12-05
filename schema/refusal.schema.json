@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://approval.md/schema/refusal.schema.json",
+  "$comment": "CC0 1.0. See schema/LICENSE.",
+  "title": "Refusal record",
+  "description": "One line of `<home>/log/refusals.jsonl`, the sibling file beside the ledger (SPEC.md §8, amended APRV-543). It records that the harness hook refused an agent's tool call by policy, after the call was classified and before anything was registered. It is NOT a ledger record: it has its own file, its own lock and its own hash chain, and nothing in it is read by any enforcement path. The envelope reuses the ledger's shape (`seq`, `ts`, `event`, `actor`, `alg`, `prev`, `hash`) and the hash is computed exactly as the ledger's is: SHA-256 over the RFC 8785 (JCS) serialization of the record minus `hash`, with `prev` included. Nothing in a record carries the command, its arguments, its working directory, a path or a sentence: the command is named only by a keyed fingerprint. Structural shape only: chain linkage and `seq` succession are checked by the sibling verifier.",
+  "type": "object",
+  "required": [
+    "seq",
+    "ts",
+    "event",
+    "actor",
+    "alg",
+    "prev",
+    "hash",
+    "payload"
+  ],
+  "properties": {
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based position of this record in the sibling file's own chain. A file an operator archived and replaced starts again at 1."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The writing child process's clock when it appended. Order against the ledger is by this field only: nothing binds the two chains."
+    },
+    "event": {
+      "enum": [
+        "audit.call_refused",
+        "audit.refusals_capped"
+      ],
+      "description": "`audit.call_refused` for one refused call; `audit.refusals_capped` for the one record that says the file reached its size cap."
+    },
+    "actor": {
+      "const": "system:hook",
+      "description": "Always the hook. No agent and no human writes this file."
+    },
+    "alg": {
+      "const": "sha256/jcs",
+      "description": "The hash scheme, the ledger's one value at v0.1."
+    },
+    "prev": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/hex64"
+        }
+      ],
+      "description": "The previous record's `hash`, or null for the first record of a chain."
+    },
+    "hash": {
+      "$ref": "#/$defs/hex64",
+      "description": "SHA-256 over the JCS serialization of this record without `hash`."
+    },
+    "task": {
+      "type": "string",
+      "pattern": "^hook:",
+      "minLength": 6,
+      "maxLength": 1024,
+      "description": "The hook's task id for the refused call, `hook:<session>:<tool-use id>`: the same identifier the hook would have registered under. Present on `audit.call_refused` only."
+    },
+    "payload": {
+      "type": "object",
+      "description": "Closed per event type; see the two branches below."
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "seq": true,
+        "ts": true,
+        "event": {
+          "const": "audit.call_refused"
+        },
+        "actor": true,
+        "alg": true,
+        "prev": true,
+        "hash": true,
+        "task": true,
+        "payload": {
+          "$ref": "#/$defs/callRefusedPayload"
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "seq": true,
+        "ts": true,
+        "event": {
+          "const": "audit.refusals_capped"
+        },
+        "actor": true,
+        "alg": true,
+        "prev": true,
+        "hash": true,
+        "payload": {
+          "$ref": "#/$defs/cappedPayload"
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "hex64": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "identifier": {
+      "description": "A class or rule name as the classifier gave it: the identifier itself when it matches the pattern, the SHA-256 of its UTF-8 bytes when it does not (so an over-long or unusual name is kept as a hash, never as text), or null when the classifier gave none.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+        },
+        {
+          "type": "object",
+          "required": [
+            "sha256"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/hex64"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "segment": {
+      "type": "object",
+      "required": [
+        "class",
+        "rule"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/identifier"
+        },
+        "rule": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "callRefusedPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "refusal_code",
+        "harness",
+        "call_kind",
+        "segments",
+        "segments_truncated",
+        "classes",
+        "classes_truncated",
+        "policy_sha256",
+        "policy_attested",
+        "command_hmac",
+        "hmac_key_id"
+      ],
+      "properties": {
+        "refusal_code": {
+          "enum": [
+            "hook-class-human-only",
+            "hook-harness-launch-unruled",
+            "hook-sandbox-required",
+            "hook-unclassified",
+            "hook-opaque",
+            "hook-unparseable",
+            "hook-harness-cap-too-short"
+          ],
+          "description": "The code the agent was given. The recorded set, pinned by the conformance suite."
+        },
+        "harness": {
+          "enum": [
+            "claude-code",
+            "cursor",
+            "codex",
+            "grok",
+            "muse",
+            "hermes"
+          ],
+          "description": "Which harness adapter refused."
+        },
+        "call_kind": {
+          "enum": [
+            "shell",
+            "native_tool",
+            "patch",
+            "exec_code"
+          ],
+          "description": "What kind of call was refused; it also selects which bytes the fingerprint covers."
+        },
+        "segments": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/segment"
+          },
+          "description": "One entry per classified segment, in order, at most 32."
+        },
+        "segments_truncated": {
+          "type": "boolean",
+          "description": "True exactly when the call had more than 32 classified segments."
+        },
+        "classes": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "description": "The call's classes as the hook held them, at most 8."
+        },
+        "classes_truncated": {
+          "type": "boolean",
+          "description": "True exactly when the call had more than 8 classes."
+        },
+        "policy_sha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/hex64"
+            }
+          ],
+          "description": "SHA-256 of the policy bytes that decided the refusal: the bytes the hook read and decided under, the digest the gate binds for the same file. Never the digest of a later read. Null when no digest was handed over."
+        },
+        "policy_attested": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether attestation was checked and held; null where it was not checked, which is every recorded path at v0.1."
+        },
+        "command_hmac": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^hmac-sha256:[a-f0-9]{64}$"
+            }
+          ],
+          "description": "The keyed fingerprint of the call's bound payload value, or null with no usable key or no value."
+        },
+        "hmac_key_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{16}$"
+            }
+          ],
+          "description": "Which key made the fingerprint. Fingerprints compare only under one id."
+        }
+      },
+      "allOf": [
+        {
+          "description": "The two fingerprint fields are both null or both set.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "command_hmac": {
+                  "type": "null"
+                },
+                "hmac_key_id": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "command_hmac": {
+                  "type": "string"
+                },
+                "hmac_key_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "description": "segments_truncated: true requires the array at its maximum.",
+          "if": {
+            "type": "object",
+            "properties": {
+              "segments_truncated": {
+                "const": true
+              }
+            },
+            "required": [
+              "segments_truncated"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "segments": {
+                "type": "array",
+                "minItems": 32
+              }
+            }
+          }
+        },
+        {
+          "description": "classes_truncated: true requires the array at its maximum.",
+          "if": {
+            "type": "object",
+            "properties": {
+              "classes_truncated": {
+                "const": true
+              }
+            },
+            "required": [
+              "classes_truncated"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "classes": {
+                "type": "array",
+                "minItems": 8
+              }
+            }
+          }
+        }
+      ]
+    },
+    "cappedPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cap_bytes"
+      ],
+      "properties": {
+        "cap_bytes": {
+          "const": 67108864,
+          "description": "The cap the file reached, in bytes."
+        }
+      }
+    }
+  }
+}

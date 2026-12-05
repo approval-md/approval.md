@@ -1601,6 +1601,8 @@ that a harness hook can be enforcement rather than a backstop, which was true of
 exactly one harness and is now true of two. It is a change to a general claim rather
 than an added row, so it wants its own task and its own reading of §6.3.
 
+**The refusal record (APRV-545).** When the policy sets `audit.record_refusals: true`, a deny with `hook-class-human-only`, `hook-harness-launch-unruled`, `hook-sandbox-required`, `hook-unclassified`, `hook-opaque`, `hook-unparseable` or `hook-harness-cap-too-short` may also leave an audit record beside the ledger, in `.approval/log/refusals.jsonl`, written after the deny is printed by a detached child; the deny's text, exit code and the ledger are unchanged, and the record never carries the command. Off by default. See [docs/refusals-record.md](refusals-record.md).
+
 ## Related
 
 - [docs/muse-hook.md](muse-hook.md) — the dialect lesson this adapter is built on,
