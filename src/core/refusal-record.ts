@@ -26,8 +26,10 @@
  * What it cannot say, stated where the code is: a count of records is a FLOOR.
  * A refusal goes unrecorded whenever the switch is off, the lock is held, the
  * tail does not verify, the spawn failed or the home is not writable, and the
- * file alone cannot say how many. A side chain proves its records were not
- * altered, not that none is missing. Order against the ledger is by `ts` only.
+ * file alone cannot say how many. A side chain has no key and no anchor: a
+ * clean walk shows the file is consistent with itself, not that nobody with
+ * write access rewrote it, nor that none is missing from the end. Order
+ * against the ledger is by `ts` only.
  *
  * Nothing here is read by an enforcement path. No verdict, budget, sample,
  * floor or token depends on this file.

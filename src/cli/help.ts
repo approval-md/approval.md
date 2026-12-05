@@ -605,7 +605,8 @@ The hook's refusal record (audit.record_refusals) is written by a short-lived
 child under its own lock, tried once and never reclaimed. A child killed while
 holding it stops recording until this runs. It removes the lock only when its
 holder is provably gone, refuses one that may be alive or names no holder, and
-appends nothing anywhere. HUMAN-ONLY.
+appends nothing anywhere. A holder under another boot, host or container cannot
+be judged here: with no hook child running, remove the lock by hand. HUMAN-ONLY.
 
 ${EXIT_CODES_POINTER}
 ${JSON_ERRORS}

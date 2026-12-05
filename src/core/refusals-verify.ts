@@ -3,8 +3,11 @@
  * chain walk `approval log verify` reports as a SECOND, SEPARATE result, and
  * the operator's unlock for a lock a dead child left.
  *
- * A clean walk proves the records were not altered. It never proves none is
- * missing: a file whose tail was cut off, or that was deleted, still verifies.
+ * The chain has no key and no anchor. A clean walk shows the file is
+ * consistent with itself: no record changed without every later hash being
+ * recomputed, none removed from the middle. It does not show that nobody with
+ * write access rewrote it, nor that none is missing from the end: a file
+ * whose tail was cut off, or that was deleted, still verifies.
  * Nothing here is read by an enforcement path, and no result here changes the
  * ledger's verdict or exit code.
  */
@@ -40,8 +43,9 @@ export type RefusalVerifyFailure = (typeof REFUSAL_VERIFY_FAILURES)[number];
  * that passes the refusal schema, `seq` from 1 without a gap, `prev` the hash
  * before it (null first), and every hash re-derived.
  *
- * A clean result proves the records were not ALTERED. It does not prove none
- * is missing: a file with its tail cut off, or deleted outright, verifies.
+ * A clean result shows the file is consistent with ITSELF. Anyone who can
+ * write the file can rewrite a record and recompute every hash after it, and
+ * a file with its tail cut off, or deleted outright, verifies.
  * This result is reported beside the ledger's and never folded into it.
  */
 export function verifyRefusals(refusalsPath: string, options: ValidateOptions = {}): RefusalVerifyResult {
@@ -130,9 +134,11 @@ export interface RefusalUnlockOptions {
  * Clear a sibling lock a dead writer left (`approval refusals unlock`).
  *
  * Only a holder judged GONE (a dead pid in this process's own pid namespace
- * and boot, the judgment the ledger's lock uses) loses the lock. A live holder
- * and a lockfile naming no holder are refused, the second with the one-line
- * repair. Nothing is appended anywhere: the sibling file records refusals and
+ * and boot, the judgment the ledger's lock uses) loses the lock. A running
+ * holder is refused. A lockfile naming no holder, and a holder this process
+ * cannot judge (another boot, host or container, whose processes it cannot
+ * see), are refused with the one-line repair: remove the file by hand when no
+ * hook child is running. Nothing is appended anywhere: the sibling file records refusals and
  * the cap, and a lock cleared is neither.
  *
  * Unlockers are serialized by a second file beside the lock, `<lock>.unlock`,
@@ -149,8 +155,8 @@ export interface RefusalUnlockOptions {
  * is a person removing the file by hand, which this verb exists to replace.
  */
 export function unlockRefusals(refusalsPath: string, options: RefusalUnlockOptions = {}): RefusalUnlockResult {
-  const judge = options.judge ?? judgeLockBytes;
   const lockPath = refusalsLockPathFor(refusalsPath);
+  const judge = options.judge ?? ((bytes: Buffer) => judgeLockBytes(bytes, lockPath));
   const unlockPath = `${lockPath}.unlock`;
   let held: OwnLock;
   try {
@@ -196,16 +202,16 @@ export function unlockRefusals(refusalsPath: string, options: RefusalUnlockOptio
   }
 }
 
-function judgeLockBytes(bytes: Buffer): { gone: boolean; why: string } {
+function judgeLockBytes(bytes: Buffer, lockPath: string): { gone: boolean; why: string } {
+  const repair = `if no hook child is running, remove ${lockPath} by hand`;
   const parsed = parseHolder(bytes);
   if (parsed.kind !== "v1") {
-    return {
-      gone: false,
-      why: "the lockfile names no holder this runtime can check, so nobody can say it is gone; if no hook child is running, remove it by hand",
-    };
+    return { gone: false, why: `the lockfile names no holder this runtime can check, so nobody can say it is gone; ${repair}` };
   }
   const verdict = judgeHolder(parsed.holder, selfIdentity(), NODE_LIVENESS_PROBE);
-  return verdict.state === "gone" ? { gone: true, why: verdict.why } : { gone: false, why: `the holder may be alive: ${verdict.why}` };
+  if (verdict.state === "gone") return { gone: true, why: verdict.why };
+  if (verdict.running) return { gone: false, why: `the holder may be alive: ${verdict.why}` };
+  return { gone: false, why: `the holder cannot be judged gone from here: ${verdict.why}; ${repair}` };
 }
 
 

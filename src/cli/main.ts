@@ -602,7 +602,7 @@ function reportRefusalsVerify(result: RefusalVerifyResult, streams: Streams): vo
       return;
     case "clean": {
       const head = result.head === null ? "head none" : `head seq ${String(result.head.seq)} ${result.head.hash}`;
-      streams.out(`refusals: clean: ${String(result.records)} record(s), ${head}${result.capped ? ", capped" : ""} (a separate chain; it proves records were not altered, not that none is missing)\n`);
+      streams.out(`refusals: clean: ${String(result.records)} record(s), ${head}${result.capped ? ", capped" : ""} (a separate chain with no key: consistent with itself, which does not show that nobody with write access rewrote it or that none is missing from the end)\n`);
       return;
     }
     case "torn-tail":

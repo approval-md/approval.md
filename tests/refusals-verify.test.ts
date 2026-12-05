@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { commandHook } from "../src/cli/hook.js";
 import { classifyCommand } from "../src/core/command-class.js";
+import { computeRecordHash, type EventRecord } from "../src/core/log.js";
 import { createLockFile, holderRecord, type OwnLock } from "../src/core/log-lock.js";
 import { refusalPayload, refusalsPathFor } from "../src/core/refusal-record.js";
 import { appendRefusal } from "../src/core/refusals-log.js";
@@ -97,7 +98,10 @@ test("a clean sibling is reported as a second, separate result in text and JSON"
   assert.equal(text.code, 0);
   const lines = text.stdout.trimEnd().split("\n");
   assert.match(lines[0] ?? "", /^clean: 1 record\(s\)/u, "the ledger's line comes first and is unchanged");
-  assert.match(lines.at(-1) ?? "", /^refusals: clean: 3 record\(s\), head seq 3 [a-f0-9]{64} \(a separate chain/u);
+  assert.equal(
+    (lines.at(-1) ?? "").replace(/[a-f0-9]{64}/u, "<hash>"),
+    "refusals: clean: 3 record(s), head seq 3 <hash> (a separate chain with no key: consistent with itself, which does not show that nobody with write access rewrote it or that none is missing from the end)",
+  );
   const json = JSON.parse(cli(["log", "verify", "--json"], dir).stdout) as Record<string, unknown>;
   assert.equal(json["status"], "clean");
   assert.equal(json["records"], 1);
@@ -144,6 +148,23 @@ test("the limit, pinned: a sibling file with its tail cut off at a record bounda
   rmSync(refusals);
   assert.equal(verifyRefusals(refusals).status, "absent");
   assert.equal(cli(["log", "verify", "--refusals"], dir).code, 0);
+});
+
+test("the limit, pinned: a record rewritten with every later hash recomputed still verifies (the chain has no key)", () => {
+  const { refusals } = home();
+  record(refusals, 3);
+  const records = readFileSync(refusals, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+  let prev: unknown = null;
+  for (const [index, entry] of records.entries()) {
+    if (index === 1) entry["task"] = "hook:s:rewritten";
+    entry["prev"] = prev;
+    delete entry["hash"];
+    entry["hash"] = computeRecordHash(entry as unknown as EventRecord);
+    prev = entry["hash"];
+  }
+  writeFileSync(refusals, `${records.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+  const result = verifyRefusals(refusals);
+  assert.equal(result.status, "clean", "anyone who can write the file can rewrite it consistently");
 });
 
 test("log verify --refusals: clean 0, torn tail 3, corrupt 1, with the ledger's JSON shape", () => {
@@ -225,6 +246,24 @@ test("approval refusals unlock: a gone holder's lock is removed, a live or unatt
   // And the next record chains on the file's tail.
   record(refusals, 1);
   assert.equal(verifyRefusals(refusals).status, "clean");
+});
+
+test("approval refusals unlock refuses a holder it cannot judge (another boot or host) and names the by-hand repair", () => {
+  const { dir, refusals } = home();
+  record(refusals, 1);
+  const lock = `${refusals}.lock`;
+  // Another host and another boot: on every platform this is a holder whose
+  // processes this machine cannot see, so it is neither running nor gone.
+  writeFileSync(lock, `${JSON.stringify({ ...holderRecord("append"), host: "another-host.invalid", boot: "0" })}\n`);
+  const refused = cli(["refusals", "unlock", "--as", "human:alice"], dir);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /unlock-refused/u);
+  assert.match(refused.stderr, /cannot be judged gone from here/u);
+  assert.ok(refused.stderr.includes(`if no hook child is running, remove ${lock} by hand`), refused.stderr);
+  assert.ok(existsSync(lock), "the lock stays");
+  const direct = unlockRefusals(refusals);
+  assert.equal(direct.kind, "refused");
+  if (direct.kind === "refused") assert.ok(direct.message.endsWith(`if no hook child is running, remove ${lock} by hand`), direct.message);
 });
 
 test("approval refusals unlock is human-only: no identity is a usage error, and the hook classifies it policy.core", () => {
