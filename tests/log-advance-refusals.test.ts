@@ -89,6 +89,10 @@ test("an advance commits the ledger and nothing of the refusals file, its lock o
   assert.equal(attested.ok, true, attested.ok ? "" : attested.error.message);
   assert.equal(git(["init", "-q", "--bare", "-b", "main", remote], scratch).code, 0);
   assert.equal(git(["init", "-q", "-b", "main", "."], dir).code, 0);
+  // The advance's own commit runs under the process environment, not the
+  // helper's, so the identity lives in the fixture repository's config.
+  assert.equal(git(["config", "user.email", "test@example.invalid"], dir).code, 0);
+  assert.equal(git(["config", "user.name", "Test"], dir).code, 0);
   assert.equal(git(["add", "-A"], dir).code, 0);
   assert.equal(git(["commit", "-qm", "seed"], dir).code, 0);
   assert.equal(git(["remote", "add", "origin", remote], dir).code, 0);
