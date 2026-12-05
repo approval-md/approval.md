@@ -346,13 +346,19 @@ test("loadPolicyText is deep-equal across all four values-block variants", () =>
   assert.equal(baseline.result.ok, true);
 });
 
-test("loadPolicy is deep-equal across the variants, modulo the path it read", () => {
+test("loadPolicy is deep-equal across the variants, modulo the path it read and the digest of its bytes", () => {
   const dir = mkdtempSync(join(scratch, "policy-equal-"));
   const seen: unknown[] = [];
+  const digests = new Set<string | undefined>();
   for (const variant of VARIANTS) {
     writeFileSync(join(dir, "APPROVAL.md"), readFileSync(variant.path, "utf8"), "utf8");
-    seen.push(loadPolicy({ dir }));
+    // `bytesSha256` (APRV-553) digests the whole file, as an attestation does,
+    // so it moves with the file by design; the rest may not.
+    const { bytesSha256, ...load } = loadPolicy({ dir }) as ReturnType<typeof loadPolicy> & { bytesSha256?: string };
+    digests.add(bytesSha256);
+    seen.push(load);
   }
+  assert.equal(digests.size, VARIANTS.length, "each file has its own byte digest");
   for (const entry of seen.slice(1)) {
     assert.deepEqual(entry, seen[0], "the policy load moved with the values block");
   }
