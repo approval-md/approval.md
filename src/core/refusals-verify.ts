@@ -12,7 +12,7 @@
 import { readFileSync, unlinkSync } from "node:fs";
 
 import { GENESIS_PREV, computeRecordHash, type EventRecord } from "./log.js";
-import { judgeHolder, NODE_LIVENESS_PROBE, parseHolder, selfIdentity } from "./log-lock.js";
+import { createLockFile, judgeHolder, NODE_LIVENESS_PROBE, parseHolder, releaseLockFile, selfIdentity, type OwnLock } from "./log-lock.js";
 import { REFUSAL_SCHEMA, refusalsLockPathFor, type RefusalRecord } from "./refusal-record.js";
 import { prepareValidator, type ValidateOptions } from "./validate.js";
 
@@ -119,6 +119,13 @@ export type RefusalUnlockResult =
   | { kind: "unlocked"; lockPath: string; holder: string }
   | { kind: "refused"; lockPath: string; message: string };
 
+export interface RefusalUnlockOptions {
+  /** How the lockfile's holder is judged; the ledger lock's judgment by default. */
+  judge?: (bytes: Buffer) => { gone: boolean; why: string };
+  /** Called after the second read and before the unlink, inside the unlock file. Tests only. */
+  afterReread?: () => void;
+}
+
 /**
  * Clear a sibling lock a dead writer left (`approval refusals unlock`).
  *
@@ -127,29 +134,66 @@ export type RefusalUnlockResult =
  * and a lockfile naming no holder are refused, the second with the one-line
  * repair. Nothing is appended anywhere: the sibling file records refusals and
  * the cap, and a lock cleared is neither.
+ *
+ * Unlockers are serialized by a second file beside the lock, `<lock>.unlock`,
+ * created `wx`, tried once, never waited on and never reclaimed, held around
+ * the whole read, judge, re-read and unlink, and released in `finally`.
+ * Without it, two unlockers could both judge the same stale lock; the first
+ * unlinks it, a hook child takes the freed path, and the second (whose re-read
+ * came before the first's unlink) unlinks the live child's lock. With unlockers
+ * serialized, nothing else can change the lock path between the re-read and
+ * the unlink while a stale lock stands: a writer (`core/refusals-log.ts`)
+ * only creates the lock with `wx`, which fails while any lockfile exists, and
+ * only removes the lock it created itself (`releaseLockFile` checks its own
+ * inode and bytes), and it never reclaims another's. The one remaining actor
+ * is a person removing the file by hand, which this verb exists to replace.
  */
-export function unlockRefusals(refusalsPath: string, judge: (bytes: Buffer) => { gone: boolean; why: string } = judgeLockBytes): RefusalUnlockResult {
+export function unlockRefusals(refusalsPath: string, options: RefusalUnlockOptions = {}): RefusalUnlockResult {
+  const judge = options.judge ?? judgeLockBytes;
   const lockPath = refusalsLockPathFor(refusalsPath);
-  let bytes: Buffer;
+  const unlockPath = `${lockPath}.unlock`;
+  let held: OwnLock;
   try {
-    bytes = readFileSync(lockPath);
+    held = createLockFile(unlockPath, "hold");
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none", lockPath };
-    return { kind: "refused", lockPath, message: `${lockPath} could not be read: ${message(cause)}` };
+    if ((cause as NodeJS.ErrnoException).code === "EEXIST") {
+      return {
+        kind: "refused",
+        lockPath,
+        message: `${unlockPath} exists: another unlock is running, or a dead one left this file; remove it by hand if no unlock is running`,
+      };
+    }
+    return { kind: "refused", lockPath, message: `${unlockPath} could not be created: ${message(cause)}` };
   }
-  const verdict = judge(bytes);
-  if (!verdict.gone) return { kind: "refused", lockPath, message: verdict.why };
-  // Unlink only the file that was judged: a lock re-taken in between by a live
-  // writer has other bytes, and is left where it is.
   try {
-    const again = readFileSync(lockPath);
-    if (!again.equals(bytes)) return { kind: "refused", lockPath, message: `${lockPath} changed while it was judged; run the command again` };
-    unlinkSync(lockPath);
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none", lockPath };
-    return { kind: "refused", lockPath, message: `${lockPath} could not be removed: ${message(cause)}` };
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(lockPath);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none", lockPath };
+      return { kind: "refused", lockPath, message: `${lockPath} could not be read: ${message(cause)}` };
+    }
+    const verdict = judge(bytes);
+    if (!verdict.gone) return { kind: "refused", lockPath, message: verdict.why };
+    // Unlink only the file that was judged: a lock that changed in between has
+    // other bytes, and is left where it is.
+    try {
+      const again = readFileSync(lockPath);
+      if (!again.equals(bytes)) return { kind: "refused", lockPath, message: `${lockPath} changed while it was judged; run the command again` };
+      options.afterReread?.();
+      unlinkSync(lockPath);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none", lockPath };
+      return { kind: "refused", lockPath, message: `${lockPath} could not be removed: ${message(cause)}` };
+    }
+    return { kind: "unlocked", lockPath, holder: verdict.why };
+  } finally {
+    try {
+      releaseLockFile(held);
+    } catch {
+      // Best effort: the unlock's outcome is already decided.
+    }
   }
-  return { kind: "unlocked", lockPath, holder: verdict.why };
 }
 
 function judgeLockBytes(bytes: Buffer): { gone: boolean; why: string } {

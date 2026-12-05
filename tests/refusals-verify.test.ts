@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { commandHook } from "../src/cli/hook.js";
 import { classifyCommand } from "../src/core/command-class.js";
-import { holderRecord } from "../src/core/log-lock.js";
+import { createLockFile, holderRecord, type OwnLock } from "../src/core/log-lock.js";
 import { refusalPayload, refusalsPathFor } from "../src/core/refusal-record.js";
 import { appendRefusal } from "../src/core/refusals-log.js";
 import { unlockRefusals, verifyRefusals } from "../src/core/refusals-verify.js";
@@ -236,4 +236,53 @@ test("approval refusals unlock is human-only: no identity is a usage error, and 
   if (classified.ok) assert.deepEqual(classified.classes, ["policy.core"]);
   // The direct unlock primitive agrees about a missing lock.
   assert.equal(unlockRefusals(join(dir, ".approval", "log", "refusals.jsonl")).kind, "none");
+});
+
+test("two unlockers cannot remove a live writer's lock: the second is refused while the first is between its re-read and its unlink", () => {
+  const { refusals } = home();
+  record(refusals, 1);
+  const lock = `${refusals}.lock`;
+  const stale = `${JSON.stringify({ ...holderRecord("append"), pid: spawnSync(process.execPath, ["-e", "0"]).pid })}\n`;
+  writeFileSync(lock, stale);
+  const gone = (): { gone: boolean; why: string } => ({ gone: true, why: "judged gone by the test" });
+  let second: ReturnType<typeof unlockRefusals> | null = null;
+  let writerTook: OwnLock | null = null;
+  // Unlocker A pauses after its re-read. In that window unlocker B runs to
+  // completion, and then a writer tries the lock once, as a hook child does.
+  const first = unlockRefusals(refusals, {
+    judge: gone,
+    afterReread: () => {
+      second = unlockRefusals(refusals, { judge: gone });
+      try {
+        writerTook = createLockFile(lock, "append");
+      } catch {
+        writerTook = null;
+      }
+    },
+  });
+  // The property, stated so the old function fails it: a lock a writer took
+  // is never unlinked by an unlocker that judged a different, stale lock.
+  const took = writerTook as OwnLock | null;
+  if (took !== null) {
+    assert.ok(existsSync(lock) && readFileSync(lock).equals(took.bytes), "the live writer's lock was unlinked by the paused unlocker");
+  }
+  assert.equal(first.kind, "unlocked", JSON.stringify(first));
+  assert.ok(second !== null);
+  assert.equal((second as ReturnType<typeof unlockRefusals>).kind, "refused", "the second unlocker is refused while the first runs");
+  assert.match(JSON.stringify(second), /another unlock is running/u);
+  assert.equal(writerTook, null, "the writer took nothing while the stale lock stood");
+  assert.equal(existsSync(lock), false, "the stale lock is gone");
+  assert.equal(existsSync(`${lock}.unlock`), false, "the unlock file is released");
+});
+
+test("a held unlock file refuses the unlock, removes nothing and is never reclaimed", () => {
+  const { refusals } = home();
+  const lock = `${refusals}.lock`;
+  writeFileSync(lock, "stale\n");
+  writeFileSync(`${lock}.unlock`, "");
+  const result = unlockRefusals(refusals, { judge: () => ({ gone: true, why: "test" }) });
+  assert.equal(result.kind, "refused");
+  assert.match(JSON.stringify(result), /another unlock is running, or a dead one left/u);
+  assert.ok(existsSync(lock), "nothing was removed");
+  assert.ok(existsSync(`${lock}.unlock`), "the unlock file is not reclaimed");
 });
