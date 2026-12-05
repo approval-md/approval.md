@@ -167,6 +167,66 @@ test("the limit, pinned: a record rewritten with every later hash recomputed sti
   assert.equal(result.status, "clean", "anyone who can write the file can rewrite it consistently");
 });
 
+/** Four clean records, as lines, and a writer for an edited copy. */
+function fourLines(): { refusals: string; lines: string[]; write: (lines: string[]) => void } {
+  const { refusals } = home();
+  record(refusals, 4);
+  const lines = readFileSync(refusals, "utf8").trimEnd().split("\n");
+  assert.equal(verifyRefusals(refusals).status, "clean");
+  return { refusals, lines, write: (edited) => writeFileSync(refusals, `${edited.join("\n")}\n`) };
+}
+
+function corruptAt(refusals: string): { reason: string; firstBadSeq: number | null; line: number } {
+  const result = verifyRefusals(refusals);
+  assert.equal(result.status, "corrupt", JSON.stringify(result));
+  if (result.status !== "corrupt") throw new Error("unreachable");
+  return { reason: result.reason, firstBadSeq: result.firstBadSeq, line: result.line };
+}
+
+test("verify: a duplicated line is a seq gap at the copy", () => {
+  const { refusals, lines, write } = fourLines();
+  write([lines[0], lines[1], lines[1], lines[2], lines[3]] as string[]);
+  assert.deepEqual(corruptAt(refusals), { reason: "seq-gap", firstBadSeq: 3, line: 3 });
+});
+
+test("verify: two swapped lines are a seq gap at the first of them", () => {
+  const { refusals, lines, write } = fourLines();
+  write([lines[0], lines[2], lines[1], lines[3]] as string[]);
+  assert.deepEqual(corruptAt(refusals), { reason: "seq-gap", firstBadSeq: 2, line: 2 });
+});
+
+test("verify: a deleted middle line is a seq gap where it was", () => {
+  const { refusals, lines, write } = fourLines();
+  write([lines[0], lines[2], lines[3]] as string[]);
+  assert.deepEqual(corruptAt(refusals), { reason: "seq-gap", firstBadSeq: 2, line: 2 });
+});
+
+test("verify: a deleted first line is a seq gap at line 1", () => {
+  const { refusals, lines, write } = fourLines();
+  write(lines.slice(1));
+  assert.deepEqual(corruptAt(refusals), { reason: "seq-gap", firstBadSeq: 1, line: 1 });
+});
+
+test("verify: a deleted middle record with the later seqs renumbered and rehashed is a prev mismatch", () => {
+  const { refusals, lines, write } = fourLines();
+  // The seq gap is hidden and every hash re-derives; only `prev` still names
+  // the record that was removed.
+  const kept = [lines[0], lines[2], lines[3]].map((line) => JSON.parse(line as string) as Record<string, unknown>);
+  kept.forEach((entry, index) => {
+    entry["seq"] = index + 1;
+    delete entry["hash"];
+    entry["hash"] = computeRecordHash(entry as unknown as EventRecord);
+  });
+  write(kept.map((entry) => JSON.stringify(entry)));
+  assert.deepEqual(corruptAt(refusals), { reason: "prev-mismatch", firstBadSeq: 2, line: 2 });
+});
+
+test("verify: a blank line inside the chain is refused as such", () => {
+  const { refusals, lines, write } = fourLines();
+  write([lines[0], lines[1], "", lines[2], lines[3]] as string[]);
+  assert.deepEqual(corruptAt(refusals), { reason: "blank-line", firstBadSeq: 3, line: 3 });
+});
+
 test("log verify --refusals: clean 0, torn tail 3, corrupt 1, with the ledger's JSON shape", () => {
   const { dir, refusals } = home();
   record(refusals, 2);
