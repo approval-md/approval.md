@@ -9337,6 +9337,11 @@ function refineApprovalVerb(
     if (sub === "unlock") return { class: "policy.core", rule: "approval-log-unlock" };
     return null;
   }
+  // APRV-546. Clearing the refusal record's lock is the operator's, as
+  // clearing the ledger's is: the same class and no new one.
+  if (verb === "refusals" && sub === "unlock") {
+    return { class: "policy.core", rule: "approval-refusals-unlock" };
+  }
   // APRV-455. `channel relay` records gestures attributed to an EdgeOS account
   // on the word of whoever holds a secret the LAUNCHER chose. An agent that
   // could start one with a secret of its own, and post to it, would write

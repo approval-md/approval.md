@@ -45,6 +45,7 @@ import type { ChainAnomaly } from "../core/verify.js";
 import type { EventRecord } from "../core/log.js";
 import type { AnchorCheck } from "./log-anchor.js";
 import type { CheckpointCheck } from "../core/checkpoint.js";
+import type { RefusalVerifyResult } from "../core/refusals-verify.js";
 import { boolFlag, countFlag, parseFlags, stringFlag, type FlagKind } from "./args.js";
 import {
   EXIT_INTEGRITY,
@@ -410,6 +411,11 @@ async function commandVerify(argv: string[], streams: Streams, cwd: string): Pro
       // for one has never implied the other, and neither may be weakened to
       // make the other pass.
       "--checkpoints": "boolean",
+      // APRV-546. The refusals sibling file alone (`log/refusals.jsonl`): its
+      // own chain, its own result and its own exit code. Without the flag the
+      // sibling is still checked when it exists, and reported beside the
+      // ledger's result without moving the ledger's verdict or exit code.
+      "--refusals": "boolean",
     },
     VERIFY_HELP,
     streams,
@@ -418,145 +424,244 @@ async function commandVerify(argv: string[], streams: Streams, cwd: string): Pro
   if (front.kind === "handled") return front.code;
   const { flags, logPath, json } = front;
 
-  const anchorRev = stringFlag(flags, "--anchor-rev");
-  const wantsAnchor = boolFlag(flags, "--anchor") || anchorRev !== null;
-  const wantsCheckpoints = boolFlag(flags, "--checkpoints");
+  // APRV-546: the refusals sibling file, verified as a SECOND, SEPARATE chain.
+  // Its result is reported beside the ledger's and never folded into it.
+  const { refusalsPathFor } = await import("../core/refusal-record.js");
+  const { verifyRefusals } = await import("../core/refusals-verify.js");
+  const refusalsPath = refusalsPathFor(logPath);
+  if (boolFlag(flags, "--refusals")) return verifyRefusalsAlone(refusalsPath, streams, json, verifyRefusals);
+  const sibling = verifyRefusals(refusalsPath);
+  const siblingField = sibling.status === "absent" ? {} : { refusals: refusalsVerifyField(sibling) };
+  const emit = (value: Record<string, unknown>): void => emitJson(streams, { ...value, ...siblingField });
 
-  const check = preflightLog(logPath);
-  if (!check.ok) return ioError(streams, json, check.message);
+  const ledgerCode = await (async (): Promise<number> => {
+    const anchorRev = stringFlag(flags, "--anchor-rev");
+    const wantsAnchor = boolFlag(flags, "--anchor") || anchorRev !== null;
+    const wantsCheckpoints = boolFlag(flags, "--checkpoints");
 
-  // The policy is consulted for one number, `audit.skew_tolerance` (APRV-58),
-  // and it reaches only which anomalies are reported. The verdict below is a
-  // function of the log bytes and the schemas, so a missing or unloadable
-  // policy leaves this command's answer exactly as it was.
-  // `verifyWithRecords` only when the anchor was asked for (APRV-219): the
-  // anchor check compares against records the caller has already verified, and
-  // a plain run has no use for them.
-  const { verify, verifyWithRecords } = await import("../core/verify.js");
-  const walked =
-    wantsAnchor || wantsCheckpoints
-      ? verifyWithRecords(logPath, { policy: { dir: cwd } })
-      : { result: verify(logPath, { policy: { dir: cwd } }), records: [] as EventRecord[] };
-  const result = walked.result;
+    const check = preflightLog(logPath);
+    if (!check.ok) return ioError(streams, json, check.message);
 
-  if (result.status === "clean") {
-    // Loaded only when asked for (APRV-209): the anchor check pulls in git-scope
-    // and the chain reconciler, and a plain `log verify` has no use for either.
-    const anchor = wantsAnchor
-      ? (await import("./log-anchor.js")).checkLogAnchor({
-          logPath,
-          records: walked.records,
-          ...(anchorRev === null ? {} : { rev: anchorRev }),
-        })
-      : null;
+    // The policy is consulted for one number, `audit.skew_tolerance` (APRV-58),
+    // and it reaches only which anomalies are reported. The verdict below is a
+    // function of the log bytes and the schemas, so a missing or unloadable
+    // policy leaves this command's answer exactly as it was.
+    // `verifyWithRecords` only when the anchor was asked for (APRV-219): the
+    // anchor check compares against records the caller has already verified, and
+    // a plain run has no use for them.
+    const { verify, verifyWithRecords } = await import("../core/verify.js");
+    const walked =
+      wantsAnchor || wantsCheckpoints
+        ? verifyWithRecords(logPath, { policy: { dir: cwd } })
+        : { result: verify(logPath, { policy: { dir: cwd } }), records: [] as EventRecord[] };
+    const result = walked.result;
 
-    // A divergence replaces the clean verdict rather than qualifying it. The
-    // chain walk's answer is still true and it is no longer the answer to the
-    // question `--anchor` asked, so printing `clean` beside it would be this
-    // verb reporting a pass it does not mean.
-    if (anchor !== null && anchor.status === "diverged") {
+    if (result.status === "clean") {
+      // Loaded only when asked for (APRV-209): the anchor check pulls in git-scope
+      // and the chain reconciler, and a plain `log verify` has no use for either.
+      const anchor = wantsAnchor
+        ? (await import("./log-anchor.js")).checkLogAnchor({
+            logPath,
+            records: walked.records,
+            ...(anchorRev === null ? {} : { rev: anchorRev }),
+          })
+        : null;
+
+      // A divergence replaces the clean verdict rather than qualifying it. The
+      // chain walk's answer is still true and it is no longer the answer to the
+      // question `--anchor` asked, so printing `clean` beside it would be this
+      // verb reporting a pass it does not mean.
+      if (anchor !== null && anchor.status === "diverged") {
+        if (json) {
+          emit({
+            status: "anchor-diverged",
+            records: result.records,
+            head: result.head,
+            ...anchorField(anchor),
+            message: anchor.message,
+          });
+        } else {
+          streams.err(`${renderRefusal(style({ json }), anchor.code, anchor.message)}\n`);
+        }
+        return EXIT_INTEGRITY;
+      }
+
+      // The second witness (APRV-220), run independently of the first and after
+      // it. Independently, because a checkpoint refusal and an anchor divergence
+      // are different facts with different repairs, and neither may be softened
+      // to let the other report a pass; after it, only so that a log failing both
+      // reports the older check's message first.
+      const checkpoints = wantsCheckpoints
+        ? await runCheckpointCheck(walked.records, cwd)
+        : null;
+
+      if (checkpoints !== null && checkpoints.status === "refused") {
+        if (json) {
+          emit({
+            status: "checkpoint-invalid",
+            records: result.records,
+            head: result.head,
+            ...anchorField2(anchor),
+            ...checkpointField(checkpoints),
+            message: checkpoints.message,
+          });
+        } else {
+          streams.err(`${renderRefusal(style({ json }), checkpoints.code, checkpoints.message)}\n`);
+        }
+        return EXIT_INTEGRITY;
+      }
+
       if (json) {
-        emitJson(streams, {
-          status: "anchor-diverged",
+        emit({
+          status: result.status,
           records: result.records,
           head: result.head,
-          ...anchorField(anchor),
-          message: anchor.message,
+          ...anomalyField(result.anomalies),
+          ...(anchor === null ? {} : anchorField(anchor)),
+          ...(checkpoints === null ? {} : checkpointField(checkpoints)),
         });
       } else {
-        streams.err(`${renderRefusal(style({ json }), anchor.code, anchor.message)}\n`);
+        const head =
+          result.head === null ? "head none" : `head seq ${result.head.seq} ${result.head.hash}`;
+        streams.out(`clean: ${result.records} record(s), ${head}\n`);
+        reportAnomalies(streams, result.anomalies);
+        if (anchor !== null) reportAnchor(anchor, streams);
+        if (checkpoints !== null) reportCheckpoints(checkpoints, streams);
       }
-      return EXIT_INTEGRITY;
+      return EXIT_OK;
     }
 
-    // The second witness (APRV-220), run independently of the first and after
-    // it. Independently, because a checkpoint refusal and an anchor divergence
-    // are different facts with different repairs, and neither may be softened
-    // to let the other report a pass; after it, only so that a log failing both
-    // reports the older check's message first.
-    const checkpoints = wantsCheckpoints
-      ? await runCheckpointCheck(walked.records, cwd)
-      : null;
-
-    if (checkpoints !== null && checkpoints.status === "refused") {
+    if (result.status === "torn-tail") {
       if (json) {
-        emitJson(streams, {
-          status: "checkpoint-invalid",
+        emit({
+          status: result.status,
           records: result.records,
-          head: result.head,
-          ...anchorField2(anchor),
-          ...checkpointField(checkpoints),
-          message: checkpoints.message,
+          head: null,
+          intactThroughSeq: result.intactThroughSeq,
+          tear: result.tear,
+          tornBytes: result.tornBytes,
+          intactBytes: result.intactBytes,
+          message: result.message,
+          ...anomalyField(result.anomalies),
         });
       } else {
-        streams.err(`${renderRefusal(style({ json }), checkpoints.code, checkpoints.message)}\n`);
+        reportAnomalies(streams, result.anomalies);
+        streams.out(
+          `torn-tail: ${result.records} record(s), intact through seq ${result.intactThroughSeq}\n`,
+        );
+        streams.err(`approval: ${result.message}\n`);
       }
-      return EXIT_INTEGRITY;
+      return EXIT_TORN_TAIL;
     }
 
     if (json) {
-      emitJson(streams, {
+      emit({
         status: result.status,
-        records: result.records,
-        head: result.head,
-        ...anomalyField(result.anomalies),
-        ...(anchor === null ? {} : anchorField(anchor)),
-        ...(checkpoints === null ? {} : checkpointField(checkpoints)),
-      });
-    } else {
-      const head =
-        result.head === null ? "head none" : `head seq ${result.head.seq} ${result.head.hash}`;
-      streams.out(`clean: ${result.records} record(s), ${head}\n`);
-      reportAnomalies(streams, result.anomalies);
-      if (anchor !== null) reportAnchor(anchor, streams);
-      if (checkpoints !== null) reportCheckpoints(checkpoints, streams);
-    }
-    return EXIT_OK;
-  }
-
-  if (result.status === "torn-tail") {
-    if (json) {
-      emitJson(streams, {
-        status: result.status,
-        records: result.records,
+        records: null,
         head: null,
-        intactThroughSeq: result.intactThroughSeq,
-        tear: result.tear,
-        tornBytes: result.tornBytes,
-        intactBytes: result.intactBytes,
+        firstBadSeq: result.firstBadSeq,
+        reason: result.reason,
         message: result.message,
-        ...anomalyField(result.anomalies),
       });
     } else {
-      reportAnomalies(streams, result.anomalies);
-      streams.out(
-        `torn-tail: ${result.records} record(s), intact through seq ${result.intactThroughSeq}\n`,
+      const where = result.firstBadSeq === null ? "unknown seq" : `seq ${result.firstBadSeq}`;
+      // APRV-102: the shared refusal shape. `corrupt` is the machine-readable word
+      // here (it is `status` in `--json`, which is unchanged), and the reason and
+      // the seq are the message.
+      streams.err(
+        `${renderRefusal(style({ json }), "corrupt", `${result.reason} at ${where}`)}\n`,
       );
       streams.err(`approval: ${result.message}\n`);
     }
-    return EXIT_TORN_TAIL;
-  }
+    return EXIT_INTEGRITY;
+  })();
+  if (!json && sibling.status !== "absent") reportRefusalsVerify(sibling, streams);
+  return ledgerCode;
+}
 
-  if (json) {
-    emitJson(streams, {
-      status: result.status,
-      records: null,
-      head: null,
-      firstBadSeq: result.firstBadSeq,
-      reason: result.reason,
-      message: result.message,
-    });
-  } else {
-    const where = result.firstBadSeq === null ? "unknown seq" : `seq ${result.firstBadSeq}`;
-    // APRV-102: the shared refusal shape. `corrupt` is the machine-readable word
-    // here (it is `status` in `--json`, which is unchanged), and the reason and
-    // the seq are the message.
-    streams.err(
-      `${renderRefusal(style({ json }), "corrupt", `${result.reason} at ${where}`)}\n`,
-    );
-    streams.err(`approval: ${result.message}\n`);
+/** The sibling's result as `log verify --json` carries it (APRV-546). */
+function refusalsVerifyField(result: RefusalVerifyResult): Record<string, unknown> {
+  switch (result.status) {
+    case "absent":
+      return { status: "absent" };
+    case "clean":
+      return { status: "clean", records: result.records, head: result.head, capped: result.capped };
+    case "torn-tail":
+      return { status: "torn-tail", records: result.records, intactThroughSeq: result.intactThroughSeq, message: result.message };
+    case "corrupt":
+      return { status: "corrupt", records: result.records, firstBadSeq: result.firstBadSeq, reason: result.reason, message: result.message };
+    case "unreadable":
+      return { status: "unreadable", message: result.message };
   }
-  return EXIT_INTEGRITY;
+}
+
+/** The sibling's line a human reads, after the ledger's verdict (APRV-546). */
+function reportRefusalsVerify(result: RefusalVerifyResult, streams: Streams): void {
+  switch (result.status) {
+    case "absent":
+      return;
+    case "clean": {
+      const head = result.head === null ? "head none" : `head seq ${String(result.head.seq)} ${result.head.hash}`;
+      streams.out(`refusals: clean: ${String(result.records)} record(s), ${head}${result.capped ? ", capped" : ""} (a separate chain; it proves records were not altered, not that none is missing)\n`);
+      return;
+    }
+    case "torn-tail":
+      streams.out(`refusals: torn-tail: ${String(result.records)} record(s), intact through seq ${String(result.intactThroughSeq)}\n`);
+      streams.err(`approval: ${result.message}\n`);
+      return;
+    case "corrupt":
+      streams.out(`refusals: corrupt: ${result.reason} at seq ${String(result.firstBadSeq)} (the ledger's result above is unaffected)\n`);
+      streams.err(`approval: ${result.message}\n`);
+      return;
+    case "unreadable":
+      streams.out("refusals: unreadable\n");
+      streams.err(`approval: ${result.message}\n`);
+      return;
+  }
+}
+
+/** `log verify --refusals`: the sibling file alone, with its own exit code (APRV-546). */
+function verifyRefusalsAlone(
+  refusalsPath: string,
+  streams: Streams,
+  json: boolean,
+  verifyRefusals: (path: string) => RefusalVerifyResult,
+): number {
+  const result = verifyRefusals(refusalsPath);
+  if (json) {
+    // The ledger verdict's own shape, so one reader parses both; the full
+    // sibling result rides under `refusals` as it does beside the ledger.
+    const field = { refusals: refusalsVerifyField(result) };
+    switch (result.status) {
+      case "absent":
+        emitJson(streams, { status: "clean", records: 0, head: null, ...field });
+        break;
+      case "clean":
+        emitJson(streams, { status: "clean", records: result.records, head: result.head, ...field });
+        break;
+      case "torn-tail":
+        emitJson(streams, { status: "torn-tail", records: result.records, head: null, intactThroughSeq: result.intactThroughSeq, message: result.message, ...field });
+        break;
+      case "corrupt":
+        emitJson(streams, { status: "corrupt", records: null, head: null, firstBadSeq: result.firstBadSeq, reason: result.reason, message: result.message, ...field });
+        break;
+      case "unreadable":
+        emitJsonError(streams, "io", result.message);
+        break;
+    }
+  } else if (result.status === "absent") streams.out(`refusals: absent: ${refusalsPath} does not exist; nothing has been recorded there\n`);
+  else reportRefusalsVerify(result, streams);
+  switch (result.status) {
+    case "absent":
+    case "clean":
+      return EXIT_OK;
+    case "torn-tail":
+      return EXIT_TORN_TAIL;
+    case "corrupt":
+      return EXIT_INTEGRITY;
+    case "unreadable":
+      return EXIT_IO;
+  }
 }
 
 /**
@@ -1318,6 +1423,14 @@ export async function main(argv: string[], options: MainOptions = {}): Promise<n
     // its own environment: human identity is one of the variables it can carry,
     // so a file a process read on its own would let anything able to write it
     // act as the human on every human-only verb (SPEC.md §11.1 invariant 7).
+    // APRV-546. The refusals sibling record's one operator verb: clear a lock
+    // a dead hook child left (`approval refusals unlock`). Human-only, and the
+    // hook denies it (`policy.core`, `core/command-class.ts`). It appends
+    // nothing to either file.
+    case "refusals": {
+      const { commandRefusals } = await import("./refusals.js");
+      return commandRefusals(rest, streams, cwd);
+    }
     case "env": {
       const { commandEnv } = await import("./env.js");
       return commandEnv(rest, streams, cwd);
