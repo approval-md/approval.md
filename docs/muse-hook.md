@@ -226,6 +226,8 @@ follow-up for that stretch. The probe did not record whether Muse signals a hook
 it has stopped waiting for (at its timeout it simply continued); the rule above
 holds whenever a signal does arrive.
 
+**The refusal record (APRV-545).** When the policy sets `audit.record_refusals: true`, a deny with `hook-class-human-only`, `hook-harness-launch-unruled`, `hook-sandbox-required`, `hook-unclassified`, `hook-opaque`, `hook-unparseable` or `hook-harness-cap-too-short` may also leave an audit record beside the ledger, in `.approval/log/refusals.jsonl`, written after the deny is printed by a detached child; the deny's text, exit code and the ledger are unchanged, and the record never carries the command. Off by default. See [docs/refusals-record.md](refusals-record.md).
+
 ## SPEC status
 
 SPEC.md has not been amended for this adapter, deliberately, and for the same

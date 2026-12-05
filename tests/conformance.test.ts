@@ -31,6 +31,7 @@ import { GATE_REFUSAL_CODES } from "../src/core/gate.js";
 import { CHANNEL_DECISION_REFUSAL_CODES } from "../src/core/sender-identity.js";
 import { RELAY_REFUSAL_CODES } from "../src/channels/relay.js";
 import { STUDY_WITHDRAW_REFUSAL_CODES } from "../src/core/study-withdraw.js";
+import { RECORDED_REFUSAL_CODES } from "../src/core/refusal-record.js";
 import { TOKEN_REFUSAL_CODES, TOKEN_VERIFY_REFUSAL_CODES } from "../src/core/token.js";
 import {
   checkManifest,
@@ -280,6 +281,10 @@ test("the §11.1 invariant 6 refusal unions are covered in full", () => {
   // Amended SPEC.md §8, the study record: the study operator's withdraw verb,
   // which the control plane running it on the box branches on.
   assert.deepEqual(pinned.get("study_withdraw_refusal_codes"), [...STUDY_WITHDRAW_REFUSAL_CODES]);
+  // APRV-547: the hook denies the refusals sibling record covers, every one a
+  // member of the hook's own union.
+  assert.deepEqual(pinned.get("recorded_refusal_codes"), [...RECORDED_REFUSAL_CODES]);
+  for (const code of RECORDED_REFUSAL_CODES) assert.ok((HOOK_DENY_CODES as readonly string[]).includes(code), code);
 });
 
 test("every gate refusal code a scripted scenario can reach is pinned by a vector", () => {

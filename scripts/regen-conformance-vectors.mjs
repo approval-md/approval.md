@@ -474,6 +474,10 @@ const unionVectors = [
     "every way `approval channel relay` refuses an operator relay's post before or instead of applying the gesture it carries: a missing, wrong or duplicated secret header, a request this transport does not serve, a body too large, unreadable or outside the closed gesture shape, a sender that is not an EdgeOS id in the pinned grammar, an issued_at outside the freshness window, a nonce already claimed or a ledger that could not claim it, a propose whose hash is not the file on disk, and a gesture that threw. None of them appends to the log. Refusals the gate or the decision surface makes reach the caller verbatim from their own unions and are not members here",
   ],
   [
+    "recorded_refusal_codes",
+    "the subset of `hook_deny_codes` that the refusals sibling record (`log/refusals.jsonl`, `audit.call_refused`) records when `audit.record_refusals` is true: the denies the hook reaches after the call was classified and before anything was registered. Every other hook deny is unrecorded at v1 (a rejection's own records are already in the ledger; plumbing failures are not policy refusals; a refusal before classification has no resolved home). It is a RECORD vocabulary and never a refusal of its own: a member here is still emitted under its `hook_deny_codes` spelling, and no verdict depends on whether it was recorded",
+  ],
+  [
     "study_withdraw_refusal_codes",
     "every way `approval study withdraw` refuses on its own, in evaluation order: the process was not launched with APPROVAL_STUDY_MODE=1, the request is not pending (decided, expired, withdrawn, never requested, or answered by someone else between the read and the append), or an action ref names more than one pending request. Only not-pending on a request that exists writes, and it writes one audit.decision_refused with the gate's own code. A log that cannot be read or written reaches the caller under the gate's own code, appends nothing, and is not a member here",
   ],
@@ -5562,7 +5566,15 @@ const SUITES = [
     // ungated when the harness stops listening. Major for the same reason as
     // every bump here: the vector pins the whole array in definition order.
     // #693 merged with the number standing at 31.0.0; the release cut set it.
-    vectors_version: "32.0.0",
+    //
+    // 33.0.0 (APRV-547, amended SPEC.md §8, the refusals sibling record): a
+    // new union, `recorded_refusal_codes`, the seven hook denies the sibling
+    // record covers. Major for the reason 7.0.0 and 31.0.0 were: this suite
+    // pins WHICH unions exist, and a second implementation that records
+    // refusals must record exactly these and no others. No existing union
+    // moves. If another lane's major merges first, the collision rule above
+    // applies and this takes the next major on regeneration.
+    vectors_version: "33.0.0",
     algorithm: "SPEC.md §11.1 invariant 6: refusals are machine-readable and distinct",
     description:
       "The closed unions of refusal codes. A caller branches on these strings, so adding, removing, or renaming one is a breaking change and shows up here as a diff.",

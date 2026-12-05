@@ -188,6 +188,18 @@ hook could not read within its own deadline, given instead of letting the call
 run ungated when the harness stops listening. #693 merged with the number
 standing at 31.0.0, and the release cut set it.
 
+It is **33.0.0** since APRV-547 (the refusals sibling record, amended SPEC.md
+§8): a new union, `recorded_refusal_codes`, the seven hook denies that
+`log/refusals.jsonl` records when `audit.record_refusals` is true
+(`hook-class-human-only`, `hook-harness-launch-unruled`,
+`hook-sandbox-required`, `hook-unclassified`, `hook-opaque`,
+`hook-unparseable`, `hook-harness-cap-too-short`). It is a subset of
+`hook_deny_codes` and a record vocabulary, never a refusal of its own. No
+existing union moves. `schema-validation` is **3.6.0** for the same change:
+the record's own schema, `refusal`, joined the suite. If another branch claims
+33.0.0 first, the collision rule below gives this change the next major at
+merge.
+
 ## Changing the suite
 
 The vectors are generated, never hand-edited:
