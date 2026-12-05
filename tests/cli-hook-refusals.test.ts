@@ -381,3 +381,59 @@ test("fingerprints: the same call repeats, a different call differs, no key and 
   assert.notEqual(keyB?.["command_hmac"], same1?.["command_hmac"], "two keys differ");
   assert.notEqual(keyB?.["hmac_key_id"], same1?.["hmac_key_id"]);
 });
+
+test("the largest record a real hook produces is written after the hook process exits (40 segments, a 1,000-character task, a key)", () => {
+  const dir = ready("true");
+  const command = Array.from({ length: 40 }, (_, index) => `curl -d x https://example.invalid/segment-${String(index)}`).join(" ; ");
+  const session = `s${"x".repeat(499)}`;
+  const tool = `t${"y".repeat(499)}`;
+  const input = JSON.stringify({ hook_event_name: "PreToolUse", session_id: session, tool_use_id: tool, cwd: dir, tool_name: "Bash", tool_input: { command } });
+  const run = hook("claude-code", dir, input, baseEnv({ [REFUSAL_HASH_KEY_ENV]: KEY_A }));
+  assert.equal(run.code, 0);
+  assert.match(run.stdout, /hook-class-human-only/u);
+  const [record] = waitForRecords(dir, 1);
+  assert.ok(record !== undefined);
+  const payload = record["payload"] as Record<string, unknown>;
+  assert.equal((payload["segments"] as unknown[]).length, 32);
+  assert.equal(payload["segments_truncated"], true);
+  assert.equal(record["task"], `hook:${session}:${tool}`);
+  const bytes = Buffer.byteLength(readFileSync(join(dir, REFUSALS), "utf8"));
+  assert.ok(bytes > 3_000, `the record is ${String(bytes)} bytes`);
+});
+
+test("a hand-off of the largest possible record (about 7.8 KB) survives the handing process exiting at once", () => {
+  // The hook writes the hand-off line to the child's stdin and then its
+  // process exits. This runs that exact function in a real process that
+  // returns from it and exits naturally, with the largest record the schema
+  // admits: 32 segments and 8 classes whose names are all hashed, a
+  // 1,024-character task and a fingerprint.
+  const dir = ready("true");
+  const handoff = fileURLToPath(new URL("../src/cli/refusal-handoff.js", import.meta.url));
+  const logPath = join(dir, LOG);
+  const long = "Z".repeat(200);
+  const script = [
+    `import { handOffRefusal, newRefusalNote } from ${JSON.stringify(handoff)};`,
+    "const note = newRefusalNote();",
+    "note.on = true;",
+    `note.policyPath = ${JSON.stringify(join(dir, "APPROVAL.md"))};`,
+    `note.logPath = ${JSON.stringify(logPath)};`,
+    `note.task = ${JSON.stringify(`hook:${"s".repeat(509)}:${"t".repeat(509)}`)};`,
+    'note.callKind = "native_tool";',
+    `note.bound = { tool: "Write", input: { content: ${JSON.stringify("c".repeat(100_000))} } };`,
+    `note.segments = Array.from({ length: 40 }, () => ({ class: ${JSON.stringify(long)}, rule: ${JSON.stringify(long)} }));`,
+    `note.classes = Array.from({ length: 20 }, () => ${JSON.stringify(long)});`,
+    'const started = handOffRefusal(note, "hook-harness-cap-too-short", "claude-code", () => "unused", () => undefined);',
+    'process.stdout.write(String(started));',
+  ].join("\n");
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", env: baseEnv({ [REFUSAL_HASH_KEY_ENV]: KEY_A }) });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "true");
+  const [record] = waitForRecords(dir, 1);
+  assert.ok(record !== undefined);
+  const line = readFileSync(join(dir, REFUSALS), "utf8");
+  assert.ok(Buffer.byteLength(line) > 7_500, `the record is ${String(Buffer.byteLength(line))} bytes`);
+  const payload = record["payload"] as Record<string, unknown>;
+  assert.equal(payload["segments_truncated"], true);
+  assert.equal(payload["classes_truncated"], true);
+  assert.match(String(payload["command_hmac"]), /^hmac-sha256:/u);
+});
