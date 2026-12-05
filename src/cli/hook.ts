@@ -14451,7 +14451,13 @@ function* runBypass(
   noteDescribed(refusalNote, described, adapter, input);
   const deny = (out: Streams, code: string, detail: string, harness: HarnessKind): number => {
     const exit = denyVerdict(out, code, detail, harness);
-    handOffRefusal(refusalNote, code, harness, () => refusalTaskOf(input, adapter, cwd), out.err);
+    // Nothing after the printed deny may change it: whatever the hand-off
+    // throws is swallowed here, so the exit code above is the one returned.
+    try {
+      handOffRefusal(refusalNote, code, harness, () => refusalTaskOf(input, adapter, cwd), out.err);
+    } catch {
+      // The record is lost; the deny the agent already has is not touched.
+    }
     return exit;
   };
   if (described.kind === "deny" || (described.kind === "gated" && described.abstain !== undefined)) {
@@ -15069,7 +15075,13 @@ function* runHarnessHook(
   // default, and off spawns nothing (`handOffRefusal` returns at its first
   // line).
   if (verdict.permission === "deny" || (verdict.permission === "abstain" && adapter.kind !== "claude-code")) {
-    handOffRefusal(refusalNote, verdict.code, adapter.kind, () => refusalTaskOf(input, adapter, cwd), streams.err);
+    // Nothing after the printed deny may change it: whatever the hand-off
+    // throws is swallowed here, so the exit code above is the one returned.
+    try {
+      handOffRefusal(refusalNote, verdict.code, adapter.kind, () => refusalTaskOf(input, adapter, cwd), streams.err);
+    } catch {
+      // The record is lost; the deny the agent already has is not touched.
+    }
   }
   return exit;
 }

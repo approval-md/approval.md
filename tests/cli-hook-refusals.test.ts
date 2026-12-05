@@ -237,6 +237,7 @@ test("switch OFF (absent or false): the deny's bytes and exit code are the same,
     assert.equal(runs[1]?.run.stdout, runs[0]?.run.stdout, `${kind}: false vs absent`);
     assert.equal(runs[2]?.run.stdout, runs[0]?.run.stdout, `${kind}: true vs absent`);
     assert.equal(runs[1]?.run.stderr, runs[0]?.run.stderr, `${kind}: stderr false vs absent`);
+    assert.equal(runs[2]?.run.stderr, runs[0]?.run.stderr, `${kind}: stderr true vs absent`);
     assertNoSibling(absent);
     assertNoSibling(off);
     waitForRecords(on, 1);
@@ -260,6 +261,57 @@ test("switch OFF: the in-process hook starts no child at all, and ON starts exac
   run(on);
   assert.equal(refusalHandOffs.count, before + 1, "switch on: one hand-off");
   await waitForRecordsAsync(on, 1);
+});
+
+test("a hand-off that throws leaves the printed deny's stdout, stderr and exit code exactly as with the switch off, on the closed path and the window path", () => {
+  const off = ready("absent");
+  const on = ready("true");
+  const opened = (dir: string): void => {
+    const result = openWindow(join(dir, LOG), { durationText: "30m", durationMs: 30 * 60_000, reason: "a hand-off that throws, under a window" }, "human:alice");
+    assert.equal(result.ok, true, JSON.stringify(result));
+  };
+  const run = (dir: string): { code: number; stdout: string; stderr: string } => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = commandHook(["claude-code", "--dir", dir], { out: (text) => out.push(text), err: (text) => err.push(text) }, dir, () => envelope("claude-code", dir, refusedCall("claude-code")));
+    return { code, stdout: out.join(""), stderr: err.join("") };
+  };
+  // The hand-off's one write to its counter, made to throw: the smallest
+  // seam, already there, reached after the switch and the code are checked.
+  const real = Object.getOwnPropertyDescriptor(refusalHandOffs, "count");
+  assert.ok(real !== undefined);
+  let thrown = 0;
+  const throwing = (): void => {
+    Object.defineProperty(refusalHandOffs, "count", {
+      configurable: true,
+      enumerable: true,
+      get: () => real.value as number,
+      set: () => {
+        thrown += 1;
+        throw new Error("the hand-off failed");
+      },
+    });
+  };
+  try {
+    for (const path of ["closed", "window"] as const) {
+      if (path === "window") {
+        opened(off);
+        opened(on);
+      }
+      const expected = run(off);
+      assert.match(expected.stdout, /hook-class-human-only/u);
+      if (path === "window") assert.match(expected.stdout, /open window does not reach it/u, "the deny came from the window path");
+      throwing();
+      const before = thrown;
+      const actual = run(on);
+      Object.defineProperty(refusalHandOffs, "count", real);
+      assert.equal(thrown, before + 1, `${path}: the hand-off was reached and threw`);
+      assert.deepEqual(actual, expected, `${path}: stdout, stderr and exit code are the switch-off ones`);
+    }
+  } finally {
+    Object.defineProperty(refusalHandOffs, "count", real);
+  }
+  assertNoSibling(on);
 });
 
 test("switch ON: exactly one record with the designed fields and no command text, and the ledger's bytes, head and lock are unchanged", () => {
