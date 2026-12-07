@@ -15,10 +15,38 @@ before a tag.
 
 ## Unreleased
 
+## 0.4.10 — 2026-12-07
+
+0.4.10 carries everything merged since 0.4.9. Most of it closes ways a command
+line could run a program or write a guarded file while the hook read it as a
+plain read or an ordinary write: a reader that runs a program the line names,
+an environment assignment in front of a reader, a relative path after a `cd`
+or in the folder the shell stands in, an output file named by an option, a
+workspace script named like a listed program, and a copy behind a wrapper.
+Each makes the hook's answer stricter, never lighter. Several copy and `cd` lines
+the hook read in quadratic time are read in linear time again, the `cp -t`
+limit 0.4.9 named among them. New, and off by default: the
+`audit.record_refusals` policy key, which records the hook's policy refusals
+in a sibling file beside the log, and the verb `approval refusals unlock`
+(#735). `SPEC.md` §8 carries the amendment that describes that record;
+`APPROVAL.md` is unchanged since 0.4.9; `conformance/` gains vectors.
+**Rollout notes:** a core older than 0.4.10 refuses the
+`audit.record_refusals` key, even as `false` (the policy schema admits no
+unknown key), and fails the whole policy closed, so a policy gains it only
+after every core that reads it runs 0.4.10. Lines such as `n=5 ls`, `FOO=1
+cat f` and `HTTPS_PROXY=… curl …` now need the assignment dropped or a person.
+
 ### Fixed
 
+- **Readers that run a program the line names are refused (#721).** `sort
+  --compress-program`, `rg --pre`, `--hostname-bin` and `RIPGREP_CONFIG_PATH`,
+  `git grep -O`, `git ls-remote --exec` and `git fetch --upload-pack`,
+  `openssl dgst -engine`, the package managers' `config edit` and `npm help
+  --browser` were answered as plain reads; each now refuses as `opaque`, as
+  `find -exec` and `xargs` do. `sed` answers as it did.
+
 - **An environment assignment in front of a reader no longer rides the read
-  (APRV-540).** The classifier read past every `NAME=value` word in front of a
+  (APRV-540, #722).** The classifier read past every `NAME=value` word in front of a
   command and classified it by its verb alone, except in front of git
   (APRV-521). So `PATH=. cat README.md` ran `./cat`, `LD_PRELOAD`,
   `DYLD_INSERT_LIBRARIES` or `IFS` in front of `cat` stayed `read.shell`,
@@ -38,8 +66,47 @@ before a tag.
   its own rules. Cost: `n=5 ls`, `FOO=1 cat f` and `HTTPS_PROXY=… curl …` now
   need the assignment dropped or a person.
 
+- **A relative path is judged where the shell stands (#730).** The hook places
+  a relative path in the event's working directory, by its real path and by
+  its spelling, the stricter reading kept, so `echo x > settings.json` run
+  inside `.claude` is `policy.core`, as `.claude/settings.json` is. A folder it
+  cannot place fails closed.
+
+- **A relative write after a `cd` into a guarded folder takes the class of
+  where it lands (#715).** `cd .claude && echo x > settings.json` and `cd
+  .approval && echo x > env` were ordinary workspace writes; they now take
+  the guarded file's class. After a `cd` the hook cannot follow (`cd -`,
+  `popd`, a computed or empty name), a relative write, delete or move is
+  guarded.
+
+- **A file named by an option is a write with that file's class (#729).**
+  `git log --output=F`, `sort -o F`, sed's in-place operands and backups, and
+  a sed `w F` are judged as writes, and a guarded name on an in-place sed line,
+  in a sed script or on a git line with an output option takes its class
+  beside the line's own.
+
+- **A command word holding a slash is a listed program only when it is a
+  system program spelled absolute (APRV-542, #731).** `./cat f` ran a
+  workspace script as `read.shell`; it now answers as any unknown script
+  (`./foo f`) does. `/bin/cat f` and Homebrew's own programs keep their answer.
+
+- **A copy behind a wrapper, and a home folder variable set on the line, are
+  judged as the plain line is (#714).** `nice cp README.md .approval/env`,
+  `command cp …` and `stdbuf -o0 cp …` answer what plain `cp` answers
+  (`policy.core`, the credential class beside it), and a target the shell
+  builds behind such a wrapper names its own class.
+  `HERMES_HOME=.claude; echo x > $HERMES_HOME/settings.json` names
+  `policy.core`, as the same line with an ordinary variable did.
+
+- **A copy with many `-t` options is judged in linear time (#711).** The known
+  limit 0.4.9 named: an 8 KiB `cp` line with many `-t` reached the hook's 15 s
+  deadline and was refused `hook-deadline`; it is now answered in about two
+  seconds. Past 1,024 landings in the second and later `-t` folders the line is
+  `files.write.guarded` (and `files.write.out_of_scope` under a
+  `write_scope`); GNU `cp`, `mv` and `ln` refuse such lines anyway.
+
 - **A copy or move from or into a pattern that matches many entries reads the
-  disk once per path in a hook call (PRIORITIES:331).** Past 1,024 glob
+  disk once per path in a hook call (#713).** Past 1,024 glob
   characters a pattern matches every entry of its directory, so `cp <2,000 [>
   out.txt` reads them all and `cp README.md <2,000 [>` writes into them all.
   The credential pass resolved each entry's every ancestor again, and the
@@ -54,21 +121,65 @@ before a tag.
   copy or move into one 16 to 25% less (median of 21 pairs, nodes 20, 22
   and 26); a move from one costs what it did.
 
+- **A long segment after a `cd` is read in linear time (#725).** After a
+  followed `cd`, a `cp`, `rsync -a`, `scp` or `grep -r` with thousands of
+  words took the hook's credential pass seconds at 4,000 words and about a
+  minute at 8,000; it now takes about as long as the same line without the
+  `cd`. Answers are unchanged.
+
+- **A copy with an unknown option and many plain words is read in linear time
+  (#732).** `cp --zzz w1 … wN` (and `mv`, `ln`, `rsync`, or any option a
+  tool's table does not know) cost about 14 CPU seconds at 16 KiB; it now
+  costs under a tenth of a second. Answers are unchanged.
+
+- **The same for operands spelled with a `.` component (#733).** `cp --zzz
+  ./w0 ./w1 …` and `cp --parents --zzz d0/./f0 …` are read in linear time too.
+  Answers are unchanged.
+
+### Added
+
+- **`audit.record_refusals`, off by default: the hook's policy refusals
+  recorded beside the log (APRV-547, #735).** With the key true, a refusal the
+  hook makes after it classifies a call is recorded in `log/refusals.jsonl` in
+  the approval home, with its own lock, hash chain and 64 MiB cap, and names
+  the call only by a keyed fingerprint (`APPROVAL_REFUSAL_HASH_KEY`), never by
+  its text. `approval log verify` reports that chain as a second result, and
+  `approval refusals unlock` clears a lock a stopped recorder left. No verdict
+  reads the file. With the key absent or false, the hook's output, its exit
+  codes and the log are byte for byte what they were, and no file is created.
+  `docs/refusals-record.md` lists what to measure before switching it on.
+
 ### Tests
 
 - **`cp` and `mv` with 2,000 unclosed `[` are held to 100 CPU ms a call
-  (PRIORITIES:331).** The run as the source or the destination, plain and
+  (#713).** The run as the source or the destination, plain and
   under `~/.hermes/`: the median of 21 pairs is held under 100 CPU ms, as
   `echo x >` is, and the 20,000-character run to 100 in one call. Every line
   is measured and printed before any is asserted. Three lines are printed and
-  not yet asserted: `cp <run> out.txt` and `cp README.md <run>` (lead ruling),
-  and the 20,000-character `cp ~/.hermes/<run> out.txt` (a second ruling, by
+  not yet asserted: `cp <run> out.txt` and `cp README.md <run>` (a maintainer
+  ruling), and the 20,000-character `cp ~/.hermes/<run> out.txt` (a second ruling, by
   the same reasoning). On the merge queue's node 22 they read 87.5, 79.9 and
   80.3 in one run and 89.3, 95.4 and 80.0 in another; node 20 reads about 1.2
   times that. A test holds that list to those three, and each returns to the
   assert with the argv-line split (owed): the copy's argv of every entry is
   judged in each name reading. Each line also prints its ratio to a
   same-length plain line, with no bound until that split.
+
+- **Cost tests hold a ratio to a control measured beside them (#718, #719,
+  #720).** The 2,000-character `cp` and `mv` lines and the glob-write cost
+  lines are held as a ratio to a plain line run in the same process, in place
+  of a fixed bound, and every CPU bound that remains is listed.
+
+- **Fixtures copy beside the fixture home, not into `/tmp` (#726, #728).** The
+  `cd` cost cells and a git-directory row failed on a Mac, where the temp
+  folder is not under `/tmp` and `/tmp` is a scratch root; the pinned classes
+  are unchanged.
+
+- **Two flaky tests are steady (#734).** A memo test is held by counts, and
+  the AgentMail mock closes its connections.
+
+- **The overlay's expected new calls declare an irreversible purchase
+  proposal and its card (APRV-537, #685).** CI only.
 
 ## 0.4.9 — 2026-11-25
 
