@@ -89,6 +89,10 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { attestationRefusal, checkAttestationOfBytes, unreadablePolicyStatus } from "./attest.js";
 
 import { tick, type ClockOptions } from "./clock.js";
 import {
@@ -99,7 +103,14 @@ import {
 } from "./log.js";
 import { usdOrZero } from "./money.js";
 import { isPayloadHash } from "./payload.js";
-import { loadPolicy, type LoadPolicyOptions, type PolicyLoadResult } from "./policy-load.js";
+import {
+  loadPolicy,
+  loadPolicyText,
+  POLICY_FILENAMES,
+  policyUnreadable,
+  type LoadPolicyOptions,
+  type PolicyLoadResult,
+} from "./policy-load.js";
 import { humanOnlyRefusal, resolve } from "./policy-match.js";
 import type { SandboxState } from "./sandbox.js";
 import {
@@ -243,6 +254,13 @@ export const TOKEN_REFUSAL_CODES = [
    * the exception to that.
    */
   "class-human-only",
+  /**
+   * The policy bytes the spend read are not the latest attested policy: never
+   * attested, edited since, or unreadable. A token spends only under the
+   * policy a human last attested, so the TTL and the class check it applies
+   * come from bytes that were signed off.
+   */
+  "policy-not-attested",
   /** The log could not be read, or holds a line that is not a record. */
   "log-unreadable",
   /** The log's final line is unterminated (a crashed write). */
@@ -576,13 +594,6 @@ export function verifyToken(
  * timestamp to the runtime at the write boundary ({@link ClockOptions}).
  */
 export interface TokenOptions extends ClockOptions {
-  /**
-   * The policy the caller already read and checked, parsed from those bytes.
-   * When given, the spend decides under it and reads no policy file of its
-   * own, so the TTL it applies comes from the bytes the caller held to the
-   * attestation (`core/execute.ts`).
-   */
-  policyLoad?: PolicyLoadResult;
   /** Schema directory, passed to the append's write-boundary validation. */
   schemaDir?: string;
   /** Directory to discover `APPROVAL.md` in. Ignored when `policyFile` is set. */
@@ -639,6 +650,22 @@ function loadOptionsOf(options: TokenOptions): LoadPolicyOptions {
   else load.dir = options.policyDir ?? process.cwd();
   if (options.schemaDir !== undefined) load.schemaDir = options.schemaDir;
   return load;
+}
+
+/**
+ * The policy file a spend reads: `policyFile`, or the first policy filename in
+ * `policyDir` (default: the working directory), discovered as the gate
+ * discovers it. A missing policy names the first candidate, whose read fails
+ * and refuses.
+ */
+function spendPolicyPath(options: TokenOptions): string {
+  if (options.policyFile !== undefined) return options.policyFile;
+  const dir = options.policyDir ?? process.cwd();
+  for (const filename of POLICY_FILENAMES) {
+    const candidate = join(dir, filename);
+    if (existsSync(candidate)) return candidate;
+  }
+  return join(dir, POLICY_FILENAMES[0] ?? "APPROVAL.md");
 }
 
 /** The parsed TTL, or `null` when the policy declares (or can declare) none. */
@@ -797,9 +824,32 @@ export function consumeToken(
   );
   if (!read.ok) return fromReadRefusal(read);
 
-  // One read of the policy for the whole spend: the TTL the verification
-  // applies and the class check below come from the same bytes.
-  const load = options.policyLoad ?? tokenPolicy(options);
+  // One read of the policy for the whole spend: the attestation is checked on
+  // exactly these bytes against the records read above, and the TTL the
+  // verification applies and the class check below are parsed from the same
+  // bytes. A policy that is not the latest attested one spends nothing.
+  const policyPath = spendPolicyPath(options);
+  let policyBytes: Uint8Array | null = null;
+  let policyCause = "unknown error";
+  try {
+    policyBytes = readFileSync(policyPath);
+  } catch (cause) {
+    policyCause = cause instanceof Error ? cause.message : String(cause);
+  }
+  const attested = attestationRefusal(
+    policyBytes === null
+      ? unreadablePolicyStatus(policyPath, policyCause)
+      : checkAttestationOfBytes(read.records, policyBytes),
+  );
+  if (attested !== null) return refuse("policy-not-attested", attested.message);
+  const load =
+    policyBytes === null
+      ? policyUnreadable(policyPath, policyCause)
+      : loadPolicyText(
+          policyPath,
+          Buffer.from(policyBytes).toString("utf8"),
+          options.schemaDir === undefined ? {} : { schemaDir: options.schemaDir },
+        );
 
   const verified = verifyTokenSpend(
     read.records,

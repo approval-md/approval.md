@@ -102,6 +102,7 @@
           "payload-mismatch",
           "harness-executed",
           "class-human-only",
+          "policy-not-attested",
           "log-unreadable",
           "log-torn-tail",
           "log-corrupt",

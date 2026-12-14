@@ -688,8 +688,9 @@ export function checkExecutionEligibility(
  * 4. **Manual path: the token, or nothing.** No token → `token-required`, and
  *    the log is untouched. With one, the policy bytes this start read must
  *    match the LATEST attestation (not the one in force at grant: a policy a
- *    human re-attested since still spends), and `consumeToken` verifies the
- *    token against those same parsed bytes and appends the start event; a
+ *    human re-attested since still spends). `consumeToken` then reads the
+ *    policy once more at the head it appends against, holds those bytes to
+ *    the latest attestation too, and verifies the token under them; a
  *    class that resolves manual but was never granted refuses `not-granted`
  *    from that layer. A policy that is missing, edited and unattested, or
  *    unreadable decides nothing on either path.
@@ -903,8 +904,6 @@ function attemptStart(
       // the one the spend records, so `startExecution` and the `execution.started`
       // it produces cannot disagree about when this happened.
       clock: () => ts,
-      // The bytes read and checked above, so the spend reads no file of its own.
-      policyLoad: load,
     };
     if (preflight) {
       const verified = verifyTokenSpend(

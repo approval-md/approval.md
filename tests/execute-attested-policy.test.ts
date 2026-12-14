@@ -109,3 +109,15 @@ test("a token does not spend under an edit nobody attested, and spends once it i
   const spent = run(dir, key, token);
   assert.equal(spent.code, 0, JSON.stringify(spent.json));
 });
+
+test("the spend itself holds the token to the attested policy, whichever verb reaches it", () => {
+  const missing = granted();
+  renameSync(join(missing.dir, "APPROVAL.md"), join(missing.dir, "APPROVAL.md.away"));
+  const refusedMissing = cli(["consume", missing.key, "--token", missing.token, "--as", "agent:tester", "--json"], missing.dir);
+  assert.equal(errorCode(refusedMissing.json), "policy-not-attested", JSON.stringify(refusedMissing.json));
+
+  const edited = granted();
+  appendFileSync(join(edited.dir, "APPROVAL.md"), "\nAn edit after the grant.\n");
+  const refusedEdit = cli(["consume", edited.key, "--token", edited.token, "--as", "agent:tester", "--json"], edited.dir);
+  assert.equal(errorCode(refusedEdit.json), "policy-not-attested", JSON.stringify(refusedEdit.json));
+});
