@@ -576,6 +576,13 @@ export function verifyToken(
  * timestamp to the runtime at the write boundary ({@link ClockOptions}).
  */
 export interface TokenOptions extends ClockOptions {
+  /**
+   * The policy the caller already read and checked, parsed from those bytes.
+   * When given, the spend decides under it and reads no policy file of its
+   * own, so the TTL it applies comes from the bytes the caller held to the
+   * attestation (`core/execute.ts`).
+   */
+  policyLoad?: PolicyLoadResult;
   /** Schema directory, passed to the append's write-boundary validation. */
   schemaDir?: string;
   /** Directory to discover `APPROVAL.md` in. Ignored when `policyFile` is set. */
@@ -792,7 +799,7 @@ export function consumeToken(
 
   // One read of the policy for the whole spend: the TTL the verification
   // applies and the class check below come from the same bytes.
-  const load = tokenPolicy(options);
+  const load = options.policyLoad ?? tokenPolicy(options);
 
   const verified = verifyTokenSpend(
     read.records,

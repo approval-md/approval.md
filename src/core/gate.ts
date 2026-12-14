@@ -889,14 +889,18 @@ export function policyPathOf(options: GateOptions): string {
  * `bytes` is `null` only when the read itself failed, which every consumer
  * turns into a refusal — an unreadable policy is never a pass.
  */
-interface PolicyRead {
+export interface PolicyRead {
   path: string;
   bytes: Uint8Array | null;
   cause: string | null;
 }
 
-/** Read the policy file once, through {@link GateOptions.policy}'s seam. */
-function readPolicyOnce(options: GateOptions): PolicyRead {
+/**
+ * Read the policy file once, through {@link GateOptions.policy}'s seam.
+ * Exported for `core/execute.ts`, whose start decides under one read the same
+ * way.
+ */
+export function readPolicyOnce(options: GateOptions): PolicyRead {
   const path = policyPathOf(options);
   const read = options.policy?.read ?? readFileSync;
   try {
@@ -916,7 +920,7 @@ function readPolicyOnce(options: GateOptions): PolicyRead {
  * Fails closed on an unreadable read, exactly as `loadPolicy` would have: the
  * result is a `file-missing` failure, and `resolve` reads that as all-manual.
  */
-function parsePolicy(read: PolicyRead, options: GateOptions): PolicyLoadResult {
+export function parsePolicy(read: PolicyRead, options: GateOptions): PolicyLoadResult {
   if (read.bytes === null) {
     return policyUnreadable(read.path, read.cause ?? "unknown error");
   }
