@@ -294,7 +294,9 @@ test("mcp: the exclusions are agent-facing verbs, each with a stated reason", ()
     "hook grok",
     "hook hermes",
     "hook muse",
+    "log advance",
     "log follow",
+    "log sync",
     // APRV-401. The one exclusion here that is about a FILESYSTEM ORACLE rather
     // than about stdin or plumbing: `payload run` digests the script an argv
     // names, the argv arrives in `trailing` where no transport guard confines
@@ -302,7 +304,28 @@ test("mcp: the exclusions are agent-facing verbs, each with a stated reason", ()
     // answer about that path. The value is also only true where the command
     // will run, which is not this process.
     "payload run",
+    // The runtime's local sandbox wrapper runs a caller's argv with no token
+    // and no record; `run` is the published way to execute.
+    "sandbox",
   ]);
+});
+
+test("mcp: sandbox, log_sync and log_advance are not tools, and a call naming one is an unknown tool", async () => {
+  const dir = newWorld("withheld-host-verbs");
+  const { client, close } = await connect(dir);
+  try {
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const name of ["sandbox", "log_sync", "log_advance"]) {
+      assert.ok(!listed.includes(name), `"${name}" must not be a tool`);
+      await assert.rejects(
+        () => client.callTool({ name, arguments: { trailing: ["true"] } }),
+        /unknown tool/u,
+        `"${name}" was callable`,
+      );
+    }
+  } finally {
+    await close();
+  }
 });
 
 test("mcp: every tool's inputSchema is the registry's, with --as removed and nothing else", async () => {

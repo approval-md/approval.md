@@ -8136,10 +8136,25 @@ can write into the wire. SIGINT and SIGTERM close the transport and exit 0.
 
 **The tools are the agent surface, and only that.** The tool list is the verb
 registry (`approval instructions --schemas`) filtered by `human_only` false, and
-every tool's `inputSchema` is that verb's registry input schema. Two agent-facing
-verbs are still withheld: `consume`, which is internal plumbing that `run` wraps,
-and `hook claude-code` / `hook cursor`, which each read a pre-tool event from a
-stdin this transport already owns.
+every tool's `inputSchema` is that verb's registry input schema. Twelve
+agent-facing verbs are still withheld (`EXCLUDED_VERBS` in `src/mcp/server.ts`),
+and `approval serve` withholds the same twelve:
+
+- `consume`, which is internal plumbing that `run` wraps;
+- `payload run`, whose script path arrives as a command word no transport guard
+  confines;
+- `hook claude-code` / `hook cursor` / `hook codex` / `hook grok` / `hook muse` /
+  `hook hermes`, which each read their event from a stdin this transport
+  already owns;
+- `log follow`, an unbounded stream that cannot be one finite tool result;
+- `sandbox`, a local wrapper that runs any argv the caller names on the host
+  with no token and no record, and whose child would inherit the wire. `run` is
+  the published way to execute: it spends a token a human granted and records
+  the outcome;
+- `log sync` and `log advance`, the operator's maintenance verbs, which drive
+  git against a remote the caller names outside any sandbox. The daemon or the
+  operator's own CLI runs them; a client reads the log with `log verify` and
+  `log tail`.
 
 **Not published**, and this is the design rather than an omission: grant, reject,
 revoke, policy attest, policy amend, execution resolve, audit review, expire, env,

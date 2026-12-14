@@ -108,6 +108,18 @@ export const EXCLUDED_VERBS: ReadonlyMap<string, string> = new Map([
     "it digests the script an argv names, and the argv arrives in `trailing`, which no transport guard confines: a remote caller could ask for the SHA-256 of any file this process can read (`-- bash /etc/shadow`) and get existence and a fingerprint back for a path it never had access to. `payload hash` is published because its one host path is a positional the store confinement reaches; this verb's path is a command word, and confining command words is confining the command. A client that needs the binding for a command it is about to ask permission for can compute it where that command will run, which is the only place the value is true anyway (APRV-401).",
   ],
   [
+    "sandbox",
+    "it is a local wrapper that spawns whatever argv the caller names on this host, with no token and no record, and its child inherits this process's stdio, which on a stdio server is the JSON-RPC stream. Executing something is what `run` is for, and `run` is published: it spends a token a human granted and records the outcome. A harness that wants the sandbox gets it around its own shell commands from the hook, never as a tool.",
+  ],
+  [
+    "log sync",
+    "it is the operator's maintenance verb: it drives git against a remote the caller names, outside any sandbox and in this process's environment, and moves the log file itself. The daemon or the operator's own CLI runs it; an MCP client reads the log with `log verify` and `log tail` instead.",
+  ],
+  [
+    "log advance",
+    "it is the operator's maintenance verb: it drives git against a remote the caller names, outside any sandbox and in this process's environment, and commits records to a branch other people read. The daemon or the operator's own CLI runs it; an MCP client reads the log with `log verify` and `log tail` instead.",
+  ],
+  [
     "log follow",
     "it is an unbounded foreground stream. MCP tool calls share a finite request queue and return one finite result, so publishing this verb would occupy that queue indefinitely; MCP clients can poll log verify or use the CLI stream as a separate process.",
   ],
