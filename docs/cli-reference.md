@@ -2474,6 +2474,12 @@ Frozen public API in the same sense the gate's codes are.
   the grant; the token dies at that moment, which is the direction the amendment
   chose. Not a member of the verification union: verification is pure over the
   log, and this is a fact about the policy.
+- `policy-not-attested` — the spend read a policy that is not the latest one a
+  human attested: never attested, edited since, or unreadable. A token is spent
+  only under attested bytes, on every path to the spend, the manual path
+  included, so the TTL and the class check come from a policy someone signed
+  off. Returned by `consume` and `run`; attest the policy (or restore the
+  attested bytes) and spend again.
 - `log-unreadable` (exit 4) / `log-torn-tail` (exit 3) / `log-corrupt` (exit 1):
   no token is spendable from a log that does not verify.
 - `append-failed` — the append itself failed; the exit code follows the cause.
