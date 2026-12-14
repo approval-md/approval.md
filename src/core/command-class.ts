@@ -3384,7 +3384,9 @@ function skipHeredocBody(command: string, start: number, heredoc: PendingHeredoc
     const newline = command.indexOf("\n", index);
     const line = newline === -1 ? command.slice(index) : command.slice(index, newline);
     const compared = heredoc.stripTabs ? line.replace(/^\t+/u, "") : line;
-    if (compared.trimEnd() === heredoc.terminator) {
+    // Exactly, as the shell compares it: a line with anything after the
+    // delimiter, trailing blanks included, is still body.
+    if (compared === heredoc.terminator) {
       return newline === -1 ? command.length : newline + 1;
     }
     if (newline === -1) return null;
