@@ -7,9 +7,11 @@
  * (`npx approval-md`, `npm exec approval`, `pnpm exec`, `yarn exec`), behind a
  * node option that takes a value (`node --title x cli.js`), or through an
  * entry point in another directory (`node node_modules/approval-md/cli.js`)
- * were a workspace write. Each of those now classes `policy.core` for a
- * human-only verb, in the classifier and through the hook; nothing else they
- * spell changes class, and none of them becomes pass-through.
+ * were a workspace write. Each of those now carries `policy.core` for a
+ * human-only verb, in the classifier and through the hook, BESIDE the class
+ * the segment already had: a gate reading only ever adds a class (or, for a
+ * runner's own shell string, refuses), and never replaces the answer the row,
+ * the harness or skill-script readings and the protected-path scans gave.
  */
 
 import assert from "node:assert/strict";
@@ -86,24 +88,25 @@ test("the spellings list is not empty and the registry marks verbs human_only", 
   assert.ok(SPELLINGS.length > 0);
 });
 
-test("a human-only verb through any spelling of the gate's CLI classes policy.core, in the classifier and through the hook", () => {
+/** Both readers answered, and each answer carries `wanted` and is never pass-through. */
+function assertCarries(command: string, wanted: string): void {
+  for (const [reader, classes] of Object.entries(answers(command))) {
+    assert.ok(Array.isArray(classes), `${reader}: ${command}: ${JSON.stringify(classes)}`);
+    assert.ok(classes.includes(wanted), `${reader}: ${command}: ${JSON.stringify(classes)}`);
+    assert.ok(!classes.includes(GATE_SELF_CLASS), `${reader}: ${command}: ${JSON.stringify(classes)}`);
+  }
+}
+
+test("a human-only verb through any spelling of the gate's CLI carries policy.core, in the classifier and through the hook", () => {
   for (const verb of HUMAN_ONLY) {
     for (const spelling of SPELLINGS) {
-      for (const command of [`${spelling} ${verb} t1:a --as human:x`, `${spelling} -- ${verb} t1:a --as human:x`]) {
-        const got = answers(command);
-        for (const [reader, classes] of Object.entries(got)) {
-          assert.ok(Array.isArray(classes), `${reader}: ${command}: ${JSON.stringify(classes)}`);
-          assert.ok(classes.includes("policy.core"), `${reader}: ${command}: ${JSON.stringify(classes)}`);
-          assert.ok(!classes.includes("files.write.workspace"), `${reader}: ${command}: ${JSON.stringify(classes)}`);
-          assert.ok(!classes.includes("read.shell"), `${reader}: ${command}: ${JSON.stringify(classes)}`);
-          assert.ok(!classes.includes(GATE_SELF_CLASS), `${reader}: ${command}: ${JSON.stringify(classes)}`);
-        }
-      }
+      assertCarries(`${spelling} ${verb} t1:a --as human:x`, "policy.core");
+      assertCarries(`${spelling} -- ${verb} t1:a --as human:x`, "policy.core");
     }
   }
 });
 
-test("the triage's own cases class policy.core", () => {
+test("the triage's own cases carry policy.core", () => {
   for (const command of [
     "npx approval-md grant t1:a --as human:operator",
     "node node_modules/approval-md/cli.js grant t1:a --as human:operator",
@@ -114,7 +117,7 @@ test("the triage's own cases class policy.core", () => {
     "npx approval log unlock",
     "npm exec approval -- log unlock",
   ]) {
-    assert.deepEqual(answers(command), { classifier: ["policy.core"], hook: ["policy.core"] }, command);
+    assertCarries(command, "policy.core");
   }
 });
 
@@ -129,20 +132,20 @@ test("a word the shell may still expand in the script or package place is read a
   }
 });
 
-test("a package runner handed a shell string is refused, since the classifier does not read it", () => {
+test("a shell string the runner itself would run is refused, since the classifier does not read it", () => {
   for (const command of [
     'npx -c "approval grant t1:a --as human:x"',
     'npx --call "approval grant t1:a"',
-    'npm exec -c "approval grant t1:a"',
-    'pnpm exec --shell-mode "approval grant t1:a"',
-    'bun exec "approval grant t1:a"',
-    'yarn exec "approval grant t1:a"',
-    'npx left-pad -c "approval grant t1:a --as human:x"',
-    'npx approval-md --cal "approval grant t1:a"',
     'npx -yc "approval grant t1:a"',
+    'npm exec -c "approval grant t1:a"',
+    'npm exec approval-md -c "approval grant t1:a"',
     'npm --call="approval grant t1:a" exec',
     'npm -c "approval grant t1:a" exec',
+    "npm run build -c",
+    'pnpm exec --shell-mode "approval grant t1:a"',
     'pnpm --shell exec "approval grant t1:a"',
+    'bun exec "approval grant t1:a"',
+    'yarn exec "approval grant t1:a"',
     'npx -p "approval-md approval" grant t1:a',
   ]) {
     const got = classifyCommand(command);
@@ -150,7 +153,7 @@ test("a package runner handed a shell string is refused, since the classifier do
   }
 });
 
-test("a named ceremony through any spelling of the gate's CLI takes the class the bare `approval` gives it", () => {
+test("a named ceremony through any spelling of the gate's CLI carries the class the bare `approval` gives it", () => {
   for (const spelling of SPELLINGS) {
     for (const [words, expected] of [
       ["log sync", "log.sync"],
@@ -158,26 +161,42 @@ test("a named ceremony through any spelling of the gate's CLI takes the class th
       ["gate open", "policy.core"],
       ["log checkpoint", "policy.core"],
     ] as const) {
-      const command = `${spelling} ${words}`;
-      // Another reading may add a class of its own (a word that names a
-      // protected or guarded path); none drops the ceremony's, and none answers
-      // workspace or pass-through.
-      for (const [reader, classes] of Object.entries(answers(command))) {
-        assert.ok(Array.isArray(classes) && classes.includes(expected), `${reader}: ${command}: ${JSON.stringify(classes)}`);
-        assert.ok(!classes.includes("files.write.workspace") && !classes.includes(GATE_SELF_CLASS), `${reader}: ${command}`);
-      }
+      assertCarries(`${spelling} ${words}`, expected);
     }
   }
 });
 
-test("a lighter ceremony at one reading never hides a human-only verb at another", () => {
-  for (const command of [
-    "npx approval-md log sync approval grant t1:a --as human:x",
-    "npx --package approval-md log sync approval grant t1:a",
-    "npm exec approval-md log advance -- approval grant t1:a",
-  ]) {
-    assert.deepEqual(answers(command), { classifier: ["policy.core"], hook: ["policy.core"] }, command);
+/**
+ * The commands an independent read found answered LOOSER by an earlier cut of
+ * this change, which replaced the row's answer with the gate reading's. Each
+ * answer must keep every class r1b gave (pinned here from an r1b build) and
+ * may only add to it.
+ */
+const NEVER_LOOSER: readonly (readonly [string, readonly string[]])[] = [
+  ["npx tsc --outFile=APPROVAL.md ./x log sync", ["files.write.workspace", "policy.core"]],
+  ["npx tsc --outFile=.approval/log/events.jsonl ./x log sync", ["files.write.workspace", "log.mutate"]],
+  ["node tools/cli.js --out=APPROVAL.md log sync", ["files.write.workspace", "policy.core"]],
+  ["npm exec approval log advance --x=APPROVAL.md", ["files.write.workspace", "policy.core"]],
+  ["npm run build --out=APPROVAL.md ./a log sync", ["files.write.workspace", "policy.core"]],
+  ["npx @openai/codex approval log sync", ["harness.launch.codex"]],
+  ["npx muse approval log sync", ["harness.launch.muse"]],
+  ['npx @anthropic-ai/claude-code -p "fix src/a.ts" log sync', ["harness.launch.claude"]],
+  ["node skills/x/scripts/cli.js log sync", ["exec.local"]],
+  ["node tools/cli.js --x=.approval/env log sync", ["account.credential", "policy.core"]],
+  ["npx approval grant --out=.approval/log/events.jsonl", ["files.write.workspace", "log.mutate"]],
+];
+
+test("a gate reading only adds a class: every class the row gave before stays", () => {
+  for (const [command, before] of NEVER_LOOSER) {
+    for (const [reader, classes] of Object.entries(answers(command))) {
+      assert.ok(Array.isArray(classes), `${reader}: ${command}: ${JSON.stringify(classes)}`);
+      for (const kept of before) {
+        assert.ok(classes.includes(kept), `${reader}: ${command} dropped ${kept}: ${JSON.stringify(classes)}`);
+      }
+    }
   }
+  // And the ceremony rides beside: a skill script naming `log sync` is both.
+  assert.deepEqual(answers("node skills/x/scripts/cli.js log sync").classifier, ["exec.local", "log.sync"]);
 });
 
 test("the gate's agent verbs through a runner keep the workspace class and never become pass-through", () => {
@@ -193,7 +212,7 @@ test("the gate's agent verbs through a runner keep the workspace class and never
   }
 });
 
-test("other programs' runners and entry points keep the class they had", () => {
+test("other programs' runners, their own -c, and their own words keep the class they had", () => {
   for (const command of [
     "npx playwright test",
     "node node_modules/@playwright/test/cli.js test",
@@ -205,7 +224,35 @@ test("other programs' runners and entry points keep the class they had", () => {
     "npx left-pad grant",
     "npx @playwright/test init",
     "yarn run lint",
+    "npx prettier -c .",
+    "npx eslint -c .eslintrc.cjs src",
+    "pnpm exec prettier -c .",
+    "yarn run eslint -c .eslintrc.js .",
+    "npx tsx src/server.ts serve",
+    "npx ts-node ./scripts/db.ts init",
+    "npx python3 -c 1",
+    'npx left-pad -c "approval grant t1:a"',
   ]) {
-    assert.deepEqual(answers(command), { classifier: ["files.write.workspace"], hook: ["files.write.workspace"] }, command);
+    const got = classifyCommand(command);
+    assert.deepEqual(got.ok ? got.classes : got.code, ["files.write.workspace"], command);
+    const hooked = classifyForHook(command, [], REPO_ROOT).result;
+    assert.ok(hooked.ok && !hooked.classes.includes("policy.core"), `${command}: ${JSON.stringify(hooked)}`);
   }
+});
+
+test("a line with more places than the cap is refused, and a long line is read in bounded time", () => {
+  const started = process.hrtime.bigint();
+  for (const command of [
+    `node ${"-a x/cli ".repeat(2000)}grant`,
+    `npx ${"-a ./a ".repeat(2000)}grant`,
+    `npm exec ${"-w approval ".repeat(2000)}grant`,
+  ]) {
+    const got = classifyCommand(command);
+    assert.equal(got.ok, false, command.slice(0, 40));
+  }
+  for (const command of [`npx ${"./a ".repeat(4000)}`, `node ${"x/cli.js ".repeat(4000)}`]) {
+    classifyCommand(command);
+  }
+  const seconds = Number(process.hrtime.bigint() - started) / 1e9;
+  assert.ok(seconds < 10, `five 4,000-word lines took ${seconds.toFixed(2)} s`);
 });
