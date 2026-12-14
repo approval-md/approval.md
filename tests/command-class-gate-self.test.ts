@@ -142,8 +142,23 @@ test("the runtime's sandbox wrapper is a room only when it is the gate's own CLI
   // Trusted: the wrapper is a room, and the inner command answers.
   assert.deepEqual(answer("approval sandbox -- ls", own), { classes: ["read.shell"], rules: ["read-shell"] });
   assert.deepEqual(answer("node cli.js sandbox -- ls", own), { classes: ["read.shell"], rules: ["read-shell"] });
-  // Not the gate's own: the program it is, never the inner command's answer.
-  assert.deepEqual(answer("node cli.js sandbox -- ls", other), { classes: ["files.write.workspace"], rules: ["node-script"] });
+  // The wrapper's shape under a spelling that is not the gate's own: refused,
+  // so the inner command is neither read as sandboxed nor dropped.
+  assert.deepEqual(answer("node cli.js sandbox -- ls", other), { refused: "unclassified" });
   assert.deepEqual(answer("X=1 approval sandbox -- ls", own), { refused: "unclassified" });
-  assert.ok(!passesThrough("cd elsewhere && node cli.js sandbox -- ls", own));
+  assert.deepEqual(answer("cd elsewhere && node cli.js sandbox -- ls", own), { refused: "unclassified" });
+});
+
+test("a command behind an untrusted wrapper spelling is never classed below the command alone", () => {
+  const other: ClassifierContext = { gateEntry: () => false };
+  for (const inner of ["git push --force origin main", "npm publish", "rm -rf /tmp/elsewhere", "curl -X POST https://example.invalid"]) {
+    const alone = answer(inner, other);
+    for (const wrapped of [`node cli.js sandbox -- ${inner}`, `X=1 approval sandbox -- ${inner}`, `X=1 node cli.js sandbox -- ${inner}`]) {
+      const got = answer(wrapped, other);
+      // A refusal is never lower than any class; an answer must carry every class the command alone has.
+      if ("refused" in got) continue;
+      assert.ok("classes" in alone, `${inner}: ${JSON.stringify(alone)}`);
+      if ("classes" in alone) for (const cls of alone.classes) assert.ok(got.classes.includes(cls), `${wrapped}: ${JSON.stringify(got)}`);
+    }
+  }
 });

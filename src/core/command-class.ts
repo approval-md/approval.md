@@ -15998,17 +15998,25 @@ function sandboxWrapper(
   const bin = words[start];
   if (bin === undefined) return null;
   const base = pathSegments(bin).slice(-1)[0] ?? bin;
-  if ((base === "sandbox-exec" || base === "approval" || base === "node") && !named(start)) return null;
+  if (base === "sandbox-exec" && !named(start)) return null;
   if (base === "sandbox-exec") return seatbeltWrapper(words, start);
-  // The runtime's own wrapper is a room only when it IS the runtime: an
-  // untrusted spelling is the program it is, classed by its own row.
-  if ((base === "approval" || base === "node") && gateCli !== undefined && !gateCli(start)) return null;
-  if (base === "approval") return approvalSandboxWrapper(words, start + 1, start);
+  if (base !== "approval" && base !== "node") return null;
   if (base === "node") {
     const script = words[start + 1];
     if (script === undefined || !isGateEntrypoint(script)) return null;
-    return approvalSandboxWrapper(words, start + 2, start);
   }
+  const found = approvalSandboxWrapper(words, start + (base === "node" ? 2 : 1), start);
+  // The runtime's own wrapper is a room only when it IS the runtime. A
+  // spelling that has the wrapper's shape but fails the trust test is refused
+  // rather than read past: its inner command is not judged as sandboxed, and
+  // it is not dropped either.
+  if (found !== null && (!named(start) || (gateCli !== undefined && !gateCli(start)))) {
+    return {
+      kind: "unreadable",
+      detail: `${bin} is the runtime's sandbox wrapper only as the gate's own CLI (the bare \`approval\`, or \`node\` running this installation's entry point, nothing assigned in front); the command inside it is not read as sandboxed`,
+    };
+  }
+  return found;
   // bwrap and unshare are deliberately absent: this build has no Linux
   // mechanism, so a rule for their wrappers would read commands nothing here
   // can produce (`docs/sandboxed-exec.md`, and APRV-193's Linux follow-up).

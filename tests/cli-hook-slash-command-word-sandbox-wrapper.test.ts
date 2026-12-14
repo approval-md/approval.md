@@ -110,6 +110,10 @@ const WORKSPACE_WRAPPERS: readonly string[] = [
   "./sandbox-exec -f p npm test",
   "node_modules/.bin/sandbox-exec -f p npm test",
   "./node ./dist/src/cli/main.js sandbox -- npm test",
+  "node_modules/.bin/node ./dist/src/cli/main.js sandbox -- npm test",
+  // `node` running an entry point that is a workspace file, not this
+  // installation's CLI (this gate root plants its own dist/src/cli/main.js).
+  "node ./dist/src/cli/main.js sandbox -- npm test",
   // The inner command a read: the workspace file still runs, so still the script.
   "./approval sandbox -- cat f",
   "node_modules/.bin/approval sandbox -- cat f",
@@ -123,16 +127,6 @@ const BARE_WRAPPERS: readonly (readonly [string, string, string])[] = [
   ["sandbox-exec -f p npm test", SANDBOX_REQUIRED, "allow"],
 ];
 
-/**
- * A `node` wrapper whose entry point is a file in the workspace (this gate
- * root plants its own `dist/src/cli/main.js`), not this installation's CLI:
- * no room, so the line is the node script it is and never meets the
- * requirement.
- */
-const WORKSPACE_ENTRY_WRAPPERS: readonly string[] = [
-  "node ./dist/src/cli/main.js sandbox -- npm test",
-  "node_modules/.bin/node ./dist/src/cli/main.js sandbox -- npm test",
-];
 
 test("with the sandbox required, a workspace wrapper is the script it is, and the bare wrappers keep main's answers", () => {
   const dir = gateRoot("gate-set");
@@ -144,10 +138,6 @@ test("with the sandbox required, a workspace wrapper is the script it is, and th
   for (const [line, answer] of BARE_WRAPPERS) {
     const verdict = hookVerdict(dir, line, true);
     if (verdict !== answer) wrong.push(`${line}: ${verdict}, want ${answer}`);
-  }
-  for (const line of WORKSPACE_ENTRY_WRAPPERS) {
-    const verdict = hookVerdict(dir, line, true);
-    if (verdict !== SANDBOX_REQUIRED) wrong.push(`${line}: ${verdict}, want ${SANDBOX_REQUIRED}`);
   }
   assert.deepEqual(wrong, []);
 });
