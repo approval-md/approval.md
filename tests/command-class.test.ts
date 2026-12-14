@@ -314,7 +314,8 @@ const FIXTURES: readonly Fixture[] = [
   // The neighbours, which stay pass-through: reading the log is the gate's own
   // business, and `approval log` with no subcommand names no ritual at all.
   { command: "approval log verify", class: GATE_SELF_CLASS, rule: "approval" },
-  { command: "approval log", class: GATE_SELF_CLASS, rule: "approval" },
+  // A verb with no subcommand the registry names is not pass-through.
+  { command: "approval log", class: "policy.core", rule: "approval-unlisted-verb", row: "approval" },
   // APRV-214: the open-window ceremony. Opening suspends the policy for every
   // harness tool call under the root, so it classifies `policy.core` — which
   // APPROVAL.md holds human-only, and which is what denies an agent running the
@@ -375,7 +376,7 @@ const FIXTURES: readonly Fixture[] = [
   { command: "approval policy check network.call", class: GATE_SELF_CLASS, rule: "approval" },
   // Reporting the window is the gate reading itself, and stays pass-through.
   { command: "approval gate status --json", class: GATE_SELF_CLASS, rule: "approval" },
-  { command: "approval gate", class: GATE_SELF_CLASS, rule: "approval" },
+  { command: "approval gate", class: "policy.core", rule: "approval-unlisted-verb", row: "approval" },
   { command: "node ./cli.js gate status", class: GATE_SELF_CLASS, rule: "node-approval-cli", row: "node" },
   { command: "npx tsx src/tool.ts", class: "files.write.workspace", rule: "workspace-tool" },
   { command: "mkdir -p src/core", class: "files.write.workspace", rule: "workspace-write" },
@@ -790,7 +791,6 @@ const FIXTURES: readonly Fixture[] = [
 
   { command: "ls src > listing.txt", class: "files.write.workspace", rule: "redirect-write" },
   { command: "APPROVAL_HUMAN=human:alice", class: "read.shell", rule: "assignment" },
-  { command: "APPROVAL_HUMAN=human:alice approval queue", class: GATE_SELF_CLASS, rule: "approval" },
 ];
 
 for (const fixture of FIXTURES) {

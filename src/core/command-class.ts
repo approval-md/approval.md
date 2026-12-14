@@ -3534,6 +3534,13 @@ export interface ClassifierContext {
    */
   programAt?: (word: string) => boolean;
   /**
+   * Is a `node` script word, read from every directory the shell may stand in,
+   * the gate's own CLI entry point (its real path)? `src/cli/hook.ts` answers
+   * from the disk. Left unset (the pure classifier, which has no disk), the
+   * entry point is recognised by its spelling alone.
+   */
+  gateEntry?: (script: string) => boolean;
+  /**
    * Does the line itself spell a `.git` segment in an assignment's value, a
    * command substitution or a quoted string (second review, S3)? Set by
    * {@link classifyCommand} for the whole line and its inner scripts.
@@ -3603,8 +3610,12 @@ export interface ClassifierContext {
 /** Everything a refinement needs: the binary and the words that followed it. */
 interface RuleContext {
   bin: string;
+  /** The command word as spelled, and whether the shell hands it over unchanged. */
+  binWord: CliWord;
   /** Words after the binary, quotes already removed. */
   args: string[];
+  /** The same words, each with whether the shell hands it over unchanged. */
+  argWords: readonly CliWord[];
   /** Words after the binary that are not flags. */
   positionals: string[];
   /** The matched subcommand (first positional), or `null`. */
@@ -3644,7 +3655,7 @@ interface RuleContext {
  * command it refuses sends the agent looking for a flag it did not pass. A
  * refinement that has its own reason states it.
  */
-type Refinement = { class: string; rule: string; path?: string } | { opaque: string };
+type Refinement = { class: string; rule: string; path?: string } | { opaque: string } | { unclassified: string };
 
 /**
  * One row of the classification table.
@@ -4321,7 +4332,7 @@ export function gitPushSegmentClass(
   const answers: (Refinement & { class: string })[] = [];
   for (const view of views) {
     const answer = gitPushClass(words.slice(cursor + 1), assignments, substituted, view);
-    if ("opaque" in answer) return null;
+    if ("opaque" in answer || "unclassified" in answer) return null;
     answers.push(answer);
   }
   if (answers.length === 0) return null;
@@ -9309,7 +9320,6 @@ function isGateEntrypoint(path: string): boolean {
 function refineApprovalVerb(
   positionals: readonly string[],
   args: readonly string[] = [],
-  cliWords: readonly string[] = args,
 ): Refinement | null {
   const verb = positionals[0];
   const sub = positionals[1];
@@ -9393,60 +9403,125 @@ function refineApprovalVerb(
   if (verb === "setup" && sub === "checkpoint") {
     return { class: "policy.core", rule: "approval-setup-checkpoint" };
   }
-  // A verb the registry marks `human_only` records or establishes a human's
-  // authority (src/cli/verb-registry.ts), and the MCP wrapper publishes none of
-  // them for the same reason. It is never pass-through: it classes where the
-  // gate's other ceremonies do, `policy.core`, so a policy that holds the
-  // gate's machinery human-only denies it and one that does not routes it to a
-  // person. Read from the registry rather than listed here, so a verb marked
-  // tomorrow is covered the day it is marked. No new class (SPEC.md §11.1
-  // invariant 9).
-  if (humanOnlyVerb(positionals) !== null || humanOnlyVerb(cliReading(cliWords)) !== null) {
-    return { class: "policy.core", rule: "approval-human-only-verb" };
-  }
   return null;
 }
 
 /**
- * Every `human_only` verb in the registry, as the words that name it
- * (`["grant"]`, `["policy", "attest"]`, `["channel", "telegram", "listen"]`).
+ * One word of the CLI's own argv, as the classifier read it: its text, and
+ * whether that text is exactly the bytes the shell hands over
+ * ({@link LexWord.exact}, no substitution in it).
  */
-const HUMAN_ONLY_VERB_WORDS: readonly (readonly string[])[] = VERB_REGISTRY.filter(
-  (spec) => spec.human_only,
-).map((spec) => [spec.name, ...(spec.subcommand === undefined ? [] : spec.subcommand.split(" "))]);
+interface CliWord {
+  text: string;
+  literal: boolean;
+}
 
-/** The human-only verb these words begin with, or `null`. */
-function humanOnlyVerb(words: readonly string[]): string | null {
-  for (const verb of HUMAN_ONLY_VERB_WORDS) {
-    if (verb.every((word, at) => words[at] === word)) return verb.join(" ");
-  }
-  return null;
+/** The registry's verbs as the words that name them, split by `human_only`. */
+const REGISTRY_VERB_WORDS: readonly { words: readonly string[]; humanOnly: boolean }[] = VERB_REGISTRY.map(
+  (spec) => ({
+    words: [spec.name, ...(spec.subcommand === undefined ? [] : spec.subcommand.split(" "))],
+    humanOnly: spec.human_only,
+  }),
+);
+
+/** The registry's top-level verb names. */
+const REGISTRY_VERB_NAMES: ReadonlySet<string> = new Set(VERB_REGISTRY.map((spec) => spec.name));
+
+/** The words that ask the CLI for help or its version and nothing else. */
+const CLI_HELP_WORDS: ReadonlySet<string> = new Set(["--help", "-h", "help", "--version", "-v", "version"]);
+
+/** Does `words` begin with the words of some registry verb of this kind? */
+function startsWithRegistryVerb(words: readonly CliWord[], humanOnly: boolean): boolean {
+  return REGISTRY_VERB_WORDS.some(
+    (verb) =>
+      verb.humanOnly === humanOnly &&
+      verb.words.every((word, at) => words[at]?.text === word && words[at]?.literal === true),
+  );
 }
 
 /**
  * The words as the CLI's own dispatcher reads them: `--no-color` is taken out
  * anywhere before `--`, and the verb is then the first word left
- * (src/cli/main.ts). Read beside the flag-free positionals, so a verb is
- * matched in either reading and a spelling cannot fall between the two.
+ * (src/cli/main.ts).
  */
-function cliReading(words: readonly string[]): string[] {
-  const separator = words.indexOf("--");
+function cliReading(words: readonly CliWord[]): CliWord[] {
+  const separator = words.findIndex((word) => word.text === "--");
   const near = separator === -1 ? words : words.slice(0, separator);
-  return near.filter((word) => word !== "--no-color");
+  return near.filter((word) => word.text !== "--no-color");
 }
 
 /**
- * `approval …` — the gate's own CLI, minus the two verbs that move the log.
+ * What the approval CLI's own words ask for, past the named ceremonies of
+ * {@link refineApprovalVerb}: `"listed"` when they are an agent verb, or a
+ * stricter class.
  *
- * Never returns `null`: in this table a `null` refinement means "opaque, I
- * cannot read this command" (see `refineNode`'s inline-source branch), and
- * every `approval` invocation is readable. Everything that is not one of the
- * two log verbs keeps the pass-through class and the row's own rule id.
+ * - A verb the registry marks `human_only` records or establishes a human's
+ *   authority (src/cli/verb-registry.ts), and the MCP wrapper publishes none
+ *   of them for the same reason. It classes `policy.core`, where the gate's
+ *   other ceremonies are, in either reading of the words: the dispatcher's, or
+ *   the flag-free positionals.
+ * - Pass-through is an allowlist: the dispatcher's reading must begin with a
+ *   registry verb that is not `human_only`, every word of it a literal the
+ *   shell will not change, or be a bare help or version request. Anything
+ *   else (a subcommand the registry does not name, a word the shell may still
+ *   expand, a flag where the dispatcher reads the subcommand) classes
+ *   `policy.core` too.
+ *
+ * Read from the registry rather than listed here, so a verb marked tomorrow
+ * is held to the rule the day it is marked. No new class (SPEC.md §11.1
+ * invariant 9).
+ */
+function approvalWordsAnswer(positionals: readonly string[], words: readonly CliWord[]): Refinement | "listed" {
+  const flagFree = positionals.map((text) => ({ text, literal: true }));
+  const cli = cliReading(words);
+  if (startsWithRegistryVerb(flagFree, true) || startsWithRegistryVerb(cli, true)) {
+    return { class: "policy.core", rule: "approval-human-only-verb" };
+  }
+  const first = cli[0];
+  const second = cli[1];
+  if (first === undefined) return "listed";
+  if (first.literal && CLI_HELP_WORDS.has(first.text)) return "listed";
+  if (
+    first.literal &&
+    REGISTRY_VERB_NAMES.has(first.text) &&
+    second !== undefined &&
+    second.literal &&
+    CLI_HELP_WORDS.has(second.text)
+  ) {
+    return "listed";
+  }
+  if (startsWithRegistryVerb(cli, false)) return "listed";
+  return { class: "policy.core", rule: "approval-unlisted-verb" };
+}
+
+/**
+ * Is the command word the bare name `approval`, as the shell will hand it to
+ * the PATH lookup, with no assignment in front of it?
+ */
+function isBareApprovalWord(ctx: RuleContext): boolean {
+  return ctx.binWord.text === "approval" && ctx.binWord.literal && !ctx.assigned;
+}
+
+/**
+ * `approval …` — the gate's own CLI.
+ *
+ * Pass-through (`gate.self`) needs three things: the words name an agent verb
+ * ({@link approvalWordsAnswer}), and the command word is the bare name
+ * `approval` with no environment assignment in front of it. The words may
+ * only make the answer stricter: a named ceremony or a `policy.core` answer
+ * holds whatever the command word is, and a CLI-shaped name that is not the
+ * bare command (`./approval`, a path, an assignment in front) is otherwise
+ * `unclassified`, as any program the table does not know.
  */
 function refineApproval(ctx: RuleContext): Refinement {
-  return (
-    refineApprovalVerb(ctx.positionals, ctx.args) ?? { class: GATE_SELF_CLASS, rule: "approval" }
-  );
+  const named = refineApprovalVerb(ctx.positionals, ctx.args);
+  if (named !== null) return named;
+  const answer = approvalWordsAnswer(ctx.positionals, ctx.argWords);
+  if (answer !== "listed") return answer;
+  if (isBareApprovalWord(ctx)) return { class: GATE_SELF_CLASS, rule: "approval" };
+  return {
+    unclassified: `${ctx.binWord.text} is the gate's own CLI only as the bare command \`approval\` with nothing assigned in front of it`,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -9808,22 +9883,50 @@ function refineExecCode(ctx: RuleContext): Refinement {
 }
 
 /**
+ * Is this `node` invocation exactly `node <entry>` for the gate's own CLI?
+ *
+ * The command word is the bare `node`, nothing is assigned in front of it,
+ * no node option comes before the script (an option may load code, or take
+ * the next word as its value), no word holds a substitution, no `cd` earlier
+ * on the line has moved the shell, and, where the caller can look at the
+ * disk ({@link ClassifierContext.gateEntry}), the script is the gate's own
+ * entry point from where the shell stands. Anything else is the program it
+ * looks like.
+ */
+function isTrustedGateEntry(ctx: RuleContext, scriptAt: number): boolean {
+  if (scriptAt !== 0 || ctx.assigned || ctx.substituted) return false;
+  if (ctx.binWord.text !== "node" || !ctx.binWord.literal) return false;
+  const script = ctx.argWords[0];
+  if (script === undefined || !script.literal) return false;
+  const dir = ctx.context.shellDir;
+  if (dir === null || (dir !== undefined && (dir.segments.length > 0 || dir.stack.length > 0))) return false;
+  return ctx.context.gateEntry === undefined || ctx.context.gateEntry(script.text);
+}
+
+/**
  * `node` — an inline script is opaque, the gate's own entry point is
  * pass-through, a skill script is `exec.local` (APRV-502), and anything else
  * is a workspace script.
  */
 function refineNode(ctx: RuleContext): Refinement | null {
   if (hasFlag(ctx.args, ["-e", "--eval", "-p", "--print"])) return null;
-  const script = ctx.positionals[0];
+  // The script is the first word that is not a flag. When a flag stands before
+  // it, that word may be the flag's VALUE and node may run something else, so
+  // only a script in first place can be the gate's own entry point.
+  const scriptAt = ctx.args.findIndex((arg) => !isFlag(arg));
+  const script = scriptAt === -1 ? undefined : ctx.args[scriptAt];
   if (script !== undefined && isGateEntrypoint(script)) {
     // `node cli.js log sync` is `approval log sync` spelled the long way, and
     // it must classify identically or the classification is a spelling test.
-    return (
-      refineApprovalVerb(ctx.positionals.slice(1), ctx.args, ctx.args.slice(ctx.args.indexOf(script) + 1)) ?? {
-        class: GATE_SELF_CLASS,
-        rule: "node-approval-cli",
-      }
-    );
+    // The words can only make it stricter: pass-through needs the trusted
+    // shape below as well.
+    const after = ctx.args.slice(scriptAt + 1);
+    const positionals = after.filter((arg) => !isFlag(arg));
+    const named = refineApprovalVerb(positionals, after);
+    if (named !== null) return named;
+    const answer = approvalWordsAnswer(positionals, ctx.argWords.slice(scriptAt + 1));
+    if (answer !== "listed") return answer;
+    if (isTrustedGateEntry(ctx, scriptAt)) return { class: GATE_SELF_CLASS, rule: "node-approval-cli" };
   }
   // APRV-502. A substituted word is a hole in the text, and an assignment
   // prefix (`NODE_OPTIONS='--require …'`) is a flag spelled through the
@@ -17309,7 +17412,22 @@ function classifySegmentWithVerb(
     };
   }
 
-  const ctx: RuleContext = { bin: basename, args, positionals, sub, substituted, assigned, assignments, context };
+  const literalOf = (word: LexWord | undefined): CliWord => ({
+    text: word?.text ?? "",
+    literal: word !== undefined && word.exact && word.substitutions.length === 0,
+  });
+  const ctx: RuleContext = {
+    bin: basename,
+    binWord: literalOf(segment.words[cursor]),
+    args,
+    argWords: segment.words.slice(cursor + 1).map(literalOf),
+    positionals,
+    sub,
+    substituted,
+    assigned,
+    assignments,
+    context,
+  };
   const refined = rule.refine === undefined ? null : rule.refine(ctx);
   if (rule.refine !== undefined && refined === null) {
     return { ok: false, code: "opaque", detail: `${basename} runs inline source` };
@@ -17317,6 +17435,9 @@ function classifySegmentWithVerb(
   // APRV-283: a refinement that carries its own reason for being unreadable.
   if (refined !== null && "opaque" in refined) {
     return { ok: false, code: "opaque", detail: refined.opaque };
+  }
+  if (refined !== null && "unclassified" in refined) {
+    return { ok: false, code: "unclassified", detail: refined.unclassified };
   }
   let cls = refined === null ? rule.class : refined.class;
   let ruleId = refined === null ? rule.id : refined.rule;
