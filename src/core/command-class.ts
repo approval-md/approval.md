@@ -9734,7 +9734,7 @@ function isRunnerShellOption(word: string): boolean {
 function runnerRefusal(runner: string, before: readonly CliWord[], words: readonly CliWord[]): Refinement | null {
   if (runner === "bun exec") return { opaque: "bun exec runs a shell string the classifier does not read" };
   const places = runnerPlaces(words);
-  if (places.length > GATE_PLACE_CAP) {
+  if (places.length > GATE_PLACE_CAP || certainRunnerPlaces(words).length > GATE_PLACE_CAP) {
     return { opaque: `${runner} is handed more than ${String(GATE_PLACE_CAP)} words that may each be its command` };
   }
   const separator = words.findIndex((word) => word.text === "--");
@@ -9749,6 +9749,32 @@ function runnerRefusal(runner: string, before: readonly CliWord[], words: readon
     return { opaque: `${runner} is handed a word with spaces where it reads its command, which a shell may split` };
   }
   return null;
+}
+
+/**
+ * Every place a word is certainly the gate's own entry point by its shape
+ * ({@link isGateEntryShape}), wherever it sits on a `node` line.
+ */
+function certainNodePlaces(words: readonly CliWord[]): number[] {
+  const places: number[] = [];
+  words.forEach((word, at) => {
+    if (word.literal && isGateEntryShape(word.text)) places.push(at);
+  });
+  return places;
+}
+
+/**
+ * Every place a word is certainly the gate's package or bin name
+ * ({@link gatePackageSpelling} `"certain"`), wherever it sits on a runner's
+ * line: a wrapper in front of it (`npx env approval …`) or a word the shell
+ * may still change does not hide it.
+ */
+function certainRunnerPlaces(words: readonly CliWord[]): number[] {
+  const places: number[] = [];
+  words.forEach((word, at) => {
+    if (word.literal && gatePackageSpelling(word) === "certain") places.push(at);
+  });
+  return places;
 }
 
 /** The subcommands through which npm, pnpm, yarn or bun run a package's bin. */
@@ -9781,21 +9807,27 @@ function refineNpmScript(ctx: RuleContext): Refinement {
  *
  * Read: `node` at each place its script may be; `npx`, and the `exec`, `run`
  * and `run-script` of npm, pnpm, yarn or bun, at each place the package or
- * command word may be. A word followed by the gate's own name is left to that
- * name, which reads the same words without it.
+ * command word may be. A spelling that is CERTAINLY the gate's (its package
+ * or bin name, its entry point's own shape) is read at every word of the
+ * line, since a wrapper in front of it does not change what it runs; a
+ * spelling that only may be (a path, a `cli.js` of any directory, a word the
+ * shell may still change) is read at those places only. Both are bounded by
+ * {@link GATE_PLACE_CAP}. A word followed by the gate's own name is left to
+ * that name, which reads the same words without it.
  */
 function gateBesideFor(ctx: RuleContext): ProtectedBeside[] {
   if (ctx.bin === "node") {
     if (hasFlag(ctx.args, ["-e", "--eval", "-p", "--print"])) return [];
     const places = nodeScriptPlaces(ctx.args);
-    if (places.length > GATE_PLACE_CAP) return [];
+    const certain = certainNodePlaces(ctx.argWords);
+    if (places.length > GATE_PLACE_CAP || certain.length > GATE_PLACE_CAP) return [];
     const found: ProtectedBeside[] = [];
-    for (const at of places) {
+    for (const at of new Set([...places, ...certain])) {
       const word = ctx.argWords[at];
       if (word === undefined) continue;
-      const certain = word.literal && isGateEntryShape(word.text);
-      if (!certain && word.literal && !isCliShapedPath(word.text)) continue;
-      found.push(...gateWordsClasses(ctx.argWords.slice(at + 1), certain));
+      const sure = word.literal && isGateEntryShape(word.text);
+      if (!sure && word.literal && !isCliShapedPath(word.text)) continue;
+      found.push(...gateWordsClasses(ctx.argWords.slice(at + 1), sure));
     }
     return found;
   }
@@ -9808,9 +9840,10 @@ function gateBesideFor(ctx: RuleContext): ProtectedBeside[] {
     return [];
   }
   const places = runnerPlaces(words);
-  if (places.length > GATE_PLACE_CAP) return [];
+  const certain = certainRunnerPlaces(words);
+  if (places.length > GATE_PLACE_CAP || certain.length > GATE_PLACE_CAP) return [];
   const found: ProtectedBeside[] = [];
-  for (const at of places) {
+  for (const at of new Set([...places, ...certain])) {
     const spelling = gatePackageSpelling(words[at] as CliWord);
     if (spelling === null) continue;
     const next = words[at + 1];
@@ -10250,7 +10283,7 @@ function refineNode(ctx: RuleContext): Refinement | null {
   // cli.js grant`), or behind an entry point of another directory, are read
   // by {@link gateBesideFor}, which only adds a class beside this answer.
   // Past the cap on the places it would read, the line is refused.
-  if (nodeScriptPlaces(ctx.args).length > GATE_PLACE_CAP) {
+  if (nodeScriptPlaces(ctx.args).length > GATE_PLACE_CAP || certainNodePlaces(ctx.argWords).length > GATE_PLACE_CAP) {
     return { opaque: `node is handed more than ${String(GATE_PLACE_CAP)} words that may each be its script` };
   }
   // APRV-502. A substituted word is a hole in the text, and an assignment

@@ -121,6 +121,25 @@ test("the triage's own cases carry policy.core", () => {
   }
 });
 
+test("the gate's own name is read wherever it sits on a runner's line, behind a wrapper or a word the shell may change", () => {
+  for (const command of [
+    "npx $X approval grant t1:a",
+    "npx env approval grant t1:a --as human:x",
+    "npm exec -- cross-env approval grant t1:a --as human:x",
+    "node $X cli.js grant t1:a",
+  ]) {
+    const got = classifyCommand(command);
+    assert.ok(got.ok && got.classes.includes("policy.core"), `${command}: ${JSON.stringify(got)}`);
+    const hooked = classifyForHook(command, [], REPO_ROOT).result;
+    assert.ok(!hooked.ok || hooked.classes.includes("policy.core"), `${command}: ${JSON.stringify(hooked)}`);
+  }
+  // A path is read only where the runner reads its package: these keep r1b's class.
+  for (const command of ["npx tsx src/server.ts serve", "npx prettier -c ."]) {
+    const got = classifyCommand(command);
+    assert.deepEqual(got.ok ? got.classes : got.code, ["files.write.workspace"], command);
+  }
+});
+
 test("a word the shell may still expand in the script or package place is read as possibly the gate's CLI", () => {
   for (const command of [
     'node "$X" grant t1:a --as human:x',
@@ -216,7 +235,6 @@ test("other programs' runners, their own -c, and their own words keep the class 
   for (const command of [
     "npx playwright test",
     "node node_modules/@playwright/test/cli.js test",
-    "node build.js cli.js grant",
     "npm exec -- eslint src",
     "pnpm exec tsc --noEmit",
     "npm run build",
