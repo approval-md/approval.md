@@ -9649,11 +9649,16 @@ function gatePackageSpelling(word: CliWord): "certain" | "possible" | null {
  */
 function gateWordsStricterAnswer(words: readonly CliWord[], wide: boolean): Refinement | null {
   const readings = words[0]?.text === "--" ? [words, words.slice(1)] : [words];
+  let kept: Refinement | null = null;
   for (const reading of readings) {
     const args = reading.map((word) => word.text);
     const positionals = args.filter((arg) => !isFlag(arg));
     const named = refineApprovalVerb(positionals, args);
-    if (named !== null) return named;
+    if (named !== null) {
+      if (isPolicyCore(named)) return named;
+      kept = stricterGateAnswer(kept, named);
+      continue;
+    }
     const answer = approvalWordsAnswer(positionals, reading);
     if (answer !== "listed" && "class" in answer && (wide || answer.rule === "approval-human-only-verb")) {
       return answer;
@@ -9668,7 +9673,28 @@ function gateWordsStricterAnswer(words: readonly CliWord[], wide: boolean): Refi
       if (unread) return { class: "policy.core", rule: "approval-unlisted-verb" };
     }
   }
-  return null;
+  return kept;
+}
+
+/** Is this answer `policy.core`, the strictest a gate spelling can take? */
+function isPolicyCore(answer: Refinement): boolean {
+  return "class" in answer && answer.class === "policy.core";
+}
+
+/**
+ * The stricter of two answers a gate spelling took: `policy.core`, then
+ * `log.advance`, then `log.sync`, so that one reading's lighter ceremony never
+ * hides another reading's heavier one.
+ */
+function stricterGateAnswer(kept: Refinement | null, next: Refinement): Refinement {
+  const rank = (answer: Refinement | null): number => {
+    if (answer === null) return -1;
+    if (!("class" in answer)) return 4;
+    if (answer.class === "policy.core") return 3;
+    if (answer.class === "log.advance") return 2;
+    return answer.class === "log.sync" ? 1 : 0;
+  };
+  return rank(next) > rank(kept) ? next : (kept as Refinement);
 }
 
 /**
@@ -9700,15 +9726,18 @@ function nodeScriptPlaces(args: readonly string[]): number[] {
  * or `null`.
  */
 function nodeGateStricterAnswer(ctx: RuleContext): Refinement | null {
+  let kept: Refinement | null = null;
   for (const at of nodeScriptPlaces(ctx.args)) {
     const word = ctx.argWords[at];
     if (word === undefined) continue;
     const certain = word.literal && isGateEntryShape(word.text);
     if (!certain && word.literal && !isCliShapedPath(word.text)) continue;
     const answer = gateWordsStricterAnswer(ctx.argWords.slice(at + 1), certain);
-    if (answer !== null) return answer;
+    if (answer === null) continue;
+    if (isPolicyCore(answer)) return answer;
+    kept = stricterGateAnswer(kept, answer);
   }
-  return null;
+  return kept;
 }
 
 /**
@@ -9763,15 +9792,18 @@ function runnerGateStricterAnswer(
   if (upToCommand.some((word) => /\s/u.test(word.text))) {
     return { opaque: `${runner} is handed a word with spaces where it reads its command, which a shell may split` };
   }
+  let kept: Refinement | null = null;
   for (let at = 0; at < words.length; at += 1) {
     const spelling = gatePackageSpelling(words[at] as CliWord);
     if (spelling === null) continue;
     const next = words[at + 1];
     if (next !== undefined && next.literal && isGatePackageSpec(next.text)) continue;
     const answer = gateWordsStricterAnswer(words.slice(at + 1), spelling === "certain");
-    if (answer !== null) return answer;
+    if (answer === null) continue;
+    if (isPolicyCore(answer)) return answer;
+    kept = stricterGateAnswer(kept, answer);
   }
-  return null;
+  return kept;
 }
 
 /** The subcommands through which npm, pnpm, yarn or bun run a package's bin. */

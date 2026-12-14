@@ -170,6 +170,16 @@ test("a named ceremony through any spelling of the gate's CLI takes the class th
   }
 });
 
+test("a lighter ceremony at one reading never hides a human-only verb at another", () => {
+  for (const command of [
+    "npx approval-md log sync approval grant t1:a --as human:x",
+    "npx --package approval-md log sync approval grant t1:a",
+    "npm exec approval-md log advance -- approval grant t1:a",
+  ]) {
+    assert.deepEqual(answers(command), { classifier: ["policy.core"], hook: ["policy.core"] }, command);
+  }
+});
+
 test("the gate's agent verbs through a runner keep the workspace class and never become pass-through", () => {
   for (const command of [
     "npx approval-md status",
