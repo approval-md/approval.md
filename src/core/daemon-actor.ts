@@ -19,9 +19,10 @@
  * What this is NOT: a security boundary against code already running in the
  * daemon's process. Anything executing there can call {@link markDaemonProcess}
  * the way the daemon does. The boundary that keeps an agent out of this process
- * is elsewhere and unchanged: `approval daemon run` and `approval up` classify
- * `gate.self`, which this repository's policy leaves at the fail-closed manual
- * default, so an agent cannot start a daemon unattended in the first place.
+ * is elsewhere: `approval daemon run` and `approval up` are `human_only` in the
+ * verb registry, so the hook classes them `policy.core` rather than passing
+ * them through, and an agent cannot start a daemon unattended in the first
+ * place.
  * What this module removes is the smaller and likelier failure — a future
  * caller wiring the autonomous route through a struct field, in a session, by
  * accident.

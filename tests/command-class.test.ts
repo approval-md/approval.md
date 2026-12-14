@@ -327,15 +327,17 @@ const FIXTURES: readonly Fixture[] = [
   // write records reading as an EdgeOS session's gestures. Operator ceremony.
   { command: "APPROVAL_RELAY_SECRET=abc approval channel relay --port 4999", class: "policy.core", rule: "approval-channel-relay", row: "approval" },
   { command: "approval channel relay", class: "policy.core", rule: "approval-channel-relay", row: "approval" },
-  { command: "approval channel telegram listen", class: GATE_SELF_CLASS, rule: "approval" },
+  // A verb the registry marks human_only is never pass-through (policy.core).
+  { command: "approval channel telegram listen", class: "policy.core", rule: "approval-human-only-verb", row: "approval" },
   { command: "node ./cli.js gate open --for 5m --reason x", class: "policy.core", rule: "approval-gate-open", row: "node" },
   { command: "node dist/src/cli/main.js gate close", class: "policy.core", rule: "approval-gate-close", row: "node" },
   // APRV-338: the protected-path sign-off, and the one refinement that reads a
   // FLAG, because the flag is what changes the act. With `--path` the verb
   // ratifies protected TEXT and resolves SPEC.md's pending-sign-off suffix, so
-  // an agent able to run it could ratify its own amendments; without it the
-  // verb attests the gate's own configuration and stays pass-through, as it
-  // always has.
+  // an agent able to run it could ratify its own amendments. Without it the
+  // verb attests the gate's own configuration, which records a human's
+  // authority too: `policy attest` is human_only in the registry, so it is
+  // `policy.core` either way, under its own rule id.
   {
     command: "approval policy attest --path SPEC.md --as human:carter",
     class: "policy.core",
@@ -354,20 +356,22 @@ const FIXTURES: readonly Fixture[] = [
     rule: "approval-policy-signoff",
     row: "node",
   },
-  { command: "approval policy attest --as human:carter", class: GATE_SELF_CLASS, rule: "approval" },
+  { command: "approval policy attest --as human:carter", class: "policy.core", rule: "approval-human-only-verb", row: "approval" },
   {
+    // The protected word in the argv answers first; the class is the same.
     command: "approval policy attest --organ .claude/settings.json",
-    class: GATE_SELF_CLASS,
-    rule: "approval",
+    class: "policy.core",
+    rule: "protected-path",
+    row: "approval",
   },
   // APRV-343: `policy apply` WRITES APPROVAL.md, which is the one file nothing
   // but a human's own hand may change, so it classifies where that file already
-  // is. The other `policy` subcommands read, or refuse a non-human actor in
-  // code, and stay pass-through.
+  // is. `check` and `test` read and stay pass-through; `amend` is human_only
+  // in the registry and classes `policy.core`.
   { command: "approval policy apply docs/proposals/x.md", class: "policy.core", rule: "approval-policy-apply", row: "approval" },
   { command: "approval --json policy apply x.md --yes", class: "policy.core", rule: "approval-policy-apply", row: "approval" },
   { command: "node ./cli.js policy apply x.md", class: "policy.core", rule: "approval-policy-apply", row: "node" },
-  { command: "approval policy amend --pr", class: GATE_SELF_CLASS, rule: "approval" },
+  { command: "approval policy amend --pr", class: "policy.core", rule: "approval-human-only-verb", row: "approval" },
   { command: "approval policy check network.call", class: GATE_SELF_CLASS, rule: "approval" },
   // Reporting the window is the gate reading itself, and stays pass-through.
   { command: "approval gate status --json", class: GATE_SELF_CLASS, rule: "approval" },

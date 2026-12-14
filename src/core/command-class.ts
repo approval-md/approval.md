@@ -59,6 +59,7 @@ import {
   isSeqDisplay,
 } from "./sysinfo-argv.js";
 import { HARNESS_LAUNCH_PREFIX } from "./policy-match.js";
+import { VERB_REGISTRY } from "../cli/verb-registry.js";
 import {
   READ_OUT_OF_SCOPE_CLASS,
   isUnreadableTarget,
@@ -9308,6 +9309,7 @@ function isGateEntrypoint(path: string): boolean {
 function refineApprovalVerb(
   positionals: readonly string[],
   args: readonly string[] = [],
+  cliWords: readonly string[] = args,
 ): Refinement | null {
   const verb = positionals[0];
   const sub = positionals[1];
@@ -9391,7 +9393,46 @@ function refineApprovalVerb(
   if (verb === "setup" && sub === "checkpoint") {
     return { class: "policy.core", rule: "approval-setup-checkpoint" };
   }
+  // A verb the registry marks `human_only` records or establishes a human's
+  // authority (src/cli/verb-registry.ts), and the MCP wrapper publishes none of
+  // them for the same reason. It is never pass-through: it classes where the
+  // gate's other ceremonies do, `policy.core`, so a policy that holds the
+  // gate's machinery human-only denies it and one that does not routes it to a
+  // person. Read from the registry rather than listed here, so a verb marked
+  // tomorrow is covered the day it is marked. No new class (SPEC.md §11.1
+  // invariant 9).
+  if (humanOnlyVerb(positionals) !== null || humanOnlyVerb(cliReading(cliWords)) !== null) {
+    return { class: "policy.core", rule: "approval-human-only-verb" };
+  }
   return null;
+}
+
+/**
+ * Every `human_only` verb in the registry, as the words that name it
+ * (`["grant"]`, `["policy", "attest"]`, `["channel", "telegram", "listen"]`).
+ */
+const HUMAN_ONLY_VERB_WORDS: readonly (readonly string[])[] = VERB_REGISTRY.filter(
+  (spec) => spec.human_only,
+).map((spec) => [spec.name, ...(spec.subcommand === undefined ? [] : spec.subcommand.split(" "))]);
+
+/** The human-only verb these words begin with, or `null`. */
+function humanOnlyVerb(words: readonly string[]): string | null {
+  for (const verb of HUMAN_ONLY_VERB_WORDS) {
+    if (verb.every((word, at) => words[at] === word)) return verb.join(" ");
+  }
+  return null;
+}
+
+/**
+ * The words as the CLI's own dispatcher reads them: `--no-color` is taken out
+ * anywhere before `--`, and the verb is then the first word left
+ * (src/cli/main.ts). Read beside the flag-free positionals, so a verb is
+ * matched in either reading and a spelling cannot fall between the two.
+ */
+function cliReading(words: readonly string[]): string[] {
+  const separator = words.indexOf("--");
+  const near = separator === -1 ? words : words.slice(0, separator);
+  return near.filter((word) => word !== "--no-color");
 }
 
 /**
@@ -9778,7 +9819,7 @@ function refineNode(ctx: RuleContext): Refinement | null {
     // `node cli.js log sync` is `approval log sync` spelled the long way, and
     // it must classify identically or the classification is a spelling test.
     return (
-      refineApprovalVerb(ctx.positionals.slice(1), ctx.args) ?? {
+      refineApprovalVerb(ctx.positionals.slice(1), ctx.args, ctx.args.slice(ctx.args.indexOf(script) + 1)) ?? {
         class: GATE_SELF_CLASS,
         rule: "node-approval-cli",
       }

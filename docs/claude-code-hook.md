@@ -410,7 +410,7 @@ an addition).
 | `node` | node | (any) | files.write.workspace, gate.self, log.sync, log.advance, exec.local (rule `node-skill-script` for a skill script, APRV-502) |
 | `skill-script` | bun, python, python3 | a skill-script path § | exec.local (APRV-502) |
 | `exec-code` | python, python3, node, bun, deno, perl, ruby | an inline program, or a file that is not a skill script, only when the policy declares `exec.code.custody: attested` | exec.code (`exec-code-inline`, `exec-code-file`; APRV-510) |
-| `approval` | approval | (any) | gate.self, log.sync, log.advance |
+| `approval` | approval | (any) | gate.self, log.sync, log.advance, policy.core (every verb the registry marks `human_only`, and the ceremonies named in the classifier) |
 | `workspace-tool` | npx, tsx, ts-node, tsc, oxlint, eslint, prettier, vitest, jest, backlog, make | (any) | files.write.workspace (plus the `harness.launch.*` family, for `npx` naming a harness package exactly — APRV-354) |
 | `workspace-write` | mkdir, cp, mv, touch, tee, ln, chmod, truncate, rmdir | (any) | files.write.workspace |
 | `rm` | rm | (any) | files.write.workspace, files.delete.out_of_scope, files.delete.scratch ‡ |
@@ -694,7 +694,10 @@ Five overrides sit on top of the table:
   read as a write.
 - **`gate.self`.** The `approval` CLI (and `node …/dist/src/cli/main.js`) is the
   enforcement path; gating it with itself would deadlock. It is allowed and
-  nothing is logged.
+  nothing is logged. A verb the registry marks `human_only` (`grant`, `reject`,
+  `revoke`, `policy attest`, `vault set`, `daemon run`, `up` and the rest: the
+  verbs that record or establish a human's authority) is never `gate.self`: it
+  classes `policy.core`, so the policy decides it like any other act.
 - **`log.sync` / `log.advance`.** The two exceptions to that (APRV-125).
   `approval log sync` and `approval log advance` move the log FILE and drive git
   against a shared remote, which is a real-world effect, so they classify by
