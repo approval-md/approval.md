@@ -135,3 +135,15 @@ test("where the caller can read the disk, the entry point must be the gate's own
   // The bare command is resolved by PATH, which no disk check here reads.
   assert.ok(passesThrough("approval status", other));
 });
+
+test("the runtime's sandbox wrapper is a room only when it is the gate's own CLI", () => {
+  const own: ClassifierContext = { gateEntry: () => true };
+  const other: ClassifierContext = { gateEntry: () => false };
+  // Trusted: the wrapper is a room, and the inner command answers.
+  assert.deepEqual(answer("approval sandbox -- ls", own), { classes: ["read.shell"], rules: ["read-shell"] });
+  assert.deepEqual(answer("node cli.js sandbox -- ls", own), { classes: ["read.shell"], rules: ["read-shell"] });
+  // Not the gate's own: the program it is, never the inner command's answer.
+  assert.deepEqual(answer("node cli.js sandbox -- ls", other), { classes: ["files.write.workspace"], rules: ["node-script"] });
+  assert.deepEqual(answer("X=1 approval sandbox -- ls", own), { refused: "unclassified" });
+  assert.ok(!passesThrough("cd elsewhere && node cli.js sandbox -- ls", own));
+});

@@ -9501,7 +9501,37 @@ function approvalWordsAnswer(positionals: readonly string[], words: readonly Cli
  * the PATH lookup, with no assignment in front of it?
  */
 function isBareApprovalWord(ctx: RuleContext): boolean {
-  return ctx.binWord.text === "approval" && ctx.binWord.literal && !ctx.assigned;
+  return isTrustedGateCli(ctx.binWord, undefined, ctx.assigned, ctx.context);
+}
+
+/**
+ * The one test of "this is the gate's own CLI" ({@link GATE_SELF_CLASS}),
+ * shared by the `approval` row, the `node` row and the sandbox wrapper.
+ *
+ * Nothing assigned in front of the command, and either the bare literal word
+ * `approval`, or the bare literal word `node` followed by a literal script
+ * word that is spelled as the gate's entry point, with no `cd` earlier on the
+ * line having moved the shell, and, where the caller can read the disk
+ * ({@link ClassifierContext.gateEntry}), resolving to this installation's own
+ * entry point.
+ */
+function isTrustedGateCli(
+  bin: CliWord,
+  script: CliWord | undefined,
+  assigned: boolean,
+  context: ClassifierContext,
+): boolean {
+  if (assigned || !bin.literal) return false;
+  if (bin.text === "approval") return true;
+  if (bin.text !== "node" || script === undefined || !script.literal || !isGateEntrypoint(script.text)) return false;
+  const dir = context.shellDir;
+  if (dir === null || (dir !== undefined && (dir.segments.length > 0 || dir.stack.length > 0))) return false;
+  return context.gateEntry === undefined || context.gateEntry(script.text);
+}
+
+/** A lexed word as the trust test reads it: its text, and whether it is a literal. */
+function cliWordOf(word: LexWord | undefined): CliWord {
+  return { text: word?.text ?? "", literal: word !== undefined && word.exact && word.substitutions.length === 0 };
 }
 
 /**
@@ -9896,13 +9926,8 @@ function refineExecCode(ctx: RuleContext): Refinement {
  * looks like.
  */
 function isTrustedGateEntry(ctx: RuleContext, scriptAt: number): boolean {
-  if (scriptAt !== 0 || ctx.assigned || ctx.substituted) return false;
-  if (ctx.binWord.text !== "node" || !ctx.binWord.literal) return false;
-  const script = ctx.argWords[0];
-  if (script === undefined || !script.literal) return false;
-  const dir = ctx.context.shellDir;
-  if (dir === null || (dir !== undefined && (dir.segments.length > 0 || dir.stack.length > 0))) return false;
-  return ctx.context.gateEntry === undefined || ctx.context.gateEntry(script.text);
+  if (scriptAt !== 0 || ctx.substituted) return false;
+  return isTrustedGateCli(ctx.binWord, ctx.argWords[0], ctx.assigned, ctx.context);
 }
 
 /**
@@ -15963,12 +15988,21 @@ function sandboxWrapper(
   words: readonly string[],
   start: number,
   named: (index: number) => boolean = () => true,
+  /**
+   * Is the gate CLI standing at this index trusted as the gate's own
+   * ({@link isTrustedGateCli})? Without it (the pure push reader), the CLI is
+   * read by its spelling, as before.
+   */
+  gateCli?: (index: number) => boolean,
 ): SandboxWrapperFound | null {
   const bin = words[start];
   if (bin === undefined) return null;
   const base = pathSegments(bin).slice(-1)[0] ?? bin;
   if ((base === "sandbox-exec" || base === "approval" || base === "node") && !named(start)) return null;
   if (base === "sandbox-exec") return seatbeltWrapper(words, start);
+  // The runtime's own wrapper is a room only when it IS the runtime: an
+  // untrusted spelling is the program it is, classed by its own row.
+  if ((base === "approval" || base === "node") && gateCli !== undefined && !gateCli(start)) return null;
   if (base === "approval") return approvalSandboxWrapper(words, start + 1, start);
   if (base === "node") {
     const script = words[start + 1];
@@ -16441,8 +16475,17 @@ function classifySegmentWithVerb(
   // anything, and a flag the rule does not model could change what runs.
   let sandbox: SandboxWrapper | null = null;
   const wrapperNamed = (index: number): boolean => commandWordProgram(segment.words[index], words[index] as string, context) === "named";
+  // The runtime's wrapper is trusted as the gate's own CLI ({@link
+  // isTrustedGateCli}). An `approval` the disk check above already named a
+  // system program (an absolute spelling) stands as itself; nothing may be
+  // assigned in front of either.
+  const wrapperTrusted = (index: number): boolean => {
+    const word = cliWordOf(segment.words[index]);
+    if (word.literal && !assigned && (pathSegments(word.text).slice(-1)[0] ?? word.text) === "approval") return true;
+    return isTrustedGateCli(word, cliWordOf(segment.words[index + 1]), assigned, context);
+  };
   for (let depth = 0; depth < SANDBOX_WRAPPER_DEPTH; depth += 1) {
-    const found = sandboxWrapper(words, cursor, wrapperNamed);
+    const found = sandboxWrapper(words, cursor, wrapperNamed, wrapperTrusted);
     if (found === null) break;
     if (found.kind === "unreadable") {
       return { ok: false, code: "unclassified", detail: found.detail };
@@ -17414,15 +17457,11 @@ function classifySegmentWithVerb(
     };
   }
 
-  const literalOf = (word: LexWord | undefined): CliWord => ({
-    text: word?.text ?? "",
-    literal: word !== undefined && word.exact && word.substitutions.length === 0,
-  });
   const ctx: RuleContext = {
     bin: basename,
-    binWord: literalOf(segment.words[cursor]),
+    binWord: cliWordOf(segment.words[cursor]),
     args,
-    argWords: segment.words.slice(cursor + 1).map(literalOf),
+    argWords: segment.words.slice(cursor + 1).map(cliWordOf),
     positionals,
     sub,
     substituted,
