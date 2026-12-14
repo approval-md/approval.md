@@ -398,10 +398,14 @@ It also refuses, touching nothing:
 **Run it only when no writer is running.** The verb asserts, on your word, that
 the holder is gone. Human-only: the actor comes from `--as` or `APPROVAL_HUMAN`,
 the schema refuses an `agent:` actor on the record, and `core/command-class.ts`
-classifies `approval log unlock` (and `node <cli> log unlock`) `policy.core`, so the harness hook denies an agent
-that tries it that way. Other spellings (`npx approval log unlock`, `npm exec`,
-a wrapper script) classify as workspace writes, and `--as` is the caller's to
-set, so the classification is a speed bump rather than the boundary (APRV-491).
+classifies `approval log unlock` `policy.core`, and so is every human-only
+verb when the hook can see it is the gate's CLI: `node` running an entry point
+(`cli.js` in any directory, `…/dist/src/cli/main.js`, past node's own options),
+or the package run through `npx`, `npm exec`, `pnpm exec` or `yarn exec`. So the
+harness hook denies an agent that tries it that way. A wrapper script, a
+Makefile target, a copied entry point, or any program that calls the gate's
+code is the class of that program, and `--as` is the caller's to set, so the
+classification is a speed bump rather than the boundary (APRV-491).
 Exit 0 when it unlocked or there was no lock; 4 when it refused.
 
 ## log follow

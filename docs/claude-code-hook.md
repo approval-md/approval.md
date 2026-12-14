@@ -705,7 +705,15 @@ Five overrides sit on top of the table:
   the registry lists and does not mark `human_only`, each a literal the shell
   will not change. A subcommand the registry does not list classes
   `policy.core`; a path-spelled or prefixed `approval` is `unclassified`, and
-  any other `node` script is the script it is.
+  any other `node` script is the script it is. A CLI-shaped name can only make
+  the answer stricter: a human-only verb classes `policy.core` whenever the
+  hook can see it is the gate's CLI, including `node` with options before the
+  entry point, a `cli.js` or `…/dist/src/cli/main.js` in any directory, and the
+  package run through `npx`, `npm exec`, `pnpm exec` or `yarn exec`; none of
+  those is ever `gate.self`. A runner handed a shell string (`npx -c`,
+  `bun exec`) is refused. A wrapper script, a Makefile target, a copied entry
+  point, or any program that calls the gate's code is the class of that
+  program.
 - **`log.sync` / `log.advance`.** The two exceptions to that (APRV-125).
   `approval log sync` and `approval log advance` move the log FILE and drive git
   against a shared remote, which is a real-world effect, so they classify by
