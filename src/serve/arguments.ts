@@ -52,7 +52,7 @@
  */
 
 import { realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 
 import { pathFlagsOf, verbLabel, type VerbSpec } from "../cli/verb-registry.js";
 import type { ServeScope } from "./credentials.js";
@@ -135,7 +135,7 @@ function insideStore(root: string, candidate: string): boolean {
       } catch {
         const parent = dirname(current);
         if (parent === current) return resolve(path);
-        tail.push(current.slice(parent.length + 1));
+        tail.push(basename(current));
         current = parent;
       }
     }
