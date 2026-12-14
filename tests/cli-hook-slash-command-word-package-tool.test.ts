@@ -288,7 +288,11 @@ test("finding 6: an interpreter whose bare answer binds a program is refused, ne
       if (!verdict.startsWith("deny ")) wrong.push(`${line}: ${verdict}`);
       // The bare and runner forms show what a merge would have answered.
       if (custody && hookVerdict(dir, bare) !== "allow") wrong.push(`${bare}: not allowed under custody`);
-      if (hookVerdict(dir, runner) !== "allow") wrong.push(`${runner}: not allowed`);
+      // A runner handed `-c` before `--` is refused outright: the option runs a
+      // shell string in npm's own reading, so it never reaches the merge.
+      if (/ -c /u.test(runner)) {
+        if (!hookVerdict(dir, runner).startsWith("deny ")) wrong.push(`${runner}: not refused`);
+      } else if (hookVerdict(dir, runner) !== "allow") wrong.push(`${runner}: not allowed`);
     }
     assert.deepEqual(wrong, [], custody ? "custody attested" : "silent policy");
   }
