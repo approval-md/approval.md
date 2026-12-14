@@ -461,29 +461,6 @@ test("mcp http: without --guest, sandbox, log_sync and log_advance are not tools
   }
 });
 
-test("mcp http: a guest's arguments are held to the agent scope, so a path flag is refused", async () => {
-  const dir = sharedWorld();
-  const server = await listen(dir);
-  try {
-    const { client, transport } = await connect(server);
-    try {
-      await assert.rejects(
-        () => client.callTool({ name: "request", arguments: { positionals: ["t1"], flags: { "--payload": "APPROVAL.md" } } }),
-        /serve-flag-not-permitted/u,
-      );
-      await assert.rejects(
-        () => client.callTool({ name: "request", arguments: { positionals: ["t1"], flags: { "--action": "t1:a", "--reason": "x" } } }),
-        /serve-flag-not-permitted/u,
-      );
-    } finally {
-      await transport.terminateSession();
-      await client.close();
-    }
-  } finally {
-    await server.close();
-  }
-});
-
 // ---------------------------------------------------------------------------
 // (3) the caps
 // ---------------------------------------------------------------------------

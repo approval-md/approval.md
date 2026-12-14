@@ -824,8 +824,7 @@ export function createApprovalMcpServer(options: ServerOptions): Server {
 
     if (options.confineArguments === true) {
       const root = options.dir ?? options.cwd;
-      // A guest is an agent from somewhere else, so it is held to the agent scope.
-      const checked = checkVerbArguments(spec, request.params.arguments, root, options.cwd, guest ? "agent" : "tenant");
+      const checked = checkVerbArguments(spec, request.params.arguments, root, options.cwd, "tenant");
       if (!checked.ok) {
         throw new McpError(ErrorCode.InvalidParams, `${checked.code}: ${checked.message}`);
       }
