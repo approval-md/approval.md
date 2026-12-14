@@ -70,6 +70,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
+import { DEFAULT_LOG_PATH, resolvePath } from "../cli/paths.js";
 import { createApprovalMcpServer, serializer, type ServerPaths } from "./server.js";
 
 // ---------------------------------------------------------------------------
@@ -238,13 +239,13 @@ export async function serveApprovalMcpHttp(
 ): Promise<McpHttpServer> {
   const host = options.host ?? "127.0.0.1";
   const notice = options.notice ?? ((): void => {});
-  // `--dir` is pinned on every call, as `approval serve` pins it: the caller is
-  // on the other end of a socket, and the store a verb reads is the launch
-  // configuration's, never one a call names.
+  // `--dir` and `--log` are pinned on every call, as `approval serve` pins
+  // them: the caller is on the other end of a socket, and the store a verb
+  // reads is the launch configuration's, never one a call names.
   const paths: ServerPaths = {
     cwd: options.cwd,
     dir: options.cwd,
-    ...(options.log === undefined ? {} : { log: options.log }),
+    log: options.log ?? resolvePath(null, DEFAULT_LOG_PATH, options.cwd),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
   };
 

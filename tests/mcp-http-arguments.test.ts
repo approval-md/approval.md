@@ -143,6 +143,18 @@ for (const guest of [true, false]) {
     }
   });
 
+  test(`mcp http (${mode}): each flag takes only the type the registry declares`, async () => {
+    const store = newStore(`types-${mode.replace(" ", "-")}`);
+    const session = await open(store, guest);
+    try {
+      // A switch given a value, and a flag that takes a value given a switch.
+      await refused(session, "register", { positionals: ["t1.md"], flags: { "--json": "t1.md" } }, /mcp-invalid-arguments/u);
+      await refused(session, "request", { positionals: ["t1"], flags: { "--action": true, "--json": true } }, /mcp-invalid-arguments/u);
+    } finally {
+      await close(session);
+    }
+  });
+
   test(`mcp http (${mode}): a call that keeps to the store works`, async () => {
     const store = newStore(`inside-${mode.replace(" ", "-")}`);
     const session = await open(store, guest);

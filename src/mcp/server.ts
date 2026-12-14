@@ -330,10 +330,17 @@ export interface ServerOptions extends ServerPaths {
 
 /** The flag names one verb accepts, from its registry input schema. */
 function flagNamesOf(spec: VerbSpec): Set<string> {
+  return new Set(flagTypesOf(spec).keys());
+}
+
+/** Each flag's declared JSON type (`boolean` or `string`), from the registry. */
+function flagTypesOf(spec: VerbSpec): Map<string, unknown> {
   const input = spec.input as {
-    properties?: { flags?: { properties?: Record<string, unknown> } };
+    properties?: { flags?: { properties?: Record<string, { type?: unknown }> } };
   };
-  return new Set(Object.keys(input.properties?.flags?.properties ?? {}));
+  return new Map(
+    Object.entries(input.properties?.flags?.properties ?? {}).map(([flag, schema]) => [flag, schema?.type]),
+  );
 }
 
 function acceptsTrailing(spec: VerbSpec): boolean {
@@ -416,6 +423,7 @@ export function buildArgv(
 
   const flagArgv: string[] = [];
   const accepted = flagNamesOf(spec);
+  const declared = flagTypesOf(spec);
   const rawFlags = args["flags"];
   if (rawFlags !== undefined) {
     if (typeof rawFlags !== "object" || rawFlags === null || Array.isArray(rawFlags)) {
@@ -432,6 +440,17 @@ export function buildArgv(
         return refuse(
           "mcp-unknown-flag",
           `unknown flag ${JSON.stringify(flag)} for \`${verbLabel(spec)}\``,
+        );
+      }
+      // Each flag takes the type the registry declares for it, and nothing
+      // else: a value given to a switch would land in the argv as a word of
+      // its own, and a switch given to a flag that takes a value would make
+      // the next word its value.
+      const type = declared.get(flag);
+      if (typeof value !== type) {
+        return refuse(
+          "mcp-invalid-arguments",
+          `flag ${JSON.stringify(flag)} expects a ${type === "boolean" ? "boolean" : "string"}`,
         );
       }
       if (typeof value === "boolean") {
