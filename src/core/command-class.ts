@@ -15949,15 +15949,16 @@ function seatbeltWrapper(words: readonly string[], start: number): SandboxWrappe
 }
 
 /**
- * `approval [flags…] sandbox [flags…] -- <argv…>`, and its `node cli.js`
- * spelling.
+ * `approval sandbox [flags…] -- <argv…>`, and its `node cli.js` spelling.
  *
- * The word `sandbox` is looked for anywhere before the separator rather than
- * only in the first position, because `approval --log x sandbox -- curl …`
- * would otherwise keep the pass-through `gate.self` class and BE the laundering
- * device this whole rule exists to remove. Over-matching is safe in a way
- * under-matching is not: unwrapping can only move a segment off `gate.self`
- * (the permissive pseudo-class) and onto the inner command's real one.
+ * `sandbox` is the wrapper only where the CLI's own dispatcher reads its verb:
+ * the first word before the separator once `--no-color` is taken out, the one
+ * word it strips (src/cli/main.ts, {@link cliReading}). Anywhere else the word
+ * is an argument of some other verb (`grant --note sandbox -- x`, `policy apply
+ * --dir sandbox -- x`), and reading past it would skip that verb's own
+ * refinement, a human-only verb's included. A word before the verb
+ * (`approval --log x sandbox -- …`) is the dispatcher's verb and names no
+ * command, so nothing runs, and the `approval` row classes it as unlisted.
  *
  * No separator means nothing runs — `approval sandbox --help` prints text — so
  * that falls through to the ordinary `approval` row rather than refusing.
@@ -15969,7 +15970,7 @@ function approvalSandboxWrapper(
 ): SandboxWrapperFound | null {
   const separator = words.indexOf("--", from);
   if (separator === -1) return null;
-  if (!words.slice(from, separator).includes("sandbox")) return null;
+  if (words.slice(from, separator).find((word) => word !== "--no-color") !== "sandbox") return null;
   if (words[separator + 1] === undefined) return null;
   return { kind: "wrapper", skip: separator + 1 - start, wrapper: "runtime" };
 }
