@@ -4411,6 +4411,16 @@ const SCRATCH_DELETE_CLASS = "files.delete.scratch";
 const HARNESS_LAUNCH_RULE_PREFIX = "harness-launch-";
 
 /**
+ * A lookup table with no prototype, frozen. The tables built with it are
+ * indexed by a word of the command (a program, a package spec, an option
+ * name), so a lookup may answer only for an entry written in the table:
+ * `toString` or `constructor` is no package, program or option of theirs.
+ */
+function ownTable<T>(entries: Readonly<Record<string, T>>): Readonly<Record<string, T>> {
+  return Object.freeze(Object.assign(Object.create(null) as Record<string, T>, entries));
+}
+
+/**
  * Harness binaries, by BASENAME, to the name their class carries.
  *
  * Basenames, because that is what {@link classifySegment} derives before any
@@ -4427,7 +4437,7 @@ const HARNESS_LAUNCH_RULE_PREFIX = "harness-launch-";
  * harnesses, `gemini update` keeps its `deps.upgrade` row above this one, and a
  * bare `gemini` stays `unclassified` until somebody makes that its own decision.
  */
-const HARNESS_BINS: Readonly<Record<string, string>> = {
+const HARNESS_BINS: Readonly<Record<string, string>> = ownTable({
   codex: "codex",
   muse: "muse",
   grok: "grok",
@@ -4438,7 +4448,7 @@ const HARNESS_BINS: Readonly<Record<string, string>> = {
   // `harness.launch.hermes` beside the `hermes` adapter and the `.hermes/`
   // protected paths with no name mapping in between.
   hermes: "hermes",
-};
+});
 
 /**
  * Package specs a package runner may name, EXACTLY, to the same harness names.
@@ -4448,7 +4458,7 @@ const HARNESS_BINS: Readonly<Record<string, string>> = {
  * name happens to contain a harness's take a class it did not earn. A spec this
  * table does not know keeps whatever class the runner already had.
  */
-const HARNESS_PACKAGES: Readonly<Record<string, string>> = {
+const HARNESS_PACKAGES: Readonly<Record<string, string>> = ownTable({
   codex: "codex",
   "@openai/codex": "codex",
   claude: "claude",
@@ -4463,7 +4473,7 @@ const HARNESS_PACKAGES: Readonly<Record<string, string>> = {
   // spelled around the direct row.
   hermes: "hermes",
   "hermes-agent": "hermes",
-};
+});
 
 /**
  * Argv that starts nothing: a version or help probe.
@@ -9184,10 +9194,10 @@ function isOwnRepoInvocation(ctx: RuleContext): boolean {
  * `vcs.pr.open`, `gh pr merge` stays `vcs.push.main`. A rule that grew by
  * analogy would be a rule nobody reviewed.
  */
-const GH_META_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+const GH_META_ACTIONS: Readonly<Record<string, readonly string[]>> = ownTable({
   pr: ["update-branch"],
   run: ["rerun"],
-};
+});
 
 /**
  * The GraphQL keyword that turns a query into a write.
@@ -9589,12 +9599,12 @@ export const NODE_SKILL_SCRIPT_RULE = "node-skill-script";
  * refused the same way: any `NAME=value` prefix on the segment declines the
  * shape ({@link matchRule}, `RuleContext.assigned`).
  */
-const SKILL_SCRIPT_FLAGS: Readonly<Record<string, readonly string[]>> = {
+const SKILL_SCRIPT_FLAGS: Readonly<Record<string, readonly string[]>> = ownTable({
   bun: ["--bun", "--smol"],
   node: ["--no-warnings", "--enable-source-maps", "--experimental-strip-types"],
   python: [],
   python3: [],
-};
+});
 
 /**
  * Python's inert single-letter flags, alone or clustered (`-I`, `-IB`, `-OO`):
@@ -9723,14 +9733,14 @@ export const EXEC_CODE_FILE_RULE = "exec-code-file";
  * `deno` is absent because its inline form is a subcommand (`deno eval`).
  * `node -p` / `--print` is absent on purpose: the brief's list, kept tight.
  */
-const EXEC_CODE_INLINE_FLAGS: Readonly<Record<string, readonly string[]>> = {
+const EXEC_CODE_INLINE_FLAGS: Readonly<Record<string, readonly string[]>> = ownTable({
   python: ["-c"],
   python3: ["-c"],
   node: ["-e", "--eval"],
   bun: ["-e", "--eval"],
   perl: ["-e", "-E"],
   ruby: ["-e"],
-};
+});
 
 /** Every binary the `exec.code` row may match. */
 const EXEC_CODE_BINS: readonly string[] = [...Object.keys(EXEC_CODE_INLINE_FLAGS), "deno"];
@@ -10493,7 +10503,7 @@ function refineGh(ctx: RuleContext): Refinement {
  * everything outside it — including the same shell with a script file, or a
  * shell nested inside an unwrapped script — is refused here exactly as before.
  */
-const OPAQUE_BINS: Readonly<Record<string, string>> = {
+const OPAQUE_BINS: Readonly<Record<string, string>> = ownTable({
   bash: "runs a shell script",
   sh: "runs a shell script",
   zsh: "runs a shell script",
@@ -10512,7 +10522,7 @@ const OPAQUE_BINS: Readonly<Record<string, string>> = {
   watch: "re-runs a command on a timer",
   timeout: "runs another command under a timer",
   time: "runs another command under a timer",
-};
+});
 
 /**
  * The shells {@link loginShellScript} will unwrap: the six in
@@ -10616,13 +10626,13 @@ function loginShellName(segment: LexSegment): string {
 }
 
 /** Interpreters that are opaque only when handed inline source. */
-const INLINE_SOURCE_BINS: Readonly<Record<string, readonly string[]>> = {
+const INLINE_SOURCE_BINS: Readonly<Record<string, readonly string[]>> = ownTable({
   python: ["-c"],
   python3: ["-c"],
   perl: ["-e", "-E"],
   ruby: ["-e"],
   deno: ["eval"],
-};
+});
 
 // ===========================================================================
 // Classification
@@ -11270,7 +11280,7 @@ const bodySource = (kind: UploadSourceKind): FetchOption => ({ value: true, effe
 const safe = (value: boolean): FetchOption => ({ value, effect: "safe" });
 
 /** curl's long options this classifier knows, by full name. */
-const CURL_LONG_OPTIONS: Readonly<Record<string, FetchOption>> = {
+const CURL_LONG_OPTIONS: Readonly<Record<string, FetchOption>> = ownTable({
   output: { value: true, effect: "file" },
   "dump-header": { value: true, effect: "file" },
   "cookie-jar": { value: true, effect: "file" },
@@ -11321,10 +11331,10 @@ const CURL_LONG_OPTIONS: Readonly<Record<string, FetchOption>> = {
       "mail-rcpt", "preproxy", "noproxy", "socks5", "socks5-hostname", "continue-at", "etag-compare", "variable",
     ].map((name) => [name, safe(true)]),
   ),
-};
+});
 
 /** curl's short options this classifier knows. */
-const CURL_SHORT_OPTIONS: Readonly<Record<string, FetchOption>> = {
+const CURL_SHORT_OPTIONS: Readonly<Record<string, FetchOption>> = ownTable({
   o: { value: true, effect: "file" },
   D: { value: true, effect: "file" },
   c: { value: true, effect: "file" },
@@ -11344,10 +11354,10 @@ const CURL_SHORT_OPTIONS: Readonly<Record<string, FetchOption>> = {
       (letter) => [letter, safe(true)],
     ),
   ),
-};
+});
 
 /** wget's long options this classifier knows, by full name. */
-const WGET_LONG_OPTIONS: Readonly<Record<string, FetchOption>> = {
+const WGET_LONG_OPTIONS: Readonly<Record<string, FetchOption>> = ownTable({
   "output-document": { value: true, effect: "file" },
   "output-file": { value: true, effect: "file" },
   "append-output": { value: true, effect: "file" },
@@ -11381,10 +11391,10 @@ const WGET_LONG_OPTIONS: Readonly<Record<string, FetchOption>> = {
       "proxy-password", "https-proxy", "http-proxy",
     ].map((name) => [name, safe(true)]),
   ),
-};
+});
 
 /** wget's short options this classifier knows (`-n` takes its sub-letters). */
-const WGET_SHORT_OPTIONS: Readonly<Record<string, FetchOption>> = {
+const WGET_SHORT_OPTIONS: Readonly<Record<string, FetchOption>> = ownTable({
   O: { value: true, effect: "file" },
   o: { value: true, effect: "file" },
   a: { value: true, effect: "file" },
@@ -11399,7 +11409,7 @@ const WGET_SHORT_OPTIONS: Readonly<Record<string, FetchOption>> = {
   ...Object.fromEntries(
     ["t", "T", "w", "U", "l", "A", "R", "D", "B", "Q", "I", "X"].map((letter) => [letter, safe(true)]),
   ),
-};
+});
 
 /**
  * A long option by its full name or by a unique prefix, as both tools accept
@@ -13662,13 +13672,13 @@ const COPY_LONG_COMMON: Readonly<Record<string, "none" | "req" | "opt">> = {
   debug: "none",
 };
 
-const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = {
+const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = ownTable({
   // GNU and BSD cp; `-S` is GNU's suffix and not every BSD's.
   cp: {
     short: "abcdfHiLlNnPpRrsTuvXxZ",
     shortValue: "t",
     ambiguous: "S",
-    long: {
+    long: ownTable({
       ...COPY_LONG_COMMON,
       archive: "none",
       "attributes-only": "none",
@@ -13690,13 +13700,13 @@ const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = {
       "one-file-system": "none",
       context: "opt",
       "keep-directory-symlink": "none",
-    },
+    }),
   },
   mv: {
     short: "bfhinTuvZ",
     shortValue: "St",
     ambiguous: "",
-    long: {
+    long: ownTable({
       ...COPY_LONG_COMMON,
       "no-clobber": "none",
       "no-copy": "none",
@@ -13704,13 +13714,13 @@ const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = {
       update: "opt",
       context: "none",
       exchange: "none",
-    },
+    }),
   },
   ln: {
     short: "bdFfhiLnPrsTvw",
     shortValue: "St",
     ambiguous: "",
-    long: {
+    long: ownTable({
       ...COPY_LONG_COMMON,
       directory: "none",
       logical: "none",
@@ -13718,14 +13728,14 @@ const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = {
       physical: "none",
       relative: "none",
       symbolic: "none",
-    },
+    }),
   },
   // GNU and BSD install: `-S` and `-T` take a value on one and not the other.
   install: {
     short: "bcCdDMpsUvZ",
     shortValue: "BfglmNot",
     ambiguous: "ST",
-    long: {
+    long: ownTable({
       ...COPY_LONG_COMMON,
       compare: "none",
       directory: "none",
@@ -13737,14 +13747,14 @@ const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = {
       "strip-program": "req",
       "preserve-context": "none",
       context: "opt",
-    },
+    }),
   },
   rsync: {
     short: "vqcarRbulLkKHpEAXogDtUNOJmnWxCySzPhi8s0Fd46I",
     shortValue: "efTBM@",
     ambiguous: "",
     negates: true,
-    long: {
+    long: ownTable({
       ...Object.fromEntries(
         [
           "verbose", "quiet", "no-motd", "checksum", "archive", "recursive", "relative", "no-implied-dirs", "backup",
@@ -13772,10 +13782,10 @@ const COPY_OPTION_TABLES: Readonly<Record<string, CopyOptionTable>> = {
         ].map((name) => [name, "req" as const]),
       ),
       "copy-as": "req",
-    },
+    }),
   },
-  scp: { short: "346ABCOpqRrTv", shortValue: "cDFiJlmoPSX", ambiguous: "", long: {} },
-};
+  scp: { short: "346ABCOpqRrTv", shortValue: "cDFiJlmoPSX", ambiguous: "", long: ownTable({}) },
+});
 
 /** What {@link parseCopyArgv} read: the operands, the options seen by name, their values, and the first option it does not know. */
 interface CopyArgv {
