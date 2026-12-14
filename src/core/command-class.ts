@@ -4690,7 +4690,7 @@ function refineWorkspaceTool(ctx: RuleContext): Refinement {
   if (ctx.bin !== "npx") return unchanged;
   // The gate's own package run through npx answers as the gate's CLI does,
   // stricter only ({@link runnerGateStricterAnswer}).
-  const gate = runnerGateStricterAnswer("npx", ctx.argWords);
+  const gate = runnerGateStricterAnswer("npx", [], ctx.argWords);
   if (gate !== null) return gate;
   const index = ctx.args.findIndex((arg) => !isFlag(arg));
   if (index === -1) return unchanged;
@@ -9587,30 +9587,62 @@ function isGatePackageSpec(spec: string): boolean {
 
 /**
  * Is this path spelled like an entry point of the gate's CLI, wherever it
- * sits: a `cli.js` in any directory, or a `…/dist/src/cli/main.js`, either in
- * any case? Wider than {@link isGateEntrypoint} on purpose, because it only
- * ever makes an answer stricter and never makes one pass-through.
+ * sits, in any case: a `cli.js` (or `cli`, which node resolves to it) in any
+ * directory, a `…/dist/src/cli/main.js` (or `main`), or a file named as the
+ * installed bin, `approval`? Wider than {@link isGateEntrypoint} on purpose,
+ * because it only ever makes an answer stricter and never makes one
+ * pass-through.
  */
 function isCliShapedPath(path: string): boolean {
   const folded = pathSegments(path.toLowerCase());
   const last = folded[folded.length - 1];
-  if (last === "cli.js") return true;
-  return last === "main.js" && folded.slice(-4, -1).join("/") === "dist/src/cli";
+  if (last === "cli.js" || last === "cli" || last === "approval") return true;
+  return (last === "main.js" || last === "main") && folded.slice(-4, -1).join("/") === "dist/src/cli";
+}
+
+/**
+ * Is this node script certainly the gate's entry point by its shape: the
+ * entry point {@link isGateEntrypoint} names, in any case, with or without
+ * the `.js` node would add? Never a trust answer.
+ */
+function isGateEntryShape(path: string): boolean {
+  const folded = path.toLowerCase();
+  return isGateEntrypoint(folded) || isGateEntrypoint(`${folded}.js`);
+}
+
+/**
+ * How surely a package runner's word names the gate's CLI: `"certain"` for
+ * the gate's package or bin name (an `npm:` alias of it included), `"possible"`
+ * for a word that may resolve to it (a path or `file:` spec, a git or URL
+ * spec, an entry point's shape, a word the shell may still change), else
+ * `null`.
+ */
+function gatePackageSpelling(word: CliWord): "certain" | "possible" | null {
+  if (!word.literal) return "possible";
+  if (isFlag(word.text)) return null;
+  const spec = word.text.toLowerCase();
+  const alias = spec.indexOf("@npm:");
+  const named = alias !== -1 ? spec.slice(alias + "@npm:".length) : spec.startsWith("npm:") ? spec.slice("npm:".length) : spec;
+  if (isGatePackageSpec(named)) return "certain";
+  if (named.startsWith(".") || named.startsWith("/") || named.startsWith("~") || named.includes(":")) return "possible";
+  if (!named.startsWith("@") && named.includes("/")) return "possible";
+  return isCliShapedPath(word.text) ? "possible" : null;
 }
 
 /**
  * The words after a spelling of the gate's CLI that the trust test does not
  * cover (a package runner, a node option before the entry point, an entry
- * point in another directory), answered stricter only: `policy.core` when they
- * name a human-only ceremony, otherwise `null`, and the segment keeps the
- * class it had.
+ * point in another directory), answered stricter only: the class a named
+ * ceremony takes ({@link refineApprovalVerb}: `policy.core`, `log.sync`,
+ * `log.advance`), `policy.core` when they name a human-only verb, otherwise
+ * `null`, and the segment keeps the class it had.
  *
  * `wide` is for a spelling that is certainly the gate's CLI (its package name,
  * or its entry point's own shape): every `policy.core` answer of the bare
  * `approval` row holds, an unlisted verb included. Otherwise (a `cli.js` of
- * any directory, a word the shell may still expand) only a human-only verb or
- * a verb word the shell may still change holds, so another program's `cli.js
- * test` keeps its class.
+ * any directory, a path spec, a word the shell may still expand) only a named
+ * ceremony, a human-only verb or a verb word the shell may still change holds,
+ * so another program's `cli.js test` keeps its class.
  *
  * Each reading is taken as written and with one leading `--` removed, since a
  * runner passes the words after its own `--` on.
@@ -9621,7 +9653,7 @@ function gateWordsStricterAnswer(words: readonly CliWord[], wide: boolean): Refi
     const args = reading.map((word) => word.text);
     const positionals = args.filter((arg) => !isFlag(arg));
     const named = refineApprovalVerb(positionals, args);
-    if (named !== null && "class" in named && named.class === "policy.core") return named;
+    if (named !== null) return named;
     const answer = approvalWordsAnswer(positionals, reading);
     if (answer !== "listed" && "class" in answer && (wide || answer.rule === "approval-human-only-verb")) {
       return answer;
@@ -9671,7 +9703,7 @@ function nodeGateStricterAnswer(ctx: RuleContext): Refinement | null {
   for (const at of nodeScriptPlaces(ctx.args)) {
     const word = ctx.argWords[at];
     if (word === undefined) continue;
-    const certain = word.literal && isGateEntrypoint(word.text);
+    const certain = word.literal && isGateEntryShape(word.text);
     if (!certain && word.literal && !isCliShapedPath(word.text)) continue;
     const answer = gateWordsStricterAnswer(ctx.argWords.slice(at + 1), certain);
     if (answer !== null) return answer;
@@ -9679,56 +9711,85 @@ function nodeGateStricterAnswer(ctx: RuleContext): Refinement | null {
   return null;
 }
 
-/** The package runners' own options that take the next word as a value. */
+/**
+ * The package runners' own options that take the next word as a value. Read
+ * only to find the command word whose spelling is checked for spaces; every
+ * word is still tried as the gate's package or bin.
+ */
 const RUNNER_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-p", "--package", "-w", "--workspace", "--prefix", "--filter", "-F", "-C", "--dir"]);
 
-/** The package runners' options that run a shell string. */
-const RUNNER_SHELL_OPTIONS: readonly string[] = ["-c", "--call", "--shell-mode"];
+/**
+ * Is this word a package runner's option that runs a shell string: `-c` (alone
+ * or in a bundle of short options), `--call` or `--shell-mode`, in any
+ * abbreviation the option parser may accept?
+ */
+function isRunnerShellOption(word: string): boolean {
+  const equals = word.indexOf("=");
+  const name = equals === -1 ? word : word.slice(0, equals);
+  if (/^-[A-Za-z]+$/u.test(name)) return name.includes("c");
+  if (!name.startsWith("--")) return false;
+  return (name.length >= 3 && "--call".startsWith(name)) || (name.length >= 4 && "--shell-mode".startsWith(name));
+}
 
 /**
- * A package runner's words (after `npx`, or after `exec` of npm, pnpm, yarn or
- * bun) where they may run the gate's CLI: a refusal where the runner is handed
- * a shell string the classifier does not read, `policy.core` where the words
- * after the gate's package or bin name a human-only ceremony, otherwise
- * `null`, and the segment keeps the class it had.
+ * A package runner's words where they may run the gate's CLI: `npx`, or the
+ * `exec`, `run` and `run-script` of npm, pnpm, yarn or bun. `before` holds the
+ * runner's words in front of its subcommand.
  *
- * Every word is tried as the command word, since a runner's options are not
- * all listed here; that can only make the answer stricter.
+ * - A shell string is refused, since the classifier does not read it: `bun
+ *   exec` always, any shell-string option before a literal `--` on either
+ *   side of the subcommand, and a runner word holding a space up to the
+ *   command it runs.
+ * - Otherwise every word is tried as the gate's package or bin, since a
+ *   runner's options are not all listed here; that can only make the answer
+ *   stricter. A word followed by the gate's own name is left to that name,
+ *   which reads the same words without it.
  */
-function runnerGateStricterAnswer(runner: string, words: readonly CliWord[]): Refinement | null {
+function runnerGateStricterAnswer(
+  runner: string,
+  before: readonly CliWord[],
+  words: readonly CliWord[],
+): Refinement | null {
   if (runner === "bun exec") return { opaque: "bun exec runs a shell string the classifier does not read" };
-  const firstCommand = words.findIndex(
-    (word, at) => !isFlag(word.text) && !RUNNER_VALUE_OPTIONS.has(words[at - 1]?.text ?? ""),
-  );
-  const own = firstCommand === -1 ? words : words.slice(0, firstCommand);
-  if (hasFlag(own.map((word) => word.text), RUNNER_SHELL_OPTIONS)) {
+  const separator = words.findIndex((word) => word.text === "--");
+  const near = [...before, ...(separator === -1 ? words : words.slice(0, separator))];
+  if (near.some((word) => isRunnerShellOption(word.text))) {
     return { opaque: `${runner} with a shell-string option runs text the classifier does not read` };
   }
-  const command = firstCommand === -1 ? undefined : words[firstCommand];
-  if (command !== undefined && /\s/u.test(command.text)) {
-    return { opaque: `${runner} is handed a command with spaces in one word, which a shell may split` };
+  const command = words.findIndex(
+    (word, at) => !isFlag(word.text) && !RUNNER_VALUE_OPTIONS.has(words[at - 1]?.text ?? ""),
+  );
+  const upToCommand = command === -1 ? near : [...before, ...words.slice(0, command + 1)];
+  if (upToCommand.some((word) => /\s/u.test(word.text))) {
+    return { opaque: `${runner} is handed a word with spaces where it reads its command, which a shell may split` };
   }
   for (let at = 0; at < words.length; at += 1) {
-    const word = words[at] as CliWord;
-    if (RUNNER_VALUE_OPTIONS.has(words[at - 1]?.text ?? "")) continue;
-    const certain = word.literal && isGatePackageSpec(word.text);
-    if (!certain && word.literal && !isCliShapedPath(word.text)) continue;
-    const answer = gateWordsStricterAnswer(words.slice(at + 1), certain);
+    const spelling = gatePackageSpelling(words[at] as CliWord);
+    if (spelling === null) continue;
+    const next = words[at + 1];
+    if (next !== undefined && next.literal && isGatePackageSpec(next.text)) continue;
+    const answer = gateWordsStricterAnswer(words.slice(at + 1), spelling === "certain");
     if (answer !== null) return answer;
   }
   return null;
 }
 
+/** The subcommands through which npm, pnpm, yarn or bun run a package's bin. */
+const RUNNER_SUBCOMMANDS: ReadonlySet<string> = new Set(["exec", "run", "run-script"]);
+
 /**
  * `npm`, `pnpm`, `yarn` or `bun` running a script or a package's bin: the
- * row's own class, except `exec` reaching the gate's CLI
- * ({@link runnerGateStricterAnswer}).
+ * row's own class, except `exec`, `run` or `run-script` reaching the gate's
+ * CLI ({@link runnerGateStricterAnswer}).
  */
 function refineNpmScript(ctx: RuleContext): Refinement {
   const unchanged: Refinement = { class: "files.write.workspace", rule: "npm-script" };
-  if (ctx.sub !== "exec") return unchanged;
-  const execAt = ctx.args.findIndex((arg) => !isFlag(arg));
-  return runnerGateStricterAnswer(`${ctx.bin} exec`, ctx.argWords.slice(execAt + 1)) ?? unchanged;
+  if (ctx.sub === null || !RUNNER_SUBCOMMANDS.has(ctx.sub)) return unchanged;
+  const subAt = ctx.args.findIndex((arg) => !isFlag(arg));
+  return (
+    runnerGateStricterAnswer(`${ctx.bin} ${ctx.sub}`, ctx.argWords.slice(0, subAt), ctx.argWords.slice(subAt + 1)) ??
+    unchanged
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -10313,8 +10374,9 @@ export const COMMAND_RULES: readonly CommandRule[] = [
     bins: ["npm", "pnpm", "yarn", "bun"],
     subs: ["run", "run-script", "test", "start", "build", "lint", "exec"],
     class: "files.write.workspace",
-    // `exec` reaching the gate's own CLI is held to its words, stricter only.
-    emits: ["policy.core"],
+    // `exec`, `run` or `run-script` reaching the gate's own CLI is held to its
+    // words, stricter only.
+    emits: ["policy.core", "log.sync", "log.advance"],
     refine: refineNpmScript,
   },
 
@@ -10410,6 +10472,8 @@ export const COMMAND_RULES: readonly CommandRule[] = [
       HARNESS_PROBE_CLASS,
       ...Object.values(HARNESS_PACKAGES).map((name) => `${HARNESS_LAUNCH_PREFIX}${name}`),
       "policy.core",
+      "log.sync",
+      "log.advance",
     ],
     refine: refineWorkspaceTool,
   },

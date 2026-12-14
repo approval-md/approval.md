@@ -49,6 +49,22 @@ const SPELLINGS: readonly string[] = [
   "node /abs/path/to/cli.js",
   "node ../approval.md/cli.js",
   "node CLI.JS",
+  "node cli",
+  "node dist/src/cli/main",
+  "node node_modules/.bin/approval",
+  "node /usr/local/bin/Approval",
+  "npx npm:approval-md",
+  "npx gate@npm:approval-md@0.4.10",
+  "npx file:../approval.md",
+  "npx ../approval.md",
+  "npx github:approval-md/approval.md",
+  "npx --prefix approval",
+  "yarn exec -F approval",
+  "npm run approval",
+  "npm run-script approval",
+  "yarn run approval",
+  "pnpm run approval",
+  "bun run approval",
 ];
 
 const HUMAN_ONLY = VERB_REGISTRY.filter((spec) => spec.human_only).map((spec) =>
@@ -121,9 +137,36 @@ test("a package runner handed a shell string is refused, since the classifier do
     'pnpm exec --shell-mode "approval grant t1:a"',
     'bun exec "approval grant t1:a"',
     'yarn exec "approval grant t1:a"',
+    'npx left-pad -c "approval grant t1:a --as human:x"',
+    'npx approval-md --cal "approval grant t1:a"',
+    'npx -yc "approval grant t1:a"',
+    'npm --call="approval grant t1:a" exec',
+    'npm -c "approval grant t1:a" exec',
+    'pnpm --shell exec "approval grant t1:a"',
+    'npx -p "approval-md approval" grant t1:a',
   ]) {
     const got = classifyCommand(command);
     assert.equal(got.ok, false, `${command}: ${JSON.stringify(got)}`);
+  }
+});
+
+test("a named ceremony through any spelling of the gate's CLI takes the class the bare `approval` gives it", () => {
+  for (const spelling of SPELLINGS) {
+    for (const [words, expected] of [
+      ["log sync", "log.sync"],
+      ["log advance", "log.advance"],
+      ["gate open", "policy.core"],
+      ["log checkpoint", "policy.core"],
+    ] as const) {
+      const command = `${spelling} ${words}`;
+      // Another reading may add a class of its own (a word that names a
+      // protected or guarded path); none drops the ceremony's, and none answers
+      // workspace or pass-through.
+      for (const [reader, classes] of Object.entries(answers(command))) {
+        assert.ok(Array.isArray(classes) && classes.includes(expected), `${reader}: ${command}: ${JSON.stringify(classes)}`);
+        assert.ok(!classes.includes("files.write.workspace") && !classes.includes(GATE_SELF_CLASS), `${reader}: ${command}`);
+      }
+    }
   }
 });
 
@@ -148,7 +191,10 @@ test("other programs' runners and entry points keep the class they had", () => {
     "npm exec -- eslint src",
     "pnpm exec tsc --noEmit",
     "npm run build",
+    "npm run test -- -c x",
     "npx left-pad grant",
+    "npx @playwright/test init",
+    "yarn run lint",
   ]) {
     assert.deepEqual(answers(command), { classifier: ["files.write.workspace"], hook: ["files.write.workspace"] }, command);
   }

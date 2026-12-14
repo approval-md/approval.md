@@ -401,7 +401,7 @@ the schema refuses an `agent:` actor on the record, and `core/command-class.ts`
 classifies `approval log unlock` `policy.core`, and so is every human-only
 verb when the hook can see it is the gate's CLI: `node` running an entry point
 (`cli.js` in any directory, `…/dist/src/cli/main.js`, past node's own options),
-or the package run through `npx`, `npm exec`, `pnpm exec` or `yarn exec`. So the
+or the package run through `npx` or a package manager's `exec` or `run`. So the
 harness hook denies an agent that tries it that way. A wrapper script, a
 Makefile target, a copied entry point, or any program that calls the gate's
 code is the class of that program, and `--as` is the caller's to set, so the
