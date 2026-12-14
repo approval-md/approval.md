@@ -253,6 +253,12 @@ export function supervisionOf(declared: DeclaredAutonomy, rule: PolicyClassRule 
   if (declared === "human-only" || declared === "manual" || declared === "autonomous") {
     return { autonomy: declared, supervision: null, liveRate: null, retroRate: null };
   }
+  // The three supervised names, each by name. Anything else is a value this
+  // function was never meant to see, and it is read as `manual`: an
+  // unrecognised level never falls through to the least strict mode.
+  if (declared !== "supervised" && declared !== "supervised-retro" && declared !== "supervised-live") {
+    return { autonomy: "manual", supervision: null, liveRate: null, retroRate: null };
+  }
   // APRV-183. A `retro_rate` is carried by every supervised mode, live included:
   // the fraction a live draw does not gate executes and stays in the
   // retrospective pool, so that pool has a rate whether or not the class also
@@ -497,10 +503,16 @@ export function resolve(
  * Built-in minimums (design v4, point 5): a class that no rule, wildcard,
  * `defaults.autonomy`, `allow_irreversible` or supervision mode may resolve
  * below. One entry today, the guarded write class at `manual`.
+ *
+ * A table with no prototype: it is indexed by a class name, and a class name
+ * is text an envelope supplies, so a lookup may answer only for an entry
+ * written here.
  */
-export const CLASS_MINIMUMS: Readonly<Record<string, DeclaredAutonomy>> = {
-  [WRITE_GUARDED_CLASS]: WRITE_GUARDED_MINIMUM,
-};
+export const CLASS_MINIMUMS: Readonly<Record<string, DeclaredAutonomy>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, DeclaredAutonomy>, {
+    [WRITE_GUARDED_CLASS]: WRITE_GUARDED_MINIMUM,
+  }),
+);
 
 /**
  * Clamp a resolution to its class's built-in minimum, at resolution and never
