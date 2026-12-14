@@ -800,9 +800,11 @@ function attemptStart(
     );
   }
 
-  // ONE read of the policy for the whole start, as the gate keeps it
-  // (APRV-142): the resolution, the attestation check on both paths and the
-  // token spend all decide under these bytes, so no second read can differ.
+  // ONE read of the policy for the resolution and the attestation check on
+  // both paths, as the gate keeps it (APRV-142). On the manual path the token
+  // spend reads the policy again at the head it appends against and holds
+  // those bytes to the latest attestation itself (`consumeToken`), so bytes
+  // that changed between the two reads refuse the spend.
   const gateOptions = {
     ...(options.policy === undefined ? {} : { policy: options.policy }),
     ...(options.schemaDir === undefined ? {} : { schemaDir: options.schemaDir }),
