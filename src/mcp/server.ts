@@ -85,6 +85,7 @@ import {
   type VerbSpec,
 } from "../cli/verb-registry.js";
 import { parseDuration } from "../core/policy-load.js";
+import { checkVerbArguments } from "../serve/arguments.js";
 import { SPEC_VERSION } from "../core/version.js";
 
 // ---------------------------------------------------------------------------
@@ -317,6 +318,14 @@ export interface ServerOptions extends ServerPaths {
    * is clamped to {@link GUEST_WAIT_TIMEOUT_MS}.
    */
   guest?: boolean;
+  /**
+   * Hold every call's arguments to the store this server was started for, as
+   * `approval serve` does (`serve/arguments.ts`): no positional shaped like a
+   * flag, none of the pinned flags from a caller, and every path flag or file
+   * positional confined to the store by real path. Set by the HTTP transport,
+   * where the caller is not the party who started the process.
+   */
+  confineArguments?: boolean;
 }
 
 /** The flag names one verb accepts, from its registry input schema. */
@@ -780,6 +789,14 @@ export function createApprovalMcpServer(options: ServerOptions): Server {
       }
 
       throw new McpError(ErrorCode.InvalidParams, `unknown tool ${JSON.stringify(name)}`);
+    }
+
+    if (options.confineArguments === true) {
+      const root = options.dir ?? options.cwd;
+      const checked = checkVerbArguments(spec, request.params.arguments, root, options.cwd, "tenant");
+      if (!checked.ok) {
+        throw new McpError(ErrorCode.InvalidParams, `${checked.code}: ${checked.message}`);
+      }
     }
 
     const built = buildArgv(spec, request.params.arguments, options);

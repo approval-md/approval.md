@@ -238,8 +238,12 @@ export async function serveApprovalMcpHttp(
 ): Promise<McpHttpServer> {
   const host = options.host ?? "127.0.0.1";
   const notice = options.notice ?? ((): void => {});
+  // `--dir` is pinned on every call, as `approval serve` pins it: the caller is
+  // on the other end of a socket, and the store a verb reads is the launch
+  // configuration's, never one a call names.
   const paths: ServerPaths = {
     cwd: options.cwd,
+    dir: options.cwd,
     ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
   };
@@ -317,6 +321,7 @@ export async function serveApprovalMcpHttp(
       ...paths,
       actor,
       serialize,
+      confineArguments: true,
       ...(options.guest ? { guest: true } : {}),
     });
 
