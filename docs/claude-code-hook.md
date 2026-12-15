@@ -711,10 +711,12 @@ Five overrides sit on top of the table:
   entry point, a `cli.js`, `…/dist/src/cli/main.js` or `approval` file in any
   directory, and the package run through `npx` or the `exec`, `run` or
   `run-script` of npm, pnpm, yarn or bun, by name, alias or path; a named
-  ceremony (`log sync`, `gate open`, …) takes the class it takes bare, and
-  none of those is ever `gate.self`. A runner handed a shell string (a `-c`,
-  `--call` or `--shell-mode` option anywhere before `--`, or `bun exec`) is
-  refused. A wrapper script, a Makefile target, a copied entry
+  ceremony (`log sync`, `gate open`, …) takes the class it takes bare. That
+  class is added beside the segment's own (the program's class and any
+  protected path its words name stay), and none of those is ever
+  `gate.self`. A shell string the runner itself would run is refused: `bun
+  exec`, and a `-c`, `--call` or `--shell-mode` option where the runner reads
+  it (npm: anywhere before `--`; npx, pnpm, yarn, bun: before the command). A wrapper script, a Makefile target, a copied entry
   point, or any program that calls the gate's code is the class of that
   program.
 - **`log.sync` / `log.advance`.** The two exceptions to that (APRV-125).
