@@ -18,9 +18,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readFileSync } from "node:fs";
+
 import { classifyForHook } from "../src/cli/hook.js";
+import { loadPolicyText } from "../src/core/policy-load.js";
 import { VERB_REGISTRY } from "../src/cli/verb-registry.js";
-import { classifyCommand, GATE_SELF_CLASS } from "../src/core/command-class.js";
+import { classifyCommand, GATE_SELF_CLASS, type ProtectedPathEntry } from "../src/core/command-class.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -297,4 +300,44 @@ test("a bare runner naming the gate, or another program's cli.js, reads without 
   for (const command of ["npx approval", "npm exec -- approval", "node bin/cli.js"]) {
     assert.deepEqual(answers(command), { classifier: ["files.write.workspace"], hook: ["files.write.workspace"] }, command);
   }
+});
+
+/** This repository's own protected paths, as the hook loads them. */
+function repoProtectedPaths(): ProtectedPathEntry[] {
+  const path = `${REPO_ROOT}APPROVAL.md`;
+  const load = loadPolicyText(path, readFileSync(path, "utf8"));
+  assert.ok(load.ok, "this repository's APPROVAL.md loads");
+  return load.ok ? [...(load.policy.protected_paths ?? [])] : [];
+}
+
+/**
+ * A protected redirect, or a credential word, behind a command the runner
+ * refuses: the refusal stands, so the protected classes the command's words
+ * earn are never dropped. Each pinned with the classes r1b gave; the answer is
+ * a refusal or carries every one of them.
+ */
+const REFUSAL_BEHIND_PROTECTED: readonly (readonly [string, readonly string[]])[] = [
+  [`npx -y tsx -e "require('fs').writeFileSync(process.argv.at(-1),'x')" APPROVAL.md > design/x.md`, ["policy.core", "policy.edit.design"]],
+  ["bun exec x APPROVAL.md > design/notes.md", ["policy.core", "policy.edit.design"]],
+  ["bun exec x APPROVAL.md > CLAUDE.md", ["policy.core", "policy.edit"]],
+  ["npx -y prettier -c . --write .approval/log/events.jsonl > SPEC.md", ["log.mutate", "policy.edit.spec"]],
+  ["bun exec approval instructions --x=.approval/env", ["account.credential", "policy.core"]],
+];
+
+test("a refusal behind a protected redirect or a credential word stands, and drops no protected class", () => {
+  const protectedPaths = repoProtectedPaths();
+  for (const [command, before] of REFUSAL_BEHIND_PROTECTED) {
+    const pure = classifyCommand(command, protectedPaths);
+    const hooked = classifyForHook(command, protectedPaths, REPO_ROOT).result;
+    for (const [reader, got] of [["classifier", pure], ["hook", hooked]] as const) {
+      if (!got.ok) continue;
+      for (const kept of before) assert.ok(got.classes.includes(kept), `${reader}: ${command} dropped ${kept}: ${JSON.stringify(got.classes)}`);
+    }
+  }
+  // The refusing forms are refused outright.
+  assert.equal(classifyCommand("bun exec x APPROVAL.md > CLAUDE.md", protectedPaths).ok, false);
+  assert.equal(classifyCommand("npx -y prettier -c . --write .approval/log/events.jsonl > SPEC.md", protectedPaths).ok, false);
+  // A program no rule names keeps the redirect's answer, as before.
+  const unknown = classifyCommand("frobnicate APPROVAL.md > design/x.md", protectedPaths);
+  assert.deepEqual(unknown.ok ? unknown.classes : unknown.code, ["policy.edit.design"]);
 });

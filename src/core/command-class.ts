@@ -16962,9 +16962,17 @@ function classifySegmentWithVerb(
     // A credential read in front of the redirection (`cp .approval/env
     // .github/workflows/ci.yml > design/x`) answers the credential class, and
     // its own protected targets ride in its `more`: those are judged too.
-    const own = foldedOnly((): ProtectedBeside[] =>
-      protectedBeside(commandAnswer(segment.redirects.filter((redirect) => redirect.op === "<"))),
-    );
+    // An opaque refusal of the command's own walk (a shell string, a runner's
+    // refusal) stands, fail closed: dropping it would also drop the protected
+    // classes its words earn (`bun exec x APPROVAL.md > CLAUDE.md`). Any other
+    // refusal (a program no rule names) keeps the redirect's answer, as before.
+    const commandRefused: { outcome?: SegmentOutcome } = {};
+    const own = foldedOnly((): ProtectedBeside[] => {
+      const answer = commandAnswer(segment.redirects.filter((redirect) => redirect.op === "<"));
+      if (!answer.ok && answer.code === "opaque") commandRefused.outcome = answer;
+      return protectedBeside(answer);
+    });
+    if (commandRefused.outcome !== undefined) return commandRefused.outcome;
     return {
       ok: true,
       class: redirected.surface,
@@ -17428,6 +17436,14 @@ function classifySegmentWithVerb(
     const more = foldedOnly((): ProtectedBeside[] => {
       const rest = restOfWalk();
       if (rest.ok) return protectedBeside(rest);
+      // An opaque refusal of the walk (a shell string, a runner's refusal)
+      // stands, fail closed: the credential answer alone would drop the
+      // protected classes the walk's words earn. A wrapper no rule names keeps
+      // main's answer, below.
+      if (rest.code === "opaque") {
+        refused.outcome = rest;
+        return [];
+      }
       // A copy that WRITES a credential path, and whose walk refuses: the
       // refusal stands (the review of the M1 fold on #706). Its answer at
       // dbebd65d was that walk, deferred; a refusal is the strictest answer,
