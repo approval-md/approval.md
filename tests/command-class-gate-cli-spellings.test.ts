@@ -274,3 +274,21 @@ test("a line with more places than the cap is refused, and a long line is read i
   const seconds = Number(process.hrtime.bigint() - started) / 1e9;
   assert.ok(seconds < 10, `five 4,000-word lines took ${seconds.toFixed(2)} s`);
 });
+
+test("a package.json script name is never read as a path to the gate; the gate's own name still is", () => {
+  for (const command of [
+    'npm run test:unit -- "$FILE"',
+    "npm run db:migrate -- up",
+    'yarn run test:e2e -- --grep "$P"',
+  ]) {
+    const got = classifyCommand(command);
+    assert.deepEqual(got.ok ? got.classes : got.code, ["files.write.workspace"], command);
+  }
+  assertCarries("npm run build -- approval grant t1:a", "policy.core");
+});
+
+test("a bare runner naming the gate, or another program's cli.js, reads without error as on r1b", () => {
+  for (const command of ["npx approval", "npm exec -- approval", "node bin/cli.js"]) {
+    assert.deepEqual(answers(command), { classifier: ["files.write.workspace"], hook: ["files.write.workspace"] }, command);
+  }
+});

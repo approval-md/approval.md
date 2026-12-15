@@ -9832,14 +9832,18 @@ function gateBesideFor(ctx: RuleContext): ProtectedBeside[] {
     return found;
   }
   let words: readonly CliWord[];
+  // `run` and `run-script` name a SCRIPT of package.json, never a package
+  // spec, so their words are read only for the gate's certain names.
+  let scriptRunner = false;
   if (ctx.bin === "npx") {
     words = ctx.argWords;
   } else if (["npm", "pnpm", "yarn", "bun"].includes(ctx.bin) && ctx.sub !== null && RUNNER_SUBCOMMANDS.has(ctx.sub)) {
     words = ctx.argWords.slice(ctx.args.findIndex((arg) => !isFlag(arg)) + 1);
+    scriptRunner = ctx.sub !== "exec";
   } else {
     return [];
   }
-  const places = runnerPlaces(words);
+  const places = scriptRunner ? [] : runnerPlaces(words);
   const certain = certainRunnerPlaces(words);
   if (places.length > GATE_PLACE_CAP || certain.length > GATE_PLACE_CAP) return [];
   const found: ProtectedBeside[] = [];
