@@ -287,6 +287,12 @@ test("a package.json script name is never read as a path to the gate; the gate's
   assertCarries("npm run build -- approval grant t1:a", "policy.core");
 });
 
+test("the gate's own read-only classify check stays pass-through", () => {
+  for (const reader of Object.values(answers("node cli.js hook classify -- node cli.js grant 12"))) {
+    assert.deepEqual(reader, [GATE_SELF_CLASS]);
+  }
+});
+
 test("a bare runner naming the gate, or another program's cli.js, reads without error as on r1b", () => {
   for (const command of ["npx approval", "npm exec -- approval", "node bin/cli.js"]) {
     assert.deepEqual(answers(command), { classifier: ["files.write.workspace"], hook: ["files.write.workspace"] }, command);

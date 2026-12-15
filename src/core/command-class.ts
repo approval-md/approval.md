@@ -9866,10 +9866,12 @@ let gateBesideSlot: ProtectedBeside[] | null = null;
 
 /**
  * The outcome with each gate-CLI class it does not already carry added beside
- * it (`more`). A refusal stands as it is.
+ * it (`more`). A refusal stands as it is, and so does `gate.self`.
  */
 function withGateBeside(outcome: SegmentOutcome, found: readonly ProtectedBeside[]): SegmentOutcome {
-  if (!outcome.ok || found.length === 0) return outcome;
+  // The trusted entry point reading its own verb (`gate.self`) is ranked by
+  // the approval row already; nothing is added beside it.
+  if (!outcome.ok || outcome.class === GATE_SELF_CLASS || found.length === 0) return outcome;
   const have = new Set([
     outcome.class,
     ...[outcome.also, outcome.patternAlso, outcome.parentAlso].flatMap((each) => (each === undefined ? [] : [each.class])),
