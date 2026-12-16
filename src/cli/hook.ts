@@ -4428,13 +4428,40 @@ export const WRITE_LANDING_RULES: readonly string[] = [
  * sixth review): a chmod operand reading one is never relaxed.
  */
 const HOME_NAME = "HOME";
+/**
+ * The home of the agent this hook gates where the hook runs as another user (a
+ * hosted daemon whose `HOME` is its store), set by the operator as
+ * `APPROVAL_HERMES_HOME` is. Without it, every path in the agent's home is
+ * "another user's home", so even its own skill script is `files.write.guarded`.
+ */
+const AGENT_HOME_NAME = "APPROVAL_AGENT_HOME";
 const CONFIG_DIR_NAME = "CLAUDE_CONFIG_DIR";
 const PROJECT_DIR_NAME = "CLAUDE_PROJECT_DIR";
-const HOOK_LOCATION_NAMES: readonly string[] = [HOME_NAME, CONFIG_DIR_NAME, PROJECT_DIR_NAME];
+const HOOK_LOCATION_NAMES: readonly string[] = [HOME_NAME, AGENT_HOME_NAME, CONFIG_DIR_NAME, PROJECT_DIR_NAME];
 
-/** The homes the guarded list is anchored on: `HOME` as given and resolved. */
-function currentHomes(env: NodeJS.ProcessEnv = process.env): string[] {
-  return givenAndResolved(env[HOME_NAME]);
+/**
+ * The homes the guarded list is anchored on, as given and resolved: `HOME`, and
+ * the agent's ({@link agentHomes}), a home in full: its `~/.ssh` and the rest stay guarded.
+ */
+export function currentHomes(env: NodeJS.ProcessEnv = process.env): string[] {
+  return [...givenAndResolved(env[HOME_NAME]), ...agentHomes(env)];
+}
+
+/** What {@link guardedEntryOf} answers for a path under a home that is not this hook's own. */
+const ANOTHER_USERS_HOME = "another user's home";
+
+/**
+ * The agent's home ({@link AGENT_HOME_NAME}) as given and resolved, each
+ * spelling kept only where it is one user's home: a path the guarded list,
+ * knowing no home, calls another user's home while its parent is not
+ * (`/home/<name>`, `/Users/<name>`, `/root`). A folder that holds homes
+ * (`/`, `/home`, `/var`) or lies inside one (`/home/<name>/.ssh`) names no
+ * home, so the name can lift that answer for one home only, never more.
+ */
+function agentHomes(env: NodeJS.ProcessEnv): string[] {
+  return givenAndResolved(env[AGENT_HOME_NAME]).filter(
+    (spelling) => guardedEntryOf(spelling, []) === ANOTHER_USERS_HOME && guardedEntryOf(dirname(spelling), []) !== ANOTHER_USERS_HOME,
+  );
 }
 
 /**
@@ -4480,11 +4507,21 @@ export interface LandingGuard {
   entryBelow?: (form: string) => string | null;
 }
 
+/**
+ * The homes whose `~/.claude` settings name hook scripts: `HOME`'s first
+ * spelling (`null` without one), as on main, and the agent's where it is
+ * named. The agent can write its own settings: a script they name is
+ * guarded, never trusted, so the read only adds to the list.
+ */
+export function hookSettingsHomes(env: NodeJS.ProcessEnv = process.env): (string | null)[] {
+  return [givenAndResolved(env[HOME_NAME])[0] ?? null, ...agentHomes(env).slice(0, 1)];
+}
+
 /** The guard this hook's own environment gives, with the gate root the policy was loaded from. */
 function currentGuard(env: NodeJS.ProcessEnv = process.env, gateRoot?: string): LandingGuard {
   const homes = currentHomes(env);
   const configDirs = currentConfigDirs(env);
-  const home = homes[0] ?? null;
+  const settingsHomes = hookSettingsHomes(env);
   const projectDirs = currentProjectDirs(env, gateRoot);
   // Both answers read the form, the homes and the folders alone: kept per
   // form for as long as this guard is (one write pass), so a form landed in
@@ -4495,7 +4532,7 @@ function currentGuard(env: NodeJS.ProcessEnv = process.env, gateRoot?: string): 
   return {
     homes,
     configDirs,
-    hookScripts: () => (scripts ??= namedHookScripts(home, configDirs, projectDirs)),
+    hookScripts: () => (scripts ??= new Set(settingsHomes.flatMap((home) => [...namedHookScripts(home, configDirs, projectDirs)]))),
     entryOf: (form) => remembered(of, form, () => guardedEntryOf(form, homes, configDirs)),
     entryBelow: (form) => remembered(below, form, () => guardedEntryBelow(form, homes, configDirs)),
   };
