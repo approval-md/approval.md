@@ -20,12 +20,13 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, type Dirent } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { classifyForHook, currentHomes, hookSettingsHomes, hookSettingsReads, judgeWriteLanding, namedHookScripts, WRITE_SCOPE_OFF, type LandingGuard } from "../src/cli/hook.js";
+import type { PathEntry } from "../src/cli/git-dir-writes.js";
+import { classifyForHook, currentHomes, hookSettingsReads, judgeWriteLanding, landingGuardOf, WRITE_SCOPE_OFF, type DiskReads } from "../src/cli/hook.js";
 import { guardedEntryOf } from "../src/core/write-scope.js";
 
 const STORE = "/run/approvald-store";
@@ -164,7 +165,10 @@ test("the daemon's own HOME stays first and a home in full beside the agent's", 
 // Through the hook chain: the hook's own environment decides, the line never
 // ---------------------------------------------------------------------------
 
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), "approval-md-agent-home-")));
+// Under no home: a scratch folder under /Users/<name> or /home/<name> is
+// another user's home to the hook before anything else is read.
+const scratchParent = guardedEntryOf(realpathSync(tmpdir()), []) === null ? tmpdir() : "/tmp";
+const scratch = realpathSync(mkdtempSync(join(scratchParent, "approval-md-agent-home-")));
 after(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -228,38 +232,117 @@ test("through the hook: a chmod of the name itself is never relaxed, as for HOME
   }
 });
 
-test("the hook reads Claude Code settings under HOME as on main, and under the agent's home where it is named", () => {
-  assert.deepEqual(hookSettingsHomes(DAEMON), [STORE]);
-  assert.deepEqual(hookSettingsHomes(NAMED), [STORE, AGENT]);
-  assert.deepEqual(hookSettingsHomes({ APPROVAL_AGENT_HOME: AGENT }), [null, AGENT]);
-  assert.deepEqual(hookSettingsHomes({ HOME: STORE, APPROVAL_AGENT_HOME: "/home" }), [STORE]);
-  assert.deepEqual(hookSettingsHomes({ HOME: STORE, APPROVAL_AGENT_HOME: "/home/hermes/.claude" }), [STORE]);
+function settingsNaming(folder: string, ...commands: string[]): void {
+  mkdirSync(join(folder, ".claude"), { recursive: true });
+  writeFileSync(join(folder, ".claude", "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: commands.map((command) => ({ type: "command", command })) }] } }));
+}
+
+test("a hook script the agent's own settings name stays guarded once its home is named, and so do the daemon's own", () => {
+  // In fixture folders: the agent's home is a home to the guarded list, so
+  // only the settings read keeps a script it names guarded.
+  const store = join(scratch, "s3-store");
+  const agent = join(scratch, "s3-agent");
+  settingsNaming(store, "sh ~/tools/daemon.sh");
+  settingsNaming(agent, "sh ~/tools/guard.sh", `${agent}/tools/abs.sh`);
+  const named = landingGuardOf([store, agent], [agent], [], []);
+  const main = landingGuardOf([store], [], [], []);
+  for (const script of [join(agent, "tools", "guard.sh"), join(agent, "tools", "abs.sh"), join(store, "tools", "daemon.sh")]) {
+    assert.equal(judgeWriteLanding(script, WRITE_SCOPE_OFF, named).kind, "guarded", script);
+  }
+  // Read under HOME alone, the agent's own settings would leave it open.
+  assert.notEqual(judgeWriteLanding(join(agent, "tools", "guard.sh"), WRITE_SCOPE_OFF, main).kind, "guarded");
+  assert.notEqual(judgeWriteLanding(join(agent, "tools", "other.sh"), WRITE_SCOPE_OFF, named).kind, "guarded");
 });
 
-test("a hook script the agent's own settings name stays guarded once its home is named", () => {
-  // The box after the name, in fixture folders: the agent's home is a home to
-  // the guarded list, so only the settings read keeps its hook script guarded.
-  const store = join(scratch, "store");
-  const agent = join(scratch, "agent");
-  mkdirSync(join(store, ".claude"), { recursive: true });
-  mkdirSync(join(agent, ".claude"), { recursive: true });
-  mkdirSync(join(agent, "tools"), { recursive: true });
-  writeFileSync(join(agent, ".claude", "settings.json"), JSON.stringify({
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "sh ~/tools/guard.sh" }, { type: "command", command: `${agent}/tools/abs.sh` }] }] },
-  }));
-  const homes = [store, agent];
-  const guardWith = (settingsHomes: readonly string[]): LandingGuard => ({
-    homes,
-    configDirs: [],
-    hookScripts: () => new Set(settingsHomes.flatMap((home) => [...namedHookScripts(home, [], [])])),
-  });
-  for (const script of [join(agent, "tools", "guard.sh"), join(agent, "tools", "abs.sh")]) {
-    const read = judgeWriteLanding(script, WRITE_SCOPE_OFF, guardWith([store, agent]));
-    assert.equal(read.kind, "guarded", script);
-    // Read under HOME alone, the agent's own settings would leave it open.
-    assert.notEqual(judgeWriteLanding(script, WRITE_SCOPE_OFF, guardWith([store])).kind, "guarded", script);
+test("a settings file under the agent's home this hook cannot read keeps main's guard for the whole home", (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip("root reads a file of mode 000");
+    return;
   }
-  assert.notEqual(judgeWriteLanding(join(agent, "tools", "other.sh"), WRITE_SCOPE_OFF, guardWith([store, agent])).kind, "guarded");
+  const store = join(scratch, "m1-store");
+  mkdirSync(store, { recursive: true });
+  const unreadableFile = join(scratch, "m1-file");
+  settingsNaming(unreadableFile, `${unreadableFile}/tools/guard.sh`);
+  chmodSync(join(unreadableFile, ".claude", "settings.json"), 0o000);
+  const unreadableFolder = join(scratch, "m1-folder");
+  settingsNaming(unreadableFolder, `${unreadableFolder}/tools/guard.sh`);
+  chmodSync(join(unreadableFolder, ".claude"), 0o000);
+  try {
+    for (const agent of [unreadableFile, unreadableFolder]) {
+      const guard = landingGuardOf([store, agent], [agent], [], []);
+      assert.deepEqual(guard.homes, [store], agent);
+      assert.equal(guard.agent, undefined, agent);
+    }
+    const readable = join(scratch, "m1-readable");
+    settingsNaming(readable, `${readable}/tools/guard.sh`);
+    assert.deepEqual(landingGuardOf([store, readable], [readable], [], []).homes, [store, readable]);
+  } finally {
+    chmodSync(join(unreadableFile, ".claude", "settings.json"), 0o600);
+    chmodSync(join(unreadableFolder, ".claude"), 0o700);
+  }
+});
+
+/**
+ * A disk that cannot look under the agent's home: every lstat there answers
+ * `code`, as for a daemon outside a 0700 home. `/home/hermes` itself is seen.
+ */
+function diskUnderAgent(entry: (path: string) => PathEntry, list: (path: string) => Dirent[] | string): DiskReads {
+  const under = (path: string): boolean => path.startsWith(`${AGENT}/`);
+  return {
+    realpath: (path) => (under(path) ? null : path === AGENT || AGENT.startsWith(`${path}/`) || path === "/" ? path : null),
+    link: (path) => {
+      const found = under(path) ? entry(path) : { link: null };
+      return "link" in found ? found.link : undefined;
+    },
+    entry: (path) => (under(path) ? entry(path) : path === AGENT || AGENT.startsWith(`${path}/`) || path === "/" ? { link: null } : { error: "ENOENT" }),
+    list: (path) => (under(path) || path === AGENT ? list(path) : "ENOENT"),
+  };
+}
+
+const EACCES_UNDER = diskUnderAgent(() => ({ error: "EACCES" }), () => "EACCES");
+const NOTHING_UNDER = diskUnderAgent(() => ({ error: "ENOENT" }), () => "ENOENT");
+
+test("a lookup under the agent's home this hook cannot make keeps main's answer: a link mid-path, a link at the end", () => {
+  const named = landingGuardOf([STORE, AGENT], [AGENT], [], []);
+  const main = landingGuardOf([STORE], [], [], []);
+  for (const path of [`${AGENT}/k/authorized_keys`, `${AGENT}/.hermes/k`, `${AGENT}/.hermes/notes.md`]) {
+    const read = judgeWriteLanding(path, WRITE_SCOPE_OFF, named, false, EACCES_UNDER);
+    assert.equal(read.kind, "guarded", path);
+    assert.deepEqual(read, judgeWriteLanding(path, WRITE_SCOPE_OFF, main, false, EACCES_UNDER), path);
+    // Not there is not "cannot": a path nothing is under is lifted.
+    assert.notEqual(judgeWriteLanding(path, WRITE_SCOPE_OFF, named, false, NOTHING_UNDER).kind, "guarded", path);
+  }
+  // A link whose target cannot be read, with its folder seen.
+  const linkUnread = diskUnderAgent((path) => (path === `${AGENT}/k` ? { unreadableLink: "EACCES" } : { link: null }), () => []);
+  assert.equal(judgeWriteLanding(`${AGENT}/k/authorized_keys`, WRITE_SCOPE_OFF, named, false, linkUnread).kind, "guarded");
+});
+
+test("a tree written at a checkout under the agent's home this hook cannot list keeps main's answer", () => {
+  const named = landingGuardOf([STORE, AGENT], [AGENT], [], []);
+  const checkout = `${AGENT}/.hermes/repo`;
+  assert.equal(judgeWriteLanding(checkout, WRITE_SCOPE_OFF, named, true, EACCES_UNDER).kind, "guarded");
+  // Searchable, not readable: every lstat answers, but `.git` and the listing do not.
+  const unlisted = diskUnderAgent((path) => (path.endsWith("/.git") ? { error: "EACCES" } : { link: null }), (path) => (path === checkout ? "EACCES" : []));
+  assert.equal(judgeWriteLanding(checkout, WRITE_SCOPE_OFF, named, true, unlisted).kind, "guarded");
+  const listed = diskUnderAgent((path) => (path.endsWith("/.git") ? { error: "ENOENT" } : { link: null }), () => []);
+  assert.notEqual(judgeWriteLanding(checkout, WRITE_SCOPE_OFF, named, true, listed).kind, "guarded");
+});
+
+test("the agent's home is taken as given and as resolved", (t) => {
+  // A home slot whose resolved spelling differs (macOS: /var/root is /private/var/root).
+  const slot = ["/var/root", "/root"].find((each) => {
+    try {
+      return realpathSync(each) !== each;
+    } catch {
+      return false;
+    }
+  });
+  if (slot === undefined) {
+    t.skip("no home slot on this machine resolves to another spelling");
+    return;
+  }
+  const homes = currentHomes({ HOME: STORE, APPROVAL_AGENT_HOME: slot });
+  assert.ok(homes.includes(slot) && homes.includes(realpathSync(slot)), String(homes));
 });
 
 test("through the hook: naming the agent's home reads its settings too", () => {

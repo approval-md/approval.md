@@ -4433,6 +4433,7 @@ const HOME_NAME = "HOME";
  * hosted daemon whose `HOME` is its store), set by the operator as
  * `APPROVAL_HERMES_HOME` is. Without it, every path in the agent's home is
  * "another user's home", so even its own skill script is `files.write.guarded`.
+ * It lifts that only where this hook can search and read the agent's home.
  */
 const AGENT_HOME_NAME = "APPROVAL_AGENT_HOME";
 const CONFIG_DIR_NAME = "CLAUDE_CONFIG_DIR";
@@ -4505,24 +4506,42 @@ export interface LandingGuard {
   entryOf?: (form: string) => string | null;
   /** {@link guardedEntryBelow} likewise. */
   entryBelow?: (form: string) => string | null;
-}
-
-/**
- * The homes whose `~/.claude` settings name hook scripts: `HOME`'s first
- * spelling (`null` without one), as on main, and the agent's where it is
- * named. The agent can write its own settings: a script they name is
- * guarded, never trusted, so the read only adds to the list.
- */
-export function hookSettingsHomes(env: NodeJS.ProcessEnv = process.env): (string | null)[] {
-  return [givenAndResolved(env[HOME_NAME])[0] ?? null, ...agentHomes(env).slice(0, 1)];
+  /** The agent's home where it lifts anything ({@link landingGuardOf}), and main's guard, kept for a path under it this hook cannot read. */
+  agent?: { homes: readonly string[]; main: LandingGuard };
 }
 
 /** The guard this hook's own environment gives, with the gate root the policy was loaded from. */
 function currentGuard(env: NodeJS.ProcessEnv = process.env, gateRoot?: string): LandingGuard {
-  const homes = currentHomes(env);
-  const configDirs = currentConfigDirs(env);
-  const settingsHomes = hookSettingsHomes(env);
-  const projectDirs = currentProjectDirs(env, gateRoot);
+  return landingGuardOf(currentHomes(env), agentHomes(env), currentConfigDirs(env), currentProjectDirs(env, gateRoot));
+}
+
+/**
+ * The guard for `homes` ({@link currentHomes}), which end with the agent's spellings `agent` ({@link agentHomes}).
+ * The agent's home lifts anything only where this hook can read it: a settings
+ * file there it cannot read (any error but "not there") keeps main's guard for
+ * the whole home, and {@link judgeWriteLanding} keeps main's answer for a path
+ * under it whose lookups fail ({@link agentHomeUnread}).
+ */
+export function landingGuardOf(homes: readonly string[], agent: readonly string[], configDirs: readonly string[], projectDirs: readonly string[]): LandingGuard {
+  const home = homes.slice(0, homes.length - agent.length);
+  const main = guardOf(home, [home[0] ?? null], configDirs, projectDirs);
+  const first = agent[0];
+  if (first === undefined || !HOOK_SETTINGS_FILES.every((name) => readableOrAbsent(join(first, ".claude", name)))) return main;
+  return { ...guardOf(homes, [home[0] ?? null, first], configDirs, projectDirs), agent: { homes: agent, main } };
+}
+
+/** Can this process read `path`, or is nothing there? */
+function readableOrAbsent(path: string): boolean {
+  try {
+    accessSync(path, fsConstants.R_OK);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+}
+
+function guardOf(homes: readonly string[], settingsHomes: readonly (string | null)[], configDirs: readonly string[], projectDirs: readonly string[]): LandingGuard {
   // Both answers read the form, the homes and the folders alone: kept per
   // form for as long as this guard is (one write pass), so a form landed in
   // several tree modes is tested once.
@@ -4536,6 +4555,34 @@ function currentGuard(env: NodeJS.ProcessEnv = process.env, gateRoot?: string): 
     entryOf: (form) => remembered(of, form, () => guardedEntryOf(form, homes, configDirs)),
     entryBelow: (form) => remembered(below, form, () => guardedEntryBelow(form, homes, configDirs)),
   };
+}
+
+/**
+ * Is `form` under the agent's home with a lookup on the way this hook cannot
+ * make (an lstat or readlink failing but for "not there"), or, for a tree, a
+ * listing of it it cannot make? The landing walk reads such a lookup as "no
+ * link", so only main's answer is sound there.
+ */
+function agentHomeUnread(form: string, homes: readonly string[], disk: DiskReads, tree: boolean): boolean {
+  const parts = form.split("/").filter((part) => part.length > 0 && part !== ".");
+  const key = foldedPathKey(form);
+  for (const home of homes) {
+    const anchor = foldedPathKey(home);
+    if (key !== anchor && !key.startsWith(`${anchor}/`)) continue;
+    for (let index = anchor.split("/").length - 1; index <= parts.length; index += 1) {
+      const path = `/${parts.slice(0, index).join("/")}`;
+      const entry = disk.entry(path);
+      if ("unreadableLink" in entry) return true;
+      if ("error" in entry) {
+        if (entry.error === "ENOENT" || entry.error === "ENOTDIR") break;
+        return true;
+      }
+      if (entry.link !== null) break;
+      const listed = index === parts.length && tree ? disk.list(path) : [];
+      if (typeof listed === "string" && listed !== "ENOTDIR" && listed !== "ENOENT") return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -4718,6 +4765,10 @@ export function judgeWriteLanding(
     return { kind: "guarded", rule: WRITE_UNREADABLE_RULE, path: spelled.slice(0, 80), why: `a path of ${String(spelled.length)} bytes is longer than any the kernel opens, so where it lands cannot be placed` };
   }
   const { text, landing, distinct } = landingFormsOf(spelled, disk);
+  const agent = guard.agent;
+  if (agent !== undefined && distinct.some((form) => agentHomeUnread(form, agent.homes, disk, tree !== false))) {
+    return judgeWriteLanding(spelled, scope, agent.main, tree, disk);
+  }
   for (const form of distinct) {
     const entry = guard.entryOf === undefined ? guardedEntryOf(form, homes, configDirs) : guard.entryOf(form);
     if (entry !== null) {
