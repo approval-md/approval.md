@@ -301,6 +301,8 @@ test("the refusal unions are frozen and the verify codes are a prefix of them", 
     // verification one above — verification is pure over the log, and this is a
     // fact about the policy, which `verifyToken` does not read.
     "class-human-only",
+    // A spend decides only under the latest attested policy bytes.
+    "policy-not-attested",
     "log-unreadable",
     "log-torn-tail",
     // APRV-20 finding S1, shared verbatim with the gate and the executor.

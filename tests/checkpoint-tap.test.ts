@@ -1180,11 +1180,10 @@ test("both checkpoint verbs classify to a human-only class, and mint no new one"
   const gate = classifyCommand("approval gate open");
   assert.equal(gate.ok && gate.classes[0], "policy.core");
 
-  // And the other setup subcommands are untouched: their control is the
-  // terminal, not a class.
+  // The other setup subcommands are human_only verbs too: an agent's call
+  // to one classes `policy.core`, as every human_only verb does.
   const vault = classifyCommand("approval setup vault");
-  assert.equal(vault.ok, true);
-  if (vault.ok) assert.equal(vault.classes.includes("policy.core"), false);
+  assert.equal(vault.ok && vault.classes[0], "policy.core");
 });
 
 test("the vault passphrase never reaches a child this runtime spawns", () => {

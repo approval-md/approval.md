@@ -572,7 +572,10 @@ test("allow-listed words combine, and pass through a sandbox wrapper", () => {
   assert.equal(answer("GIT_EDITOR=true git commit --amend --no-edit"), "vcs.history.rewrite/git-commit-amend");
   assert.equal(answer("GIT_EDITOR=: git rebase main"), "vcs.history.rewrite/git-rewrite");
   assert.equal(answer("PAGER=cat git push origin lane"), "vcs.push.branch/git-push-branch");
-  assert.equal(answer("GIT_PAGER=cat approval sandbox -- git log"), answer("approval sandbox -- git log"));
+  // The runtime's wrapper is the gate's own CLI only with nothing assigned in
+  // front of it, an allow-listed name included: refused, never read past.
+  assert.equal(answer("GIT_PAGER=cat approval sandbox -- git log"), "refused/unclassified");
+  assert.equal(answer("approval sandbox -- git log"), "read.shell/git-read");
 });
 
 // ---------------------------------------------------------------------------

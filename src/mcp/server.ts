@@ -85,6 +85,7 @@ import {
   type VerbSpec,
 } from "../cli/verb-registry.js";
 import { parseDuration } from "../core/policy-load.js";
+import { checkVerbArguments } from "../serve/arguments.js";
 import { SPEC_VERSION } from "../core/version.js";
 
 // ---------------------------------------------------------------------------
@@ -105,6 +106,18 @@ export const EXCLUDED_VERBS: ReadonlyMap<string, string> = new Map([
   [
     "payload run",
     "it digests the script an argv names, and the argv arrives in `trailing`, which no transport guard confines: a remote caller could ask for the SHA-256 of any file this process can read (`-- bash /etc/shadow`) and get existence and a fingerprint back for a path it never had access to. `payload hash` is published because its one host path is a positional the store confinement reaches; this verb's path is a command word, and confining command words is confining the command. A client that needs the binding for a command it is about to ask permission for can compute it where that command will run, which is the only place the value is true anyway (APRV-401).",
+  ],
+  [
+    "sandbox",
+    "it is a local wrapper that spawns whatever argv the caller names on this host, with no token and no record, and its child inherits this process's stdio, which on a stdio server is the JSON-RPC stream. Executing something is what `run` is for, and `run` is published: it spends a token a human granted and records the outcome. A harness that wants the sandbox gets it around its own shell commands from the hook, never as a tool.",
+  ],
+  [
+    "log sync",
+    "it is the operator's maintenance verb: it drives git against a remote the caller names, outside any sandbox and in this process's environment, and moves the log file itself. The daemon or the operator's own CLI runs it; an MCP client reads the log with `log verify` and `log tail` instead.",
+  ],
+  [
+    "log advance",
+    "it is the operator's maintenance verb: it drives git against a remote the caller names, outside any sandbox and in this process's environment, and commits records to a branch other people read. The daemon or the operator's own CLI runs it; an MCP client reads the log with `log verify` and `log tail` instead.",
   ],
   [
     "log follow",
@@ -317,14 +330,29 @@ export interface ServerOptions extends ServerPaths {
    * is clamped to {@link GUEST_WAIT_TIMEOUT_MS}.
    */
   guest?: boolean;
+  /**
+   * Hold every call's arguments to the store this server was started for, as
+   * `approval serve` does (`serve/arguments.ts`): no positional shaped like a
+   * flag, none of the pinned flags from a caller, and every path flag or file
+   * positional confined to the store by real path. Set by the HTTP transport,
+   * where the caller is not the party who started the process.
+   */
+  confineArguments?: boolean;
 }
 
 /** The flag names one verb accepts, from its registry input schema. */
 function flagNamesOf(spec: VerbSpec): Set<string> {
+  return new Set(flagTypesOf(spec).keys());
+}
+
+/** Each flag's declared JSON type (`boolean` or `string`), from the registry. */
+function flagTypesOf(spec: VerbSpec): Map<string, unknown> {
   const input = spec.input as {
-    properties?: { flags?: { properties?: Record<string, unknown> } };
+    properties?: { flags?: { properties?: Record<string, { type?: unknown }> } };
   };
-  return new Set(Object.keys(input.properties?.flags?.properties ?? {}));
+  return new Map(
+    Object.entries(input.properties?.flags?.properties ?? {}).map(([flag, schema]) => [flag, schema?.type]),
+  );
 }
 
 function acceptsTrailing(spec: VerbSpec): boolean {
@@ -407,6 +435,7 @@ export function buildArgv(
 
   const flagArgv: string[] = [];
   const accepted = flagNamesOf(spec);
+  const declared = flagTypesOf(spec);
   const rawFlags = args["flags"];
   if (rawFlags !== undefined) {
     if (typeof rawFlags !== "object" || rawFlags === null || Array.isArray(rawFlags)) {
@@ -423,6 +452,17 @@ export function buildArgv(
         return refuse(
           "mcp-unknown-flag",
           `unknown flag ${JSON.stringify(flag)} for \`${verbLabel(spec)}\``,
+        );
+      }
+      // Each flag takes the type the registry declares for it, and nothing
+      // else: a value given to a switch would land in the argv as a word of
+      // its own, and a switch given to a flag that takes a value would make
+      // the next word its value.
+      const type = declared.get(flag);
+      if (typeof value !== type) {
+        return refuse(
+          "mcp-invalid-arguments",
+          `flag ${JSON.stringify(flag)} expects a ${type === "boolean" ? "boolean" : "string"}`,
         );
       }
       if (typeof value === "boolean") {
@@ -780,6 +820,14 @@ export function createApprovalMcpServer(options: ServerOptions): Server {
       }
 
       throw new McpError(ErrorCode.InvalidParams, `unknown tool ${JSON.stringify(name)}`);
+    }
+
+    if (options.confineArguments === true) {
+      const root = options.dir ?? options.cwd;
+      const checked = checkVerbArguments(spec, request.params.arguments, root, options.cwd, "tenant");
+      if (!checked.ok) {
+        throw new McpError(ErrorCode.InvalidParams, `${checked.code}: ${checked.message}`);
+      }
     }
 
     const built = buildArgv(spec, request.params.arguments, options);

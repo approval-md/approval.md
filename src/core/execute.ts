@@ -75,11 +75,15 @@
  * injection — a test hands in a fixed clock, production hands in nothing.
  */
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 
 import { isPrincipalActor } from "./actor.js";
-import { attestationRefusal, checkAttestation, type AttestationRefusalDetail } from "./attest.js";
+import {
+  attestationRefusal,
+  checkAttestationOfBytes,
+  unreadablePolicyStatus,
+  type AttestationRefusalDetail,
+} from "./attest.js";
+import { parsePolicy, readPolicyOnce } from "./gate.js";
 import { evaluateBudgetsWithTask, type BudgetVerdict } from "./budgets.js";
 import { tick, type ClockOptions } from "./clock.js";
 import { attemptsOf, withHeadRetry } from "./head-retry.js";
@@ -94,7 +98,7 @@ import {
 import { isLoopEscalated } from "./loop.js";
 import { usdOrZero } from "./money.js";
 import { isPayloadHash } from "./payload.js";
-import { loadPolicy, POLICY_FILENAMES, type Autonomy, type LoadPolicyOptions } from "./policy-load.js";
+import type { Autonomy } from "./policy-load.js";
 import { UNMAPPED_TOOL_CLASS } from "./tool-map.js";
 import { humanOnlyRefusal, resolve } from "./policy-match.js";
 import type { SandboxState } from "./sandbox.js";
@@ -399,33 +403,6 @@ function payloadOf(record: EventRecord): Record<string, unknown> {
   return typeof payload === "object" && payload !== null ? payload : {};
 }
 
-function loadOptionsOf(options: ExecuteOptions): LoadPolicyOptions {
-  const policy = options.policy ?? {};
-  const load: LoadPolicyOptions = {};
-  if (policy.file !== undefined) load.file = policy.file;
-  else load.dir = policy.dir ?? process.cwd();
-  if (options.schemaDir !== undefined) load.schemaDir = options.schemaDir;
-  return load;
-}
-
-/**
- * The policy file whose bytes are attested — discovered exactly as
- * `core/gate.ts` discovers it, so the attested file and the enforced file are
- * the same file. A missing policy returns the first candidate anyway, so
- * `checkAttestation` reports `unreadable` and the start is refused: a missing
- * policy is never a pass.
- */
-function policyPathOf(options: ExecuteOptions): string {
-  const policy = options.policy ?? {};
-  if (policy.file !== undefined) return policy.file;
-  const dir = policy.dir ?? process.cwd();
-  for (const filename of POLICY_FILENAMES) {
-    const candidate = join(dir, filename);
-    if (existsSync(candidate)) return candidate;
-  }
-  return join(dir, POLICY_FILENAMES[0] ?? "APPROVAL.md");
-}
-
 function appendOptionsOf(options: ExecuteOptions): AppendOptions {
   const append: AppendOptions = { ...options.append };
   if (options.schemaDir !== undefined) append.schemaDir = options.schemaDir;
@@ -709,12 +686,14 @@ export function checkExecutionEligibility(
  *    contract, not softened here — so an unparseable policy makes every action
  *    require a human's token.
  * 4. **Manual path: the token, or nothing.** No token → `token-required`, and
- *    the log is untouched. With one, `consumeToken` verifies it and appends the
- *    start event; a class that resolves manual but was never granted refuses
- *    `not-granted` from that layer. Attestation is not re-checked here: the
- *    grant that minted the token could only have happened under an attested
- *    policy, and re-checking would refuse an execution a human already
- *    authorized because a file changed afterwards.
+ *    the log is untouched. With one, the policy bytes this start read must
+ *    match the LATEST attestation (not the one in force at grant: a policy a
+ *    human re-attested since still spends). `consumeToken` then reads the
+ *    policy once more at the head it appends against, holds those bytes to
+ *    the latest attestation too, and verifies the token under them; a
+ *    class that resolves manual but was never granted refuses `not-granted`
+ *    from that layer. A policy that is missing, edited and unattested, or
+ *    unreadable decides nothing on either path.
  * 5. **Non-manual path**, in order: attestation → loop escalation → idempotency
  *    → content binding → budgets → append. Attestation first because an
  *    unverified policy cannot answer the autonomy question it was just asked to
@@ -821,7 +800,21 @@ function attemptStart(
     );
   }
 
-  const load = loadPolicy(loadOptionsOf(options));
+  // ONE read of the policy for the resolution and the attestation check on
+  // both paths, as the gate keeps it (APRV-142). On the manual path the token
+  // spend reads the policy again at the head it appends against and holds
+  // those bytes to the latest attestation itself (`consumeToken`), so bytes
+  // that changed between the two reads refuse the spend.
+  const gateOptions = {
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
+    ...(options.schemaDir === undefined ? {} : { schemaDir: options.schemaDir }),
+  };
+  const policyRead = readPolicyOnce(gateOptions);
+  const load = parsePolicy(policyRead, gateOptions);
+  const attestationStatus =
+    policyRead.bytes === null
+      ? unreadablePolicyStatus(policyRead.path, policyRead.cause ?? "unknown error")
+      : checkAttestationOfBytes(records, policyRead.bytes);
   const resolution = resolve(
     load,
     declared.class,
@@ -889,6 +882,10 @@ function attemptStart(
           : `action ${actionKey} resolves to ${resolution.autonomy} but the log already carries an approval.requested for it, so a human was asked about this action and it executes on their answer. This is what a supervised-live draw looks like from the executor's side: the gate selected this action into the live fraction and it now follows the manual path. Wait for the decision and pass the token the grant printed.`,
       );
     }
+    const tokenAttestation = attestationRefusal(attestationStatus);
+    if (tokenAttestation !== null) {
+      return refuse("policy-not-attested", tokenAttestation.message, { detail: tokenAttestation.detail });
+    }
     const tokenOptions = {
       ...(options.policy?.file === undefined ? {} : { policyFile: options.policy.file }),
       ...(options.policy?.file === undefined
@@ -942,7 +939,6 @@ function attemptStart(
   }
 
   // --- supervised / autonomous: no grant exists, so no token exists ---------
-  const attestationStatus = checkAttestation(records, policyPathOf(options));
   const attestation = attestationRefusal(attestationStatus);
   if (attestation !== null) {
     return refuse("policy-not-attested", attestation.message, { detail: attestation.detail });

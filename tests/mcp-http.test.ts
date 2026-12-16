@@ -435,6 +435,32 @@ test("mcp http: a terminated session's id stops working", async () => {
   }
 });
 
+test("mcp http: without --guest, sandbox, log_sync and log_advance are not tools and cannot be called", async () => {
+  const dir = sharedWorld();
+  const server = await listen(dir, { guest: false, actor: "agent:operator" });
+  try {
+    assert.equal(server.host, "127.0.0.1");
+    const { client, transport } = await connect(server);
+    try {
+      const tools = (await client.listTools()).tools.map((tool) => tool.name);
+      assert.ok(tools.includes("run"), "the operator's session lost the run tool");
+      for (const name of ["sandbox", "log_sync", "log_advance"]) {
+        assert.ok(!tools.includes(name), `"${name}" must not be a tool`);
+        await assert.rejects(
+          () => client.callTool({ name, arguments: { trailing: ["true"] } }),
+          /unknown tool/u,
+          `"${name}" was callable`,
+        );
+      }
+    } finally {
+      await transport.terminateSession();
+      await client.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // (3) the caps
 // ---------------------------------------------------------------------------

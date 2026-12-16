@@ -5574,7 +5574,16 @@ const SUITES = [
     // refusals must record exactly these and no others. No existing union
     // moves. If another lane's major merges first, the collision rule above
     // applies and this takes the next major on regeneration.
-    vectors_version: "33.0.0",
+    //
+    // 34.0.0 (the spend holds the token to the attested policy):
+    // `token_refusal_codes` gains `policy-not-attested`, after
+    // `class-human-only`: a spend refuses when the policy it reads is missing,
+    // unreadable or not the latest attested bytes, on every path to the spend,
+    // the manual path included. Major for the same reason as every bump here:
+    // the vector pins the whole array in definition order. If another lane's
+    // major merges first, the collision rule above applies and this takes the
+    // next major on regeneration.
+    vectors_version: "34.0.0",
     algorithm: "SPEC.md §11.1 invariant 6: refusals are machine-readable and distinct",
     description:
       "The closed unions of refusal codes. A caller branches on these strings, so adding, removing, or renaming one is a breaking change and shows up here as a diff.",

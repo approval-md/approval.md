@@ -464,12 +464,16 @@ test("`approval sandbox -- <cmd>` classifies as <cmd>, never as the gate itself"
 
   // The hole this closes: without the unwrapping, the wrapper's own row answers
   // `gate.self` (the pass-through pseudo-class), so wrapping ANYTHING would
-  // have made it unapprovable-and-allowed. The flag-before-the-verb spelling is
-  // pinned too, because that is the one an agent would reach for.
+  // have made it unapprovable-and-allowed. A flag before the verb is the
+  // spelling an agent would reach for, and the CLI reads it as the unknown
+  // command `--log`, so it runs nothing: the wrapper is recognised in verb
+  // position only, and the `approval` row classes this as an unlisted verb,
+  // never `gate.self` and never the inner command's looser class.
   const sneaky = classifyCommand("approval --log /tmp/x sandbox -- curl https://example.com");
   assert.equal(sneaky.ok, true);
   if (!sneaky.ok) return;
-  assert.deepEqual(sneaky.classes, ["read.web"]);
+  assert.deepEqual(sneaky.classes, ["policy.core"]);
+  assert.equal(sneaky.segments[0]?.sandbox, undefined);
 });
 
 test("a wrapper never softens a refusal", () => {

@@ -398,10 +398,14 @@ It also refuses, touching nothing:
 **Run it only when no writer is running.** The verb asserts, on your word, that
 the holder is gone. Human-only: the actor comes from `--as` or `APPROVAL_HUMAN`,
 the schema refuses an `agent:` actor on the record, and `core/command-class.ts`
-classifies `approval log unlock` (and `node <cli> log unlock`) `policy.core`, so the harness hook denies an agent
-that tries it that way. Other spellings (`npx approval log unlock`, `npm exec`,
-a wrapper script) classify as workspace writes, and `--as` is the caller's to
-set, so the classification is a speed bump rather than the boundary (APRV-491).
+classifies `approval log unlock` `policy.core`, and so is every human-only
+verb when the hook can see it is the gate's CLI: `node` running an entry point
+(`cli.js` in any directory, `…/dist/src/cli/main.js`, past node's own options),
+or the package run through `npx` or a package manager's `exec` or `run`. So the
+harness hook denies an agent that tries it that way. A wrapper script, a
+Makefile target, a copied entry point, or any program that calls the gate's
+code is the class of that program, and `--as` is the caller's to set, so the
+classification is a speed bump rather than the boundary (APRV-491).
 Exit 0 when it unlocked or there was no lock; 4 when it refused.
 
 ## log follow
@@ -2470,6 +2474,12 @@ Frozen public API in the same sense the gate's codes are.
   the grant; the token dies at that moment, which is the direction the amendment
   chose. Not a member of the verification union: verification is pure over the
   log, and this is a fact about the policy.
+- `policy-not-attested` — the spend read a policy that is not the latest one a
+  human attested: never attested, edited since, or unreadable. A token is spent
+  only under attested bytes, on every path to the spend, the manual path
+  included, so the TTL and the class check come from a policy someone signed
+  off. Returned by `consume` and `run`; attest the policy (or restore the
+  attested bytes) and spend again.
 - `log-unreadable` (exit 4) / `log-torn-tail` (exit 3) / `log-corrupt` (exit 1):
   no token is spendable from a log that does not verify.
 - `append-failed` — the append itself failed; the exit code follows the cause.
@@ -8132,10 +8142,25 @@ can write into the wire. SIGINT and SIGTERM close the transport and exit 0.
 
 **The tools are the agent surface, and only that.** The tool list is the verb
 registry (`approval instructions --schemas`) filtered by `human_only` false, and
-every tool's `inputSchema` is that verb's registry input schema. Two agent-facing
-verbs are still withheld: `consume`, which is internal plumbing that `run` wraps,
-and `hook claude-code` / `hook cursor`, which each read a pre-tool event from a
-stdin this transport already owns.
+every tool's `inputSchema` is that verb's registry input schema. Twelve
+agent-facing verbs are still withheld (`EXCLUDED_VERBS` in `src/mcp/server.ts`),
+and `approval serve` withholds the same twelve:
+
+- `consume`, which is internal plumbing that `run` wraps;
+- `payload run`, whose script path arrives as a command word no transport guard
+  confines;
+- `hook claude-code` / `hook cursor` / `hook codex` / `hook grok` / `hook muse` /
+  `hook hermes`, which each read their event from a stdin this transport
+  already owns;
+- `log follow`, an unbounded stream that cannot be one finite tool result;
+- `sandbox`, a local wrapper that runs any argv the caller names on the host
+  with no token and no record, and whose child would inherit the wire. `run` is
+  the published way to execute: it spends a token a human granted and records
+  the outcome;
+- `log sync` and `log advance`, the operator's maintenance verbs, which drive
+  git against a remote the caller names outside any sandbox. The daemon or the
+  operator's own CLI runs them; a client reads the log with `log verify` and
+  `log tail`.
 
 **Not published**, and this is the design rather than an omission: grant, reject,
 revoke, policy attest, policy amend, execution resolve, audit review, expire, env,

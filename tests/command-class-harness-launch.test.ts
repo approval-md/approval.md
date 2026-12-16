@@ -226,9 +226,10 @@ test("only muse reads a model; the other harnesses take no branch on it", () => 
 // ---------------------------------------------------------------------------
 
 const UNMOVED: readonly (readonly [string, string, string])[] = [
-  // The gate's own CLI, including the confined Codex entry point.
-  ["approval codex start", "gate.self", "approval"],
-  ["approval codex serve", "gate.self", "approval"],
+  // The gate's own CLI. The confined Codex entry points are human_only in the
+  // verb registry, so they class policy.core rather than passing through.
+  ["approval codex start", "policy.core", "approval-human-only-verb"],
+  ["approval codex serve", "policy.core", "approval-human-only-verb"],
   ["approval hook classify -- x", "gate.self", "approval"],
   // A harness UPGRADE swaps the binary that hosts the hook, and keeps the
   // stricter class it already had (APRV-228).

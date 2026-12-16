@@ -111,6 +111,9 @@ const WORKSPACE_WRAPPERS: readonly string[] = [
   "node_modules/.bin/sandbox-exec -f p npm test",
   "./node ./dist/src/cli/main.js sandbox -- npm test",
   "node_modules/.bin/node ./dist/src/cli/main.js sandbox -- npm test",
+  // `node` running an entry point that is a workspace file, not this
+  // installation's CLI (this gate root plants its own dist/src/cli/main.js).
+  "node ./dist/src/cli/main.js sandbox -- npm test",
   // The inner command a read: the workspace file still runs, so still the script.
   "./approval sandbox -- cat f",
   "node_modules/.bin/approval sandbox -- cat f",
@@ -122,8 +125,8 @@ const BARE_WRAPPERS: readonly (readonly [string, string, string])[] = [
   ["approval sandbox -- npm test", "allow", "allow"],
   // A hand-written profile never meets the requirement.
   ["sandbox-exec -f p npm test", SANDBOX_REQUIRED, "allow"],
-  ["node ./dist/src/cli/main.js sandbox -- npm test", "allow", "allow"],
 ];
+
 
 test("with the sandbox required, a workspace wrapper is the script it is, and the bare wrappers keep main's answers", () => {
   const dir = gateRoot("gate-set");

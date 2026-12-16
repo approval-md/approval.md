@@ -89,6 +89,7 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import {
   basename,
   dirname,
@@ -2601,6 +2602,46 @@ export interface SystemProgramOptions {
  * twice, both inside the system directories: the real path of the word and
  * the kind of file there. `cwds` is read only for the excluded roots.
  */
+/**
+ * The real paths of this installation's own CLI entry points: the package's
+ * `cli.js` and `dist/src/cli/main.js`. Read once, lazily. The native realpath
+ * on both sides, so a case-insensitive volume compares one spelling.
+ */
+let ownGateEntries: ReadonlySet<string> | null = null;
+function gateEntryPaths(): ReadonlySet<string> {
+  if (ownGateEntries !== null) return ownGateEntries;
+  const found = new Set<string>();
+  for (const relative of ["../../../cli.js", "./main.js"]) {
+    try {
+      found.add(realpathSync.native(fileURLToPath(new URL(relative, import.meta.url))));
+    } catch {
+      // An entry point that is not on disk is not one a script can be.
+    }
+  }
+  ownGateEntries = found;
+  return found;
+}
+
+/**
+ * Is a `node` script word this installation's own CLI entry point, resolved
+ * by real path from EVERY directory the shell may stand in? A relative
+ * directory, or one where the word reaches nothing, answers no.
+ */
+export function gateEntryAt(cwds: readonly string[]): (script: string) => boolean {
+  return (script) => {
+    if (cwds.length === 0 || /[$`*?{}\\~]/u.test(script)) return false;
+    const own = gateEntryPaths();
+    return cwds.every((dir) => {
+      if (!isAbsolute(dir)) return false;
+      try {
+        return own.has(realpathSync.native(resolvePathSegments(dir, script)));
+      } catch {
+        return false;
+      }
+    });
+  };
+}
+
 export function systemProgramAt(cwds: readonly string[], options: SystemProgramOptions = {}): (word: string) => boolean {
   const memo = new Map<string, boolean>();
   let excluded: string[] | null = null;
@@ -8256,6 +8297,9 @@ function classifyForHookAsRead(
     programAt: systemProgramAt([cwd, ...credentialCwds], {
       excluded: [...(writeScope.gateRoot === undefined ? [] : [writeScope.gateRoot]), ...writeScope.roots],
     }),
+    // `node <entry>` is pass-through only where the entry is this
+    // installation's own CLI, from every directory the shell may stand in.
+    gateEntry: gateEntryAt([cwd, ...credentialCwds]),
   });
   // APRV-518. A `git push` whose refs its remote configuration or its current
   // branch decides is answered from the checkout it runs in. First, because it

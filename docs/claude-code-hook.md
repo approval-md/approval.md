@@ -410,7 +410,7 @@ an addition).
 | `node` | node | (any) | files.write.workspace, gate.self, log.sync, log.advance, exec.local (rule `node-skill-script` for a skill script, APRV-502) |
 | `skill-script` | bun, python, python3 | a skill-script path § | exec.local (APRV-502) |
 | `exec-code` | python, python3, node, bun, deno, perl, ruby | an inline program, or a file that is not a skill script, only when the policy declares `exec.code.custody: attested` | exec.code (`exec-code-inline`, `exec-code-file`; APRV-510) |
-| `approval` | approval | (any) | gate.self, log.sync, log.advance |
+| `approval` | approval | (any) | gate.self (the bare command and a listed agent verb only), log.sync, log.advance, policy.core (every verb the registry marks `human_only` or does not list, and the ceremonies named in the classifier) |
 | `workspace-tool` | npx, tsx, ts-node, tsc, oxlint, eslint, prettier, vitest, jest, backlog, make | (any) | files.write.workspace (plus the `harness.launch.*` family, for `npx` naming a harness package exactly — APRV-354) |
 | `workspace-write` | mkdir, cp, mv, touch, tee, ln, chmod, truncate, rmdir | (any) | files.write.workspace |
 | `rm` | rm | (any) | files.write.workspace, files.delete.out_of_scope, files.delete.scratch ‡ |
@@ -694,7 +694,31 @@ Five overrides sit on top of the table:
   read as a write.
 - **`gate.self`.** The `approval` CLI (and `node …/dist/src/cli/main.js`) is the
   enforcement path; gating it with itself would deadlock. It is allowed and
-  nothing is logged.
+  nothing is logged. A verb the registry marks `human_only` (`grant`, `reject`,
+  `revoke`, `policy attest`, `vault set`, `daemon run`, `up` and the rest: the
+  verbs that record or establish a human's authority) is never `gate.self`: it
+  classes `policy.core`, so the policy decides it like any other act.
+  Pass-through is an allowlist. The command word must be the bare `approval`
+  with nothing assigned in front of it, or exactly `node <entry>` with no node
+  option before the script, where `<entry>` is this installation's own CLI
+  from the directory the shell stands in. The words must begin with a verb
+  the registry lists and does not mark `human_only`, each a literal the shell
+  will not change. A subcommand the registry does not list classes
+  `policy.core`; a path-spelled or prefixed `approval` is `unclassified`, and
+  any other `node` script is the script it is. A CLI-shaped name can only make
+  the answer stricter: a human-only verb classes `policy.core` whenever the
+  hook can see it is the gate's CLI, including `node` with options before the
+  entry point, a `cli.js`, `…/dist/src/cli/main.js` or `approval` file in any
+  directory, and the package run through `npx` or the `exec`, `run` or
+  `run-script` of npm, pnpm, yarn or bun, by name, alias or path; a named
+  ceremony (`log sync`, `gate open`, …) takes the class it takes bare. That
+  class is added beside the segment's own (the program's class and any
+  protected path its words name stay), and none of those is ever
+  `gate.self`. A shell string the runner itself would run is refused: `bun
+  exec`, and a `-c`, `--call` or `--shell-mode` option where the runner reads
+  it (npm: anywhere before `--`; npx, pnpm, yarn, bun: before the command). A wrapper script, a Makefile target, a copied entry
+  point, or any program that calls the gate's code is the class of that
+  program.
 - **`log.sync` / `log.advance`.** The two exceptions to that (APRV-125).
   `approval log sync` and `approval log advance` move the log FILE and drive git
   against a shared remote, which is a real-world effect, so they classify by
