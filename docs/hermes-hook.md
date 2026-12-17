@@ -537,6 +537,14 @@ class of an organ or protected path it lands on and, under a read scope,
 arguments are never resolved, so `./scripts/x.sh` or `echo approval > out.txt`
 in the home are what they look like.
 
+Where the hook runs as another user than the agent (a hosted daemon whose
+`HOME` is its store), the operator names the agent's home in
+`APPROVAL_AGENT_HOME` (`/home/<name>`, `/Users/<name>` or a root home; any other
+value names none). Paths there are then judged as the agent's own home, not
+another user's, but only where the daemon can search and read that home: a
+lookup or a Claude Code settings file there it cannot read keeps the answer it
+would have without the name.
+
 `$HERMES_HOME` and `${HERMES_HOME}` expand to `APPROVAL_HERMES_HOME`, else
 `HERMES_HOME`, from the hook process's environment (`~`, `$HOME`, `${HOME}` to
 `HOME`). A hook Hermes spawns inherits Hermes's environment. Under `approval
