@@ -15,6 +15,120 @@ before a tag.
 
 ## Unreleased
 
+## 0.4.11 — 2026-12-17
+
+0.4.11 carries everything merged since 0.4.10: two pull requests. The first
+(#739) holds the gate's own CLI to the human-only rule however it is spelled:
+a verb the registry marks `human_only` classes `policy.core` and is never
+`gate.self`, through a package runner, `node`, a path or a wrapper as well as
+bare, and a runner line the classifier cannot read is refused. It also makes a
+token spend check the policy bytes it reads against the latest attestation on
+every path, the manual path included, and keeps the MCP server to the agent
+surface. Each of those makes an answer stricter, never lighter. The second
+(#740) adds `APPROVAL_AGENT_HOME`: where the hook runs as another user than
+the agent it gates, the operator names the agent's home, and paths in it are
+judged as the agent's own home rather than another user's, but only where the
+hook can search and read that home. Unset, every answer is as before.
+`SPEC.md` and `APPROVAL.md` are unchanged since 0.4.10; the SPEC wording for
+#739's behaviours follows in its own pull request. `conformance/`:
+`refusal-unions` is 34.0.0. **Rollout notes:** a token granted under a policy
+that has since been edited and not attested again no longer spends (a policy
+attested again since the grant still spends), so attest the policy, or restore
+the attested bytes, before a pending token is used. Lines such as `npx -y
+prettier -c .` are now refused (a `-c` the runner may read), and a runner line
+with the word `approval` can gain `policy.core`. An MCP client no longer finds
+`sandbox`, `log sync` or `log advance` as tools. `APPROVAL_AGENT_HOME` changes
+nothing on a box until its launcher exports the name and the hook is given
+search and read on the agent's home.
+
+### Fixed
+
+- **The gate's own CLI is held to the human-only rule however it is spelled
+  (APRV-491, #739).** A verb the registry marks `human_only` (`grant`,
+  `reject`, `revoke`, `policy attest`, `vault set`, `daemon run`, `up` and the
+  rest) classes `policy.core`, never `gate.self`, so the policy decides it.
+  Pass-through is an allowlist: the bare `approval` with nothing assigned in
+  front of it, or exactly `node <entry>` for this installation's own CLI,
+  followed by a verb the registry lists and does not mark `human_only`. A
+  subcommand the registry does not list classes `policy.core`; a path-spelled
+  or prefixed `approval` is `unclassified`. A human-only verb classes
+  `policy.core` wherever the hook can see it is the gate's CLI: `node` with
+  options before the entry point, a `cli.js`, `…/dist/src/cli/main.js` or
+  `approval` file in any directory, and the package run through `npx` or the
+  `exec`, `run` or `run-script` of npm, pnpm, yarn or bun, by name, alias or
+  path. That class is added beside the segment's own, never in place of it. A
+  shell string the runner itself would run is refused (`bun exec`, and a
+  `-c`, `--call` or `--shell-mode` where the runner reads it), and that refusal
+  stands behind a protected redirect or a credential word. A wrapper script, a
+  Makefile target or a copied entry point is the class of that program.
+
+- **The runtime's sandbox wrapper is recognised only in verb position, and
+  only for a trusted spelling (#739).** `approval sandbox [flags…] -- <argv…>`
+  unwraps as before, its inner command classified. The word `sandbox` as
+  another verb's argument is that verb's argument, so a human-only verb stays
+  `policy.core` and nothing is marked sandboxed. A line of the wrapper's shape
+  whose command word fails the gate CLI's trust test (a workspace file, an
+  entry point that is not this installation's, an assignment in front) is
+  refused as `unclassified`.
+
+- **A heredoc ends only at a line that is exactly its delimiter (#739).** The
+  shell compares the line with the delimiter exactly (after the leading tabs
+  `<<-` strips); a line with anything after it, trailing blanks included, is
+  still body. The classifier now reads the body the same way.
+
+- **Tables keyed by a command's words answer only for their own entries
+  (#739).** The classifier's tables indexed by a word of the command (harness
+  binaries and package specs, opaque and inline-source programs, skill-script
+  and exec-code flags, gh meta actions, curl and wget options, the copy tools'
+  options) have no prototype, so `npx -y toString --version` is no longer a
+  harness probe and `curl --toString <url>` no longer a known option. The
+  policy's built-in class minimums are built the same way, and an autonomy
+  level the resolver does not recognise is read as `manual`.
+
+- **A token spends only under the latest attested policy (#739).** The spend
+  reads the policy once at the head it appends against, checks those bytes
+  against the latest attestation, and takes the TTL and the class check from
+  the same bytes, whichever verb reaches it, the manual path included. A
+  policy that is missing, unreadable or edited since its last attestation
+  spends nothing, with the new token refusal `policy-not-attested` (returned
+  by `consume` and `run`). A policy a human attested again after the grant
+  still spends.
+
+- **The MCP server keeps to the agent surface (#739).** `sandbox`, `log sync`
+  and `log advance` are not tools (twelve agent-facing verbs are now withheld,
+  and `approval serve` withholds the same twelve). Each flag takes only the
+  type the registry declares for it. An HTTP session pins the store's
+  directory and log and holds every call's arguments to that store, as
+  `approval serve` does.
+
+- **Store confinement reads a missing segment directly under `/` whole
+  (#739).** A path that does not exist yet, whose first missing folder sits
+  directly under the filesystem root, lost a character in the check; it is
+  read whole, and such a path is outside the store.
+
+### Added
+
+- **`APPROVAL_AGENT_HOME`: the agent's home where the hook runs as another
+  user (#740).** On a hosted box the daemon's `HOME` is its store, so every
+  path in the agent's home read as another user's home and came back
+  `files.write.guarded`, whose floor no policy lifts. The operator now names
+  the agent's home in `APPROVAL_AGENT_HOME`, as it names
+  `APPROVAL_HERMES_HOME`, and the guarded list is anchored on `HOME` and on
+  that home. It lifts paths only where the hook can search and read that home:
+  a lookup there that fails for any reason but "not there" keeps the answer
+  the hook gives without the name for that path, and a Claude Code settings
+  file there that cannot be read keeps it for the whole home. Where it can
+  read, the paths lifted are that home's paths on no guarded entry that no
+  settings file names as a hook script; its `~/.ssh`, start files,
+  `~/.gitconfig`, systemd user units, `.claude` settings and git hooks stay
+  guarded. A value counts only where it is one user's home (`/home/<name>`,
+  `/Users/<name>` or a root home). Unset, empty or relative, every answer is as
+  before; what a line sets (`APPROVAL_AGENT_HOME=…`, `export`, `env …`) moves
+  nothing. `docs/hermes-hook.md` describes the name and its limit.
+
+- **`SECURITY.md` (#739).** A private route for reporting a vulnerability,
+  through GitHub's private vulnerability reporting.
+
 ## 0.4.10 — 2026-12-07
 
 0.4.10 carries everything merged since 0.4.9. Most of it closes ways a command
