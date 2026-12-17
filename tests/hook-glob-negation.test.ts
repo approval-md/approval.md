@@ -1,14 +1,14 @@
 /**
  * A negated class on a credential path is a credential read, through the
- * real hook (review-b's FINDING on #682 at 8c91e702, equal on main and 0.4.8).
+ * real hook (equal on main and 0.4.8).
  *
  * The hook's glob reader took `[!x]` and `[^x]` as the literal members `!`,
  * `^` and `x`, so `cat ~/.hermes/[!x]uth.json` was `read.file.out_of_scope`
  * while bash and zsh expand it to `~/.hermes/auth.json`, which is
  * `account.credential` (human-only). The reader now negates `[!...]` as every
  * shell does, reads `[^...]` as any one character (dash takes `^` as a
- * member), and reads any form it does not model as matching any name (the
- * lead's ruling L60812: strict where it cannot decide).
+ * member), and reads any form it does not model as matching any name
+ * (strict where it cannot decide).
  *
  * Every credential file here is synthetic, in a scratch directory, and HOME
  * points into that directory: nothing reads a real one. Spawn the compiled
@@ -119,9 +119,9 @@ const logLab = ((): { dir: string; home: string } => {
 
 /**
  * A gate whose policy holds ONLY `cls` human-only (defaults autonomous), with
- * `routes` as its protected_paths, and every guarded file the M2 lines write
- * present (the hook matches a pattern's first globbed component against the
- * listing): build-1's M2 at 64c43399, lead ruling L62483.
+ * `routes` as its protected_paths, and every guarded file the past-a-cap lines
+ * write present (the hook matches a pattern's first globbed component against
+ * the listing).
  */
 function classLab(name: string, cls: string, routes: readonly string[] = []): { dir: string; home: string } {
   const dir = join(scratch, `proj-${name}`);
@@ -264,8 +264,8 @@ test("an escaped or quoted `!` is a member to the shell, and the lexer drops the
 });
 
 /**
- * Rows of build-2's glob shell-truth sweep (CLAIMS L60842) that were LOOSER
- * at 8c91e702 and on main: a shell expands the word to a credential file and
+ * Rows of the glob shell-truth sweep that were LOOSER at 8c91e702 and on
+ * main: a shell expands the word to a credential file and
  * the hook allowed `cat <word>`. Ten of each group where it has ten.
  */
 const SWEEP_ROWS: Record<string, readonly string[]> = {
@@ -385,7 +385,7 @@ test("codex on 83f30bdc: quoted setters, nested groups and composed readings are
     "cat ~/.hermes/a((u))th.json",
     "cat ~/.hermes/a(((u)))th.json",
     "cat ~/.hermes/profiles/p<->/a(u)th.json",
-    // review-b's M-B on 83f30bdc: more quoted setters, and nested groups.
+    // More quoted setters, and nested groups.
     "'set' -o extendedglob; cat ~/.hermes/.Z#env",
     "set \\-o extendedglob; cat ~/.hermes/.Z#env",
     "se\\t -o extendedglob; cat ~/.hermes/au#th.json",
@@ -461,7 +461,7 @@ test("build-2's sweep v3 on 83f30bdc: a write through a glob that names the Herm
   }
   // A glob that can name no organ stays the workspace write it was. `*.md`
   // can (APPROVAL.md, AGENTS.md: #686's reader, GLOB-WRITE), and keeps main's
-  // workspace write beside them (lead ruling L61926).
+  // workspace write beside them.
   for (const command of ["echo x > build/*.json", "cp README.md docs/?.md"]) {
     assert.deepEqual(classes(command), ["files.write.workspace"], command);
   }
@@ -479,13 +479,13 @@ test("security review of 54624872: a glob last segment that names a top-level ga
     }
   }
   // Each also keeps main's workspace write: the glob names a new file when
-  // nothing matches it (review-b's M1 at 3774fdd4).
+  // nothing matches it.
   for (const command of ["echo x > CL?UDE.md", "echo x > CLAUDE.m[d]", "echo x > [A]GENTS.md", "echo x > .npmr?"]) {
     assert.deepEqual(classes(command), ["policy.edit", "files.write.workspace"], command);
   }
   // `*` alone and `*` with an extension: #682 kept main's answer exactly for
-  // these; #686's reader (one reader, lead's ruling L62400) reads them too,
-  // and main's workspace write stays beside each (lead ruling L61926).
+  // these; #686's reader (one reader) reads them too, and main's workspace
+  // write stays beside each.
   for (const command of ["echo x > *.md", "echo x > *", "cp src/* out/", "echo x > docs/*.md"]) {
     const judged = classes(command);
     assert.ok(judged.includes("files.write.workspace") && judged.includes("policy.core"), `${command}: ${judged.join(", ")}`);
@@ -552,8 +552,8 @@ test("review-b's N1 and codex's M1 at bcb1be08: each class a word's readings nam
   for (const command of [
     "rm -rf .approval/*",
     "cp README.md .approval/*",
-    // codex's HOLD at d24f98ab: a credential read beside the glob (the
-    // deferral path) keeps every class the readings named. With #686's
+    // A credential read beside the glob (the deferral path) keeps every class
+    // the readings named. With #686's
     // reader the deferral path did not read the pattern at all, and `rm -rf
     // .approval/* < .approval/env` lost `log.mutate` (#682's case, added to
     // #686's reader in classifySegment's deferral branch).
@@ -577,7 +577,7 @@ test("review-b's N1 and codex's M1 at bcb1be08: each class a word's readings nam
   assert.deepEqual(classes("echo x > .approval/log/*/*"), ["log.mutate"]);
   assert.match(claude("echo x > .approval/log/*/*", logLab), /^deny: .*log\.mutate/u);
   // Past #686's caps the word is the log and the gate's organs, and every
-  // other guarded name's class (build-1's M2 at 64c43399), each judged.
+  // other guarded name's class, each judged.
   const pastCap = `echo x > .approval/log/${"b*/".repeat(65)}x`;
   assert.deepEqual(classes(pastCap), ["log.mutate", "policy.core", "policy.edit", "cron.manage"]);
   for (const at of [lab, logLab]) assert.match(claude(pastCap, at), /^deny: .*(policy\.core|log\.mutate)/u);
@@ -713,8 +713,8 @@ test("security review of aec23242: no segment skips the zsh reading for its spel
 
 test("coordinator on aec23242: a zsh form with no slash names only what the directory it runs in holds", () => {
   // Under extendedglob `^import` matches the entries of the working
-  // directory, hidden ones too under globdots (the lead's ruling L61497). In
-  // a directory that holds no guarded entry none of these reads a credential
+  // directory, hidden ones too under globdots. In a directory that holds no
+  // guarded entry none of these reads a credential
   // (at aec23242 each was refused as account.credential, which main allowed).
   const plainDir = join(scratch, "no-guarded-entries");
   mkdirSync(join(plainDir, "src"), { recursive: true });
@@ -829,7 +829,7 @@ test("security review of 901a37c6: only one plain read command is answered by a 
 });
 
 /**
- * review-b's policy W2 (approval init's classes with `files.write.workspace`
+ * Policy W2 (approval init's classes with `files.write.workspace`
  * human-only and `policy.edit` autonomous, every other class human-only), the
  * gate's top-level files beside it: a policy that holds a workspace write
  * stricter than an edit of an agent's instructions.
@@ -941,7 +941,7 @@ test("review-b's N3 at 3774fdd4: a directory pattern the Hermes home cannot list
   // Where the home cannot be listed, the pattern alone is judged
   // (globCouldNameCredential): `hermeſ-agen?` and `pro?ileſ` fold to names
   // that reach a credential file, though neither the pattern nor its
-  // lowered form matches them. Review-b's plant p4 (the folded pattern taken
+  // lowered form matches them. Plant p4 (the folded pattern taken
   // back to toLowerCase) survived every test file before this one.
   const home = join(scratch, "home-unlistable");
   mkdirSync(join(home, ".hermes", "hermes-agent"), { recursive: true });
@@ -990,10 +990,10 @@ test("review-b's N1 at 3774fdd4: a bad pattern and a lone repeat are read as zsh
 });
 
 test("lead's ruling L62400: the write-target cases #682's reader caught and #686's missed, in #686's reader", () => {
-  // One reader, #686's (lead's ruling L62400). On main 9122cb3e each line below
-  // was ALLOWED through the real hook under `lab`'s policy (policy.core
-  // human-only, log.mutate at the autonomous default), though each writes or
-  // deletes a gate file in bash and zsh; #682's reader judged each policy.core.
+  // One reader, #686's. On main 9122cb3e each line below was ALLOWED through
+  // the real hook under `lab`'s policy (policy.core human-only, log.mutate at
+  // the autonomous default), though each writes or deletes a gate file in
+  // bash and zsh; #682's reader judged each policy.core.
   const deniedAsCore = [
     // 1. A walk stopped at the first candidate naming the log, and the other
     //    candidates' classes were not judged: the log is not the strict
@@ -1011,11 +1011,11 @@ test("lead's ruling L62400: the write-target cases #682's reader caught and #686
     //    APPROVAL.md.
     "tee .approval/log/x A*.md",
     "echo x > .approval/log/x > A*.md",
-    // 1 again, alone (build-1's N5 at 64c43399): one word whose first
-    // expansion is the log and whose next one is the policy file, which the
-    // lab holds (the hook matches the pattern against the listing). The walk
-    // that stopped at the first candidate naming the log never reached the
-    // second expansion; main 74fa1f34 allows each.
+    // 1 again, alone: one word whose first expansion is the log and whose
+    // next one is the policy file, which the lab holds (the hook matches the
+    // pattern against the listing). The walk that stopped at the first
+    // candidate naming the log never reached the second expansion; main
+    // 74fa1f34 allows each.
     "echo x > {.approval/log/x,A*.md}",
     "rm -f {.approval/log/x,APPROVAL.m?}",
     "tee {.approval/log/x,APPROVAL.m?}",
@@ -1026,13 +1026,13 @@ test("lead's ruling L62400: the write-target cases #682's reader caught and #686
     assert.match(decision, /^deny: .*policy\.core/u, `${command}: ${decision}`);
   }
   // 3. Every class a candidate names is judged, not the strictest by the
-  //    classifier's rank alone (review-b N1 at bcb1be08; #690): `A*.md` is
-  //    AGENTS.md as well as APPROVAL.md, and `~/.hermes/*/.env` may be a
-  //    profile's or the cron folder's.
+  //    classifier's rank alone (#690): `A*.md` is AGENTS.md as well as
+  //    APPROVAL.md, and `~/.hermes/*/.env` may be a profile's or the cron
+  //    folder's.
   assert.ok(classes("echo x > A*.md").includes("policy.edit"), classes("echo x > A*.md").join(", "));
   assert.ok(classes("cp -r ~/.hermes/*/.env").includes("cron.manage"), classes("cp -r ~/.hermes/*/.env").join(", "));
   // 4. The deferral path (a credential read beside a protected write) read no
-  //    pattern: `log.mutate` was lost (codex's HOLD at d24f98ab).
+  //    pattern: `log.mutate` was lost.
   for (const command of ["rm -rf .approval/* < .approval/env", "tee .approval/l* < .approval/env"]) {
     const judged = classes(command);
     assert.ok(["log.mutate", "policy.core", "account.credential"].every((cls) => judged.includes(cls)), `${command}: ${judged.join(", ")}`);
@@ -1099,10 +1099,9 @@ test("build-1's S1 at 64c43399: a brace group the shell expands anyway, beside a
   }
   // `{a,b}${SUFFIX}` is no any-name reading under zsh's options either, but
   // `a${SUFFIX}` is an unread part spliced after literal text, which #709's
-  // spliced reading (lead ruling L62568, main 2ac58ec5) reads as text the
-  // part may complete into a guarded name or path (`a` + `pproval.md`,
-  // folded, among them): main's answer since then, beside the write pass's
-  // guarded class.
+  // spliced reading (main 2ac58ec5) reads as text the part may complete into
+  // a guarded name or path (`a` + `pproval.md`, folded, among them): main's
+  // answer since then, beside the write pass's guarded class.
   assert.equal(zshOptionCommandReading("mkdir -p {a,b}${SUFFIX}", null), null);
   assert.deepEqual([...new Set(classes("mkdir -p {a,b}${SUFFIX}"))].sort(), ["files.write.guarded", "files.write.workspace", "log.mutate", "policy.core", "policy.edit"]);
   // The guarded twins keep the any-name reading: `{A}` is a braceccl group

@@ -16,8 +16,8 @@
  *   a pager or a browser, and `TAR_OPTIONS`, `PERL5OPT`, `NODE_OPTIONS` hand
  *   a tool options or code (`NODE_OPTIONS=--require=./x npm --version`).
  *
- * The lead's ruling: classify by the assignment, not only the verb, over a
- * closed list. In front of a command whose class is a read, an assignment is
+ * The rule: classify by the assignment, not only the verb, over a closed
+ * list. In front of a command whose class is a read, an assignment is
  * admitted only from a named list of words that cannot change which program
  * runs or what it loads; any other assignment, named as steering or unknown,
  * leaves the segment `unclassified`, the answer git's rule gives. A bare
@@ -314,7 +314,7 @@ for (const [command, expected] of KEPT) {
 }
 
 /**
- * The lead's L67711 rows, quoted in #722's READY. (1) npm reads its
+ * Rows from #722. (1) npm reads its
  * configuration from `npm_config_*` in any case (`NPM_CONFIG_VIEWER`,
  * `Npm_Config_Viewer`), and `viewer`, `browser`, `editor` and `script_shell`
  * name a program: in front of an npm, pnpm, yarn or bun read, or set bare
@@ -380,7 +380,7 @@ for (const [command, expected] of L67711_KEPT) {
 }
 
 /**
- * The refusal's text (lead ruling on APRV-540: the deny says why and what to
+ * The refusal's text (APRV-540: the deny says why and what to
  * do, since `FOO=x ls` will surprise people). It opens as git's does, says
  * why, for a steering name what it steers, and what to do; the hook adds its
  * own remedy after it (`approval run` with a granted token).

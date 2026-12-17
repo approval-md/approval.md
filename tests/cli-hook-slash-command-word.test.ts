@@ -1,6 +1,6 @@
 /**
  * A command word holding a slash names a listed program only when it is one
- * (finding L67600, reproduced by review-a on 0.4.9; the lead's ruling L67606).
+ * (reproduced on 0.4.9).
  *
  * On main the classifier keys every table on the command word's last path
  * part, so a script the agent writes into the workspace as `cat` and runs as
@@ -152,7 +152,7 @@ const SCRIPT_REFUSED = "deny hook-unclassified";
  * answers exactly as the plain script `./foo f` does.
  */
 const AS_THE_SCRIPT: readonly string[] = [
-  // readers (review-a's lines first)
+  // readers (the reproduced lines first)
   "./cat f",
   "./sort f",
   "./rg x",
@@ -488,7 +488,7 @@ test("systemProgramAt: a workspace or gate root inside a system directory stays 
 });
 
 /**
- * Homebrew's keg links (the lead's ANSWER L67655 (b)): `opt/<formula>` is
+ * Homebrew's keg links: `opt/<formula>` is
  * Homebrew's own link to `../Cellar/<formula>/<version>`, so a word spelled
  * `opt/<formula>/bin/<name>` takes the same real-file test as one in `bin`.
  * Security reviews 3 and 4 hold for this spelling too.

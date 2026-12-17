@@ -1,6 +1,6 @@
 /**
- * Dollar-quoted words (lead ruling CLAIMS L62542): `$'…'` and `$"…"` are read
- * as the text the shell makes of them.
+ * Dollar-quoted words: `$'…'` and `$"…"` are read as the text the shell
+ * makes of them.
  *
  * On main 48787b8f the lexer kept the `$` and read the quote after it, so
  * `echo x >> $'\x41PPROVAL.md'` was a write to the unknown variable
@@ -76,7 +76,7 @@ test("the brief's table: each dollar-quoted line answers as its plain spelling, 
     ["echo x > .github/workflows/$'\\x63i.yml'", "echo x > .github/workflows/ci.yml"],
     ["echo x > .git/hooks/$'\\x70re-push'", "echo x > .git/hooks/pre-push"],
     // Main's reading beside is main's answer: there `$'env'` is the parameter `$env`,
-    // and no spliced-word reading (lead ruling L62568) is made of it.
+    // and no spliced-word reading is made of it.
     ["echo x > .approval/$'env'", "echo x > .approval/env"],
     ["echo x > $'SP'EC.md", "echo x > SPEC.md"],
   ];
@@ -160,7 +160,7 @@ test("the lexer's text: each shared escape decoded, each other one unknown", () 
     ["$'a\\M-ab'c", `a${U}bc`],
     ["$'a\\c\\\\b'c", `a${U}\${__APPROVAL_REST__}`], // a backslash after \c: the shells part (review of 83b52249, M1)
     ["$'a\\M-\\x41b'c", `a${U}Abc`], // after \M- the next escape is decoded
-    ["$'a\\x{41}b'c", "aAbc"], // bash 3.2's braced hex, decoded as bash reads it (L63099; review of 7c1c2b06, M1)
+    ["$'a\\x{41}b'c", "aAbc"], // bash 3.2's braced hex, decoded as bash reads it
     ["$'a\\x{e9}b'c", `a${U}bc`], // a byte past ASCII is one unread part
     ["$'a\\x{0041z'c", "aAzc"], // the brace is optional; the digits run on, the low byte kept
     ["$'a\\x{}b'c", `a${U}\${__APPROVAL_REST__}`], // no digit: bash's NUL
@@ -358,7 +358,7 @@ test("review of b58db9ec (M1): a quote's unknown part ends at its quote, and the
       const hook = classifyForHook(line, [], cwd).result;
       assert.ok(hook.ok && (hook.classes.includes(cls) || hook.classes.includes("log.mutate")), `${line} (hook): ${JSON.stringify(hook)}`);
     }
-    // bash 3.2 reads \x{H...} as the low byte of its digits (build-2's probe, L63099).
+    // bash 3.2 reads \x{H...} as the low byte of its digits.
     for (const [line, cls] of [
       ["echo x > $'\\x{41}PPROVAL.md'", "policy.core"],
       ["echo x >> $'\\x{41}PPROVAL.md'", "policy.core"],
@@ -545,8 +545,8 @@ test("cost: 100 KB of dollar quotes is read in time; past the bound the rest of 
     // is unchanged; since #720 the reading is the least of three calls,
     // because one cold call read up to three times a warm one and reddened
     // unchanged code on slow runners. Each call reads a spelling of its own
-    // (DQ_SPELLED; review-a's N2 on #720), so a cost paid only on the first
-    // classification of an input is paid by every call and is not hidden by
+    // (DQ_SPELLED), so a cost paid only on the first classification of an
+    // input is paid by every call and is not hidden by
     // the least.
     for (const [label, command, again] of [
       ["one word of quotes", `cp a ${"$'\\x41'".repeat(14_000)}`, DQ_SPELLED["one word of quotes"]],

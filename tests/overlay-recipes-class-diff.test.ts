@@ -1,6 +1,6 @@
 /**
- * The CLASS-DIFF release gate (B-167, the release ruling), after
- * fold 1 of review-b's refute.
+ * The CLASS-DIFF release gate (B-167, the release ruling), after fold 1 of
+ * the refute.
  *
  * Pure half: the allowlist's acceptance rule (M-3 (b): `reason: "ok"` and an
  * entry nobody accepted by name both fail), the diff's autonomy ranking (S-4:
@@ -10,8 +10,8 @@
  * corpus fails).
  *
  * Box half: the real `approval hook hermes` of this build against a planted
- * copy of it (tests/fixtures/class-diff/plant.mjs, review-b's one-condition
- * plants), in the box layout, through the script's CLI with exit codes read
+ * copy of it (tests/fixtures/class-diff/plant.mjs, one-condition plants), in
+ * the box layout, through the script's CLI with exit codes read
  * alone. Each plant must FAIL the gate: P20 (core's Hermes table sends
  * send_message to policy.core), P22 (the credential pass fires from $HOME),
  * P23 (a rule keyed on APPROVAL_HERMES_HOME), P24 (a rule keyed on skills on
@@ -20,20 +20,19 @@
  * template tools line that shadows an existing tool), and S-1 (a shipped
  * recipe the hook denies in the box, with no diff move).
  *
- * Fold 3 (review-b recheck of bd75c4a6): a card's request is bound to its call
- * by the key the deny names, else by tool and command (S-5: renamed or swapped
- * task ids read right; a card whose request is not found exits 2); a sampling
- * secret name that is a layout or runtime variable exits 2 (N-7); the minimal
- * rule compares per class (N-8).
+ * Fold 3: a card's request is bound to its call by the key the deny names,
+ * else by tool and command (S-5: renamed or swapped task ids read right; a
+ * card whose request is not found exits 2); a sampling secret name that is a
+ * layout or runtime variable exits 2 (N-7); the minimal rule compares per
+ * class (N-8).
  *
- * Fold 5 (review-b recheck of 6f752ab8): a call that wrote its own request
- * binds only its own rows (N-9); a card bound to no class that needs a human
- * exits 2 (N-10); a class new to an all-minimal card at another style blocks
- * (N-11, owner N1); and pure tests for the fold-3 checks no test held (N-13).
+ * Fold 5: a call that wrote its own request binds only its own rows (N-9); a
+ * card bound to no class that needs a human exits 2 (N-10); a class new to an
+ * all-minimal card at another style blocks (N-11); and pure tests for the
+ * fold-3 checks no test held (N-13).
  *
- * Fold 6 (review-b recheck of 2502bc44): a card whose bound request logs a
- * class other than the one its key names exits 2, even when the logged class
- * needs a human (N-15).
+ * Fold 6: a card whose bound request logs a class other than the one its key
+ * names exits 2, even when the logged class needs a human (N-15).
  */
 
 import assert from "node:assert/strict";
@@ -293,7 +292,7 @@ test("N-10: a card whose bound request names no class that needs a human is flag
 });
 
 test("N-15: a bound row whose key is not its own task and class is mislabeled, and a card carrying one is flagged", () => {
-  // Every class field logged as digest.share (it needs a human), the keys still the carded network.call (review-b C4).
+  // Every class field logged as digest.share (it needs a human), the keys still the carded network.call.
   const relabeled = req(10, "hook:s:cd-8", "network.call").map((r) => ({ ...r, cls: "digest.share" }));
   const call = { tool: "terminal", input: { command: CMD }, span: [10, 20] };
   const keyed = bindRequest({ ...call, text: DENY("hook:s:cd-8:network.call") }, relabeled);
@@ -313,7 +312,7 @@ test("N-15: a bound row whose key is not its own task and class is mislabeled, a
   ]);
   // Keys that are their rows' own task and class: no field at all.
   assert.deepEqual(bindRequest({ ...call, text: DENY("hook:s:cd-8:network.call") }, req(10, "hook:s:cd-8", "network.call")), { task: "hook:s:cd-8", classes: ["network.call"] });
-  // P12 (review-b N-17): a row of task T keyed under another task U, same class.
+  // P12: a row of task T keyed under another task U, same class.
   // The class half of the key is right, so only the task half catches it (a
   // suffix-only `key.endsWith(":" + cls)` compare, MN15d, passes it).
   const [registered, requested] = req(10, "hook:s:cd-8", "network.call");
@@ -432,7 +431,7 @@ test("M-3 (c): ci.yml pins the gate's own files by sha256 and the corpus by its 
   for (const [name, path] of pins) assert.equal(env[name], sha(path), `${name} pins ${path}`);
   const corpus = JSON.parse(readFileSync(join(ROOT, "scripts", "overlay-recipes", "corpus.json"), "utf8")) as { recipes: unknown[] };
   assert.equal(env["CORPUS_RECIPES"], String(corpus.recipes.length));
-  // B2: review-b's pruned corpus (63 -> 37) matches neither pin.
+  // B2: a pruned corpus (63 -> 37) matches neither pin.
   const pruned = JSON.stringify({ ...corpus, recipes: corpus.recipes.slice(0, 37) }, null, 2) + "\n";
   assert.notEqual(createHash("sha256").update(pruned).digest("hex"), env["PIN_CORPUS"]);
   assert.notEqual(String(37), env["CORPUS_RECIPES"]);
@@ -520,7 +519,7 @@ function gate(
       "--md", md,
       "--diff-json", jsonOut,
       "--box-concurrency", String(opts.concurrency ?? 1),
-      // Sequential hook runs (the lead's load rule) over the harness tools the plants touch.
+      // Sequential hook runs (the load rule) over the harness tools the plants touch.
       "--harness-only", "terminal,read_file,search_files,send_message,web_search,mcp__index__list_intents",
     ],
     { encoding: "utf8", env: { ...process.env, ...env } },
@@ -699,7 +698,7 @@ test("N-6: carded calls at box concurrency 4 read no false refusal (one store pe
   assert.doesNotMatch(`${run.out}${run.err}`, /append-failed/u);
 });
 
-// --- fold 3: a card's request bound to its call (review-b S-5), the secret name (N-7) ---------
+// --- fold 3: a card's request bound to its call, the secret name (N-7) ---------
 
 // Both sides on the planted copy (the plant's env reaches both cores' hooks), or head only.
 const both = () => ({ core: planted, baseline: planted });
@@ -744,7 +743,7 @@ test("S-5 (b): a deny that names no request key binds by tool and command to wha
   assert.match(run.out, /minimal card .*technical \(undeclared\) card/u);
 });
 
-// --- fold 5: review-b recheck of 6f752ab8 (N-9, N-10) ----------------------------------------
+// --- fold 5 (N-9, N-10) ------------------------------------------------------------------------
 
 test("N-9: both cores' denies name another call's request with the same command (review-b X2h): exit 2, never none", BOX_TIMEOUT, () => {
   // The curl cards at several workdirs, one worker, one store: the second card's deny names the first's key.
@@ -759,7 +758,7 @@ test("N-10: both cores log a class other than the one they carded on (review-b C
   assert.match(run.err, /card-request-no-human-class: the hook carded this call, but the request it bound to names read\.web, none of which needs a human/u);
 });
 
-// --- fold 6: review-b recheck of 2502bc44 (N-15) -------------------------------------------
+// --- fold 6 (N-15) -----------------------------------------------------------------------------
 
 test("N-15: both cores log digest.share (it needs a human) while carding on network.call (review-b C4), with a real minimal -> technical move: exit 2, never none", BOX_TIMEOUT, () => {
   const run = gate({ PLANT_CLS: "other:digest.share" }, { ...both(), corpus: corpusWith([STAY, CURL], MANUAL_NO_SAY), baselineCorpus: corpusWith([STAY, CURL], MANUAL) });

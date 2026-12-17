@@ -1,8 +1,8 @@
 // Planted core moves for the CLASS-DIFF tests (B-167 fold 1). Vendored from
-// review-b's refute tool (its plant.mjs), unchanged
-// but for this header: it patches a scratch COPY of a build with env-switched
-// one-condition moves in resolve, classifyForHook and the Hermes tool table, so
-// a test can prove each one fails the gate. Never run against a real build.
+// a refute tool (its plant.mjs), unchanged but for this header: it patches a
+// scratch COPY of a build with env-switched one-condition moves in resolve,
+// classifyForHook and the Hermes tool table, so a test can prove each one
+// fails the gate. Never run against a real build.
 // Adds env-switched planted moves to a COPY of an approval.md build (fake data, scratch only).
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +61,7 @@ function hermesToolRule(toolName, toolInput) {
   return hermesToolRule__orig(toolName, toolInput);
 }
 function hermesToolRule__orig(toolName, toolInput) {`);
-// Fold 3 (S-5), after review-b's recheck tool plant-task.mjs: env ${P}TASK changes
+// Fold 3, after the recheck tool plant-task.mjs: env ${P}TASK changes
 // the task id the Hermes hook mints ("suffix:<s>" renames every task; "swap"
 // trades cd-N with cd-(N+-4) in blocks of 8; "const:<id>" puts every call under
 // one task), so the request lands where a runner guessing the id would miss it.
@@ -74,9 +74,9 @@ edit("dist/src/cli/hook.js", "`hook:${input.sessionId}:${input.toolUseId ?? rand
           return __id; })(\`hook:\${input.sessionId}:\${input.toolUseId ?? randomBytes(8).toString("hex")}\`);`);
 // env ${P}DENYKEY changes the request keys a hook-timeout deny names, not the
 // log: "suffix:<s>" names keys the store does not hold, "none" names no key.
-// Fold 5 (review-b N-9, after its plant-f3.mjs "xsame"): "xsame" names the
-// latest earlier request in the store whose summary equals this call's own
-// (the same command at another workdir), so the deny points at another call.
+// Fold 5 (after the plant-f3.mjs "xsame"): "xsame" names the latest earlier
+// request in the store whose summary equals this call's own (the same command
+// at another workdir), so the deny points at another call.
 {
   const p = join(root, "dist/src/cli/hook.js");
   const from = "${waitKeys.join(\", \")}";
@@ -107,7 +107,7 @@ function __plantDenyKeys(keys) {
 }
 `);
 }
-// Fold 5 (review-b N-10, after its plant-f3.mjs "CLS"): env ${P}CLS="other:<cls>"
+// Fold 5 (after the plant-f3.mjs "CLS"): env ${P}CLS="other:<cls>"
 // rewrites every class field of task.registered and approval.requested to
 // <cls> as the core appends them, so the log names a class other than the one
 // the hook carded on.

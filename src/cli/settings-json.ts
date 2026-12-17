@@ -2,7 +2,7 @@
  * Reading a harness's JSON settings file, shared by `approval doctor` (which
  * looks for the `approval hook` command a settings file registers) and the
  * hook's write pass (which guards the scripts a settings file names as hook
- * commands, lead CLAIMS L62289, S2). One reader and one walk, so the two never
+ * commands). One reader and one walk, so the two never
  * disagree about what a settings document says.
  *
  * Shape-agnostic on purpose, as doctor always was: a settings document is

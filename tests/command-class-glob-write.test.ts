@@ -29,9 +29,9 @@ function classesOf(command: string, protectedPaths: readonly (string | { path: s
 
 /**
  * `expected`, then every class main gives the line that it lacks: GLOB-WRITE
- * adds its class and main's rides beside (lead ruling L61926). Main's answer
- * is the classifier with every GLOB-WRITE rule off, which equals main
- * 324d87dc's on the 47,001-line corpus.
+ * adds its class and main's rides beside. Main's answer is the classifier with
+ * every GLOB-WRITE rule off, which equals main 324d87dc's on the 47,001-line
+ * corpus.
  */
 function andMain(expected: readonly string[], command: string, listings?: Record<string, readonly string[] | "unreadable" | "missing">): string[] {
   const main = classifyCommandWithMainRules(command, [], listings === undefined ? {} : { globDisk: { cwd: "/w", home: "/h", listings: new Map(Object.entries(listings)) } });
@@ -169,14 +169,13 @@ test("the sweep's examples answer as the plain write does", () => {
 test("the zsh constructs a lexed word can carry are read as patterns too", () => {
   // `#` (extendedglob repeat), `^` (negation), `~` after the first character
   // (exclusion, which drops the rest of the word), and a whole `**` component.
-  // They need extendedglob: read as patterns only on a line that may set it
-  // (lead ruling L60846; review-b S2).
+  // They need extendedglob: read as patterns only on a line that may set it.
   assert.ok(lineClasses("setopt extendedglob; echo x > ~/.hermes/Z#auth.json").includes("policy.core"));
   assert.ok(lineClasses("setopt extendedglob; echo x > ~/.hermes/a^Z").includes("policy.core"));
   assert.ok(lineClasses("setopt extendedglob; echo x > APPROVAL.m*~x/y").includes("policy.core"));
   assert.deepEqual(classesOf("echo x > out/a^Z"), andMain(["files.write.workspace"], "echo x > out/a^Z"));
   // A whole `**` descends into dot-directories with dot matching on, which
-  // the user's profile may set unseen (lead ruling, CLAIMS L61492 and L61497).
+  // the user's profile may set unseen.
   assert.equal(strictest("echo x > ~/**/auth.json"), "log.mutate");
   assert.equal(strictest("GLOBIGNORE=x; echo x > ~/**/auth.json"), "log.mutate");
   // Quoted, the word is a literal file name and never a pattern.
@@ -260,7 +259,7 @@ test("review 1: every operand of a command that is not a read is a write target 
     "scp a .appr*/env",
     "gunzip .appr*/env.gz",
   ]) {
-    // `-C .appr*` may be `.approval` itself, and its log goes with it (lead ruling L62013, S1).
+    // `-C .appr*` may be `.approval` itself, and its log goes with it.
     assert.equal(strictest(command), command.startsWith("tar") ? "log.mutate" : "policy.core", command);
   }
   // The shell globs WHOLE words: a pattern inside an option word is handed to
@@ -271,8 +270,8 @@ test("review 1: every operand of a command that is not a read is a write target 
   assert.equal(strictest("sort -o APPROVAL.md x"), "policy.core");
   assert.equal(strictest("uniq x .appr*/env"), "policy.core");
   // A copy's source is a read, but it lands under the destination by its
-  // basename (lead ruling L61195 b): `./*.md` may be APPROVAL.md, which lands
-  // as docs/APPROVAL.md. Decided by the source directory's listing.
+  // basename: `./*.md` may be APPROVAL.md, which lands as docs/APPROVAL.md.
+  // Decided by the source directory's listing.
   assert.ok(classesOf("cp ./*.md docs/").includes("policy.core"));
   assert.deepEqual(withListing("cp ./*.md docs/", { "/w": ["README.md", "docs"], "/w/docs": [] }), andMain(["files.write.workspace"], "cp ./*.md docs/", { "/w": ["README.md", "docs"], "/w/docs": [] }));
   assert.ok(withListing("cp ./*.md docs/", { "/w": ["APPROVAL.md", "docs"], "/w/docs": [] }).includes("policy.core"));
@@ -295,9 +294,9 @@ test("review 2: a ${X:-WORD} default (and := :+ - = +) is a reading of its own, 
 test("review 2b: more ${…} operator spans than the cap, or a default nested too deep, is log.mutate", () => {
   const spans = (n: number): string => Array.from({ length: n }, (_, k) => `\${X${String(k)}:-a}`).join("");
   // At the cap (8) the readings are judged; one past it fails closed.
-  // (The spliced reading, L62568, build-6: `out/${X0}a${X1}…` may be
-  // `out/.approval/log/…`, a part holding `/` beside the literal `a`; every
-  // class it may reach rides beside.)
+  // (The spliced reading: `out/${X0}a${X1}…` may be `out/.approval/log/…`, a
+  // part holding `/` beside the literal `a`; every class it may reach rides
+  // beside.)
   assert.deepEqual(classesOf(`echo x > out/${spans(8)}.log`), ["log.mutate", "policy.core", "files.write.workspace"]);
   assert.equal(strictest(`echo x > out/${spans(9)}.log`), "log.mutate");
   // The guarded default past the cap is not lost.
@@ -334,8 +333,8 @@ test("review 5: the parameter placeholder cannot be forged, and $ beside a glob 
   // A word holding the private-use mark fails closed.
   assert.equal(strictest("echo x > ab*"), "log.mutate");
   // `$1`, `$9` are variables (their value is unseen, as on main); no collision.
-  // (The spliced reading, L62568, build-6: `$1` may hold a `/`, so the word
-  // may be `~/.hermes/plugins/auth.json.bak` or under its `scripts`.)
+  // (The spliced reading: `$1` may hold a `/`, so the word may be
+  // `~/.hermes/plugins/auth.json.bak` or under its `scripts`.)
   assert.deepEqual(classesOf("echo x > ~/.hermes/$1uth.json.bak"), andMain(["policy.core", "cron.manage", "files.write.workspace"], "echo x > ~/.hermes/$1uth.json.bak"));
   assert.deepEqual(classesOf('echo x > "$9"'), andMain(["files.write.workspace"], 'echo x > "$9"'));
   // A variable beside a glob construct may hold a `/`: it may name anything.
@@ -344,10 +343,10 @@ test("review 5: the parameter placeholder cannot be forged, and $ beside a glob 
 });
 
 // ---------------------------------------------------------------------------
-// Dot-names (lead ruling L60846): a form that needs an option is strict only
-// when the SAME command line may set it; set by an earlier call, it is a known
-// limit. `*`, `?` and `[...]` reach `.approval`, `.hermes` and the other
-// dot-names only through an explicit leading `.`, or with dotglob/globdots.
+// Dot-names: a form that needs an option is strict only when the SAME command
+// line may set it; set by an earlier call, it is a known limit. `*`, `?` and
+// `[...]` reach `.approval`, `.hermes` and the other dot-names only through an
+// explicit leading `.`, or with dotglob/globdots.
 // ---------------------------------------------------------------------------
 
 /** Every class of the line, with no-rule setters (`shopt`, `setopt`) let through. */
@@ -358,8 +357,8 @@ function lineClasses(command: string): string[] {
 
 /**
  * The strictest class of the LAST command on the line (main's class rides
- * beside a raised one as another segment of the same text, lead ruling
- * L61926), with no-rule setters (`shopt`, `setopt`) let through.
+ * beside a raised one as another segment of the same text), with no-rule
+ * setters (`shopt`, `setopt`) let through.
  */
 function lastClass(command: string): string {
   const result = classifyCommand(command, [], { noRuleSegments: true });
@@ -421,14 +420,14 @@ test("dot-names: the ruling's workflow lines, with and without dot matching on t
   // `*` can be APPROVAL.md (a guarded name at any depth, and matched with no
   // option: on APFS, case folded, `*.md` and `*` reach it as bash does), so a
   // write through `*` straight into a directory stays policy.core either way.
-  // Lead ruling L62013 (S1): `*` may be `.approval` itself, and a command on
-  // that folder takes its log's class too: `log.mutate`.
+  // `*` may be `.approval` itself, and a command on that folder takes its log's
+  // class too: `log.mutate`.
   for (const command of ["rm -rf dist/*", "chmod +x scripts/*", "git add src/*", "npx prettier --write src/*", "git add *"]) {
     assert.equal(strictest(command), "log.mutate", command);
     assert.ok(lineClasses(`GLOBIGNORE=x; ${command}`).includes("policy.core"), command);
   }
   // A pattern for a DIRECTORY reaches only dot-directories, which dotglob or
-  // globdots set in a profile lets it match (L61492): strict with no listing.
+  // globdots set in a profile lets it match: strict with no listing.
   assert.equal(strictest("echo x > dist/*/x.txt"), "policy.core");
   assert.equal(lastClass("shopt -s dotglob; echo x > dist/*/x.txt"), "policy.core");
   assert.equal(lastClass("setopt globdots; echo x > dist/*/x.txt"), "policy.core");
@@ -476,7 +475,7 @@ test("dot-names: ANY option-setting construct on the line turns the relaxed read
     const cls = lastClass(`${setter}${target}`);
     assert.ok(HUMAN_ONLY.has(cls) || cls.startsWith("refused:"), `${setter}${target} -> ${cls}`);
   }
-  // A line with none of them is read with dot-names matched too (L61492).
+  // A line with none of them is read with dot-names matched too.
   for (const line of [target, `cd out && ${target}`, `ls; ${target}`, `true && ${target}`]) {
     assert.equal(lastClass(line), "policy.core", line);
   }
@@ -520,20 +519,20 @@ test("dot-names: the relaxed reading is an allowlist of plain lines (lead ruling
     const cls = lastClass(`${setter}${target}`);
     assert.ok(HUMAN_ONLY.has(cls) || cls.startsWith("refused:"), `${setter}${target} -> ${cls}`);
   }
-  // A pattern for a directory reaches dot-directories on any line now
-  // (L61492); one that reaches no guarded name keeps its class.
+  // A pattern for a directory reaches dot-directories on any line now; one
+  // that reaches no guarded name keeps its class.
   assert.equal(strictest("echo x > assets/*/x.txt"), "policy.core");
   assert.deepEqual(classesOf("rm -rf assets/*.png"), andMain(["files.delete.out_of_scope"], "rm -rf assets/*.png"));
   // `rm -rf assets/*` is NOT main's class, and not because of dots: `*` can be
   // `APPROVAL.md`, which protectedPathClass guards at any depth (`rm
   // assets/APPROVAL.md` is policy.core on main).
-  // With `*` reaching `.approval` itself, its log goes with it (L62013, S1).
+  // With `*` reaching `.approval` itself, its log goes with it.
   assert.equal(strictest("rm -rf assets/*"), "log.mutate");
 });
 
 // ---------------------------------------------------------------------------
-// Decided by what is THERE (lead ruling L61167): the hook lists the directory a
-// pattern's first globbed component sits in and passes the names in.
+// Decided by what is THERE: the hook lists the directory a pattern's first
+// globbed component sits in and passes the names in.
 // ---------------------------------------------------------------------------
 
 /** The hook's canonical paths for `paths`, each its own (no symlink, letter case as written). */
@@ -559,19 +558,19 @@ test("listings: the four workflow lines by what the directory holds", () => {
   for (const [command, dir, main] of lines) {
     assert.deepEqual(withListing(command, { [dir]: [] }), [main], `${command} empty`);
     assert.deepEqual(withListing(command, { [dir]: ["a.ts", "README.md", "x.png"] }), [main], `${command} unrelated`);
-    // A dot-name: guarded, it counts on any line (L61492); unguarded, it does not.
+    // A dot-name: guarded, it counts on any line; unguarded, it does not.
     assert.ok(withListing(command, { [dir]: [".approval"] }).some((cls) => HUMAN_ONLY.has(cls)), `${command} .approval`);
     assert.deepEqual(withListing(command, { [dir]: [".cache", ".DS_Store", "a.ts"] }), [main], `${command} unguarded dot-names`);
-    // The raised class, with main's class beside it (lead ruling L61926: an
-    // ordinary write too; it superseded review-b S1's exemption).
+    // The raised class, with main's class beside it (an ordinary write too; it
+    // superseded an earlier exemption).
     const raised = ["policy.core", main];
     assert.deepEqual(withListing(command, { [dir]: ["APPROVAL.md"] }), raised, `${command} APPROVAL.md`);
     // Another spelling: guarded in the folded reading; main's class beside, as for any raise.
     assert.deepEqual(withListing(command, { [dir]: ["apprOVAL.MD"] }), raised, `${command} apprOVAL.MD`);
     // Unlisted, `*` may be `.approval` itself: a command on it takes the
-    // class of its log too (lead ruling L62013, S1).
+    // class of its log too.
     // Every class a candidate names is judged, not the strictest alone (#682's
-    // reader; review-b N1 at bcb1be08): `AGENTS.md`, and `.hermes` with its cron folder.
+    // reader): `AGENTS.md`, and `.hermes` with its cron folder.
     const unlisted = ["policy.core", "policy.edit", main, "log.mutate", "cron.manage"].sort();
     assert.deepEqual([...withListing(command, { [dir]: "unreadable" })].sort(), unlisted, `${command} unreadable`);
     assert.deepEqual([...withListing(command, {})].sort(), unlisted, `${command} not listed`);
@@ -589,8 +588,8 @@ test("listings: home organs, absolute and relative prefixes, the first globbed l
   assert.deepEqual(withListing("echo x > /abs/out/*", { "/abs/out": ["a.log"] }), andMain(["files.write.workspace"], "echo x > /abs/out/*", { "/abs/out": ["a.log"] }));
   assert.deepEqual(withListing("echo x > /abs/out/*", { "/abs/out": ["APPROVAL.md"] }), andMain(["policy.core"], "echo x > /abs/out/*", { "/abs/out": ["APPROVAL.md"] }));
   // A deeper globbed level keeps the over-approximated reading.
-  // (`src/lib/*` may be `src/lib/.approval` itself: its log's class too, L62013 S1.)
-  // Every class a candidate names (#682's reader; review-b N1 at bcb1be08).
+  // (`src/lib/*` may be `src/lib/.approval` itself: its log's class too.)
+  // Every class a candidate names (#682's reader).
   assert.deepEqual(withListing("echo x > src/*/*", { "/w/src": ["lib"] }), ["policy.core", "policy.edit", "files.write.workspace", "log.mutate", "cron.manage"]);
   assert.deepEqual(withListing("echo x > src/*/*.ts", { "/w/src": ["lib"] }), andMain(["files.write.workspace"], "echo x > src/*/*.ts", { "/w/src": ["lib"] }));
 });
@@ -604,9 +603,9 @@ test("listings: which directories the hook lists, and none it cannot place", () 
   assert.deepEqual(globWriteListingDirs("cd x && rm -rf dist/*", "/w", "/h"), []);
   assert.deepEqual(globWriteListingDirs("rm -rf ../dist/*", "/w", "/h"), []);
   assert.deepEqual(globWriteListingDirs("rm -rf $D/*", "/w", "/h"), []);
-  // `~root` places nothing either; since lead ruling L62483 (true class) the
-  // working directory and the home it may be are listed so their classes ride
-  // beside policy.core.
+  // `~root` places nothing either; since the true-class rule the working
+  // directory and the home it may be are listed so their classes ride beside
+  // policy.core.
   assert.deepEqual(globWriteListingDirs("rm -rf ~root/*", "/w", "/h"), ["/w", "/h"]);
   // A read is not a write target: nothing is listed for it.
   assert.deepEqual(globWriteListingDirs("cat dist/*", "/w", "/h"), []);
@@ -656,7 +655,7 @@ test("listings, review of 6e3cbc9e: another command on the line, and a line-loca
 });
 
 // ---------------------------------------------------------------------------
-// Review-b A686 (CLAIMS L61199) and lead ruling L61195.
+// Raised classes, the line's matcher budget, zsh clobbers and copy targets.
 // ---------------------------------------------------------------------------
 
 test("review-b S1: a raised class never takes the plain class away", () => {
@@ -697,15 +696,15 @@ test("lead ruling L61195 (a): zsh's clobbering redirects write the next word", (
   ] as const) {
     assert.ok(classesOf(command).includes(cls), `${command} -> ${classesOf(command).join(",")}`);
   }
-  // A form main refuses stays refused (lead ruling L61926: a reading may make
-  // a line stricter, never lift a refusal; this reverses L61167 for them).
+  // A form main refuses stays refused (a reading may make a line stricter,
+  // never lift a refusal; this reverses the earlier answer for them).
   for (const command of ["echo x >>| APPROVAL.md", "echo x &>! APPROVAL.md"]) {
     assert.equal(classifyCommand(command).ok, false, command);
     assert.equal(classifyCommandWithMainRules(command).ok, false, command);
   }
   assert.ok(classesOf("echo x >! .git/config").includes("vcs.history.rewrite"));
-  // Main refuses `>!` since #700; lead ruling L62319 keeps this reading, with
-  // the file bash writes (`!`) beside: a workspace file too.
+  // Main refuses `>!` since #700; this reading stays, with the file bash writes
+  // (`!`) beside: a workspace file too.
   assert.equal(classifyCommandWithMainRules("echo x >! out.log").ok, false);
   assert.deepEqual(classesOf("echo x >! out.log"), ["files.write.workspace"]);
 });
@@ -732,7 +731,7 @@ test("lead ruling L61195 (b): a copy, move or link into a directory is judged by
   for (const command of ["cp a.txt out/", "mv a.txt b.txt"]) {
     assert.ok(!classesOf(command).includes("policy.core"), `${command} -> ${classesOf(command).join(",")}`);
   }
-  // Into the guarded directory itself, any file (the split ruling, L61320).
+  // Into the guarded directory itself, any file (the split ruling).
   assert.ok(classesOf("cp evil/notes.txt .claude/").includes("policy.core"));
   // A glob source is expanded from its own directory's listing, not the destination's.
   const listed = (command: string, names: readonly string[]): string[] => withListing(command, { "/w/evil": names, "/w/out": [] });
@@ -779,7 +778,7 @@ test("review of b402adec (H1): zsh's >&! >&| >>&! >>&| and &>! write the next wo
   for (const command of ["echo x >&! APPROVAL.md", "echo x &>| APPROVAL.md", "echo x &>>! .approval/env"]) {
     assert.ok(classesOf(command).includes("policy.core"), `${command} -> ${classesOf(command).join(",")}`);
   }
-  // Main refuses these; they stay refused (lead ruling L61926).
+  // Main refuses these; they stay refused.
   for (const command of ["echo x >&| APPROVAL.md", "echo x >>&! .approval/env", "echo x >>&| .approval/env", "echo x &>! APPROVAL.md"]) {
     assert.equal(classifyCommand(command).ok, false, command);
     assert.equal(classifyCommandWithMainRules(command).ok, false, command);
@@ -808,8 +807,8 @@ test("review of b402adec (M2): a destination any name may land in is judged as t
   ] as const) {
     assert.ok(classesOf(command).includes(cls), `${command} -> ${classesOf(command).join(",")}`);
   }
-  // Lead ruling on the split (L61320): a copy INTO a guarded directory is
-  // judged by the directory's name alone, whatever it copies.
+  // The split ruling: a copy INTO a guarded directory is judged by the
+  // directory's name alone, whatever it copies.
   assert.ok(classesOf("cp a.txt .claude/").includes("policy.core"));
   assert.ok(classesOf("cp CONTRIBUTING.md .github/").includes("policy.edit"));
   assert.ok(classesOf("cp -r src/ .claude/sub/").includes("policy.core"));
@@ -847,10 +846,10 @@ test("finding 1: a destination is normalised lexically before the organ test", (
 });
 
 /**
- * Moved to a follow-up (lead ruling on the #686 split, CLAIMS L61320): a
- * contents copy or extraction into an ORDINARY directory or an ancestor of a
- * guarded one keeps main 21fc5fdc's class here, recorded from its build. The
- * follow-up changes these deliberately.
+ * Moved to a follow-up (the #686 split): a contents copy or extraction into
+ * an ORDINARY directory or an ancestor of a guarded one keeps main
+ * 21fc5fdc's class here, recorded from its build. The follow-up changes
+ * these deliberately.
  */
 const MOVED_TO_FOLLOW_UP: readonly (readonly [string, string])[] = [
   ["tar -xf x.tar", "files.write.workspace"],
@@ -943,9 +942,9 @@ test("finding 3: tar's extraction directory in every spelling; other archive too
     assert.ok(!ORDINARY(classesOf(command)), command);
   }
   // Creating an archive from an organ directory names the directory itself:
-  // only mkdir and touch are released (lead ruling L62013; an option from the
-  // environment can make tar remove what it reads, security review of
-  // 8fe15089). `.approval` is guarded bare on main, any verb.
+  // only mkdir and touch are released (an option from the environment can make
+  // tar remove what it reads, security review of 8fe15089). `.approval` is
+  // guarded bare on main, any verb.
   assert.ok(classesOf("tar -czf out.tgz -C .claude .").includes("policy.core"));
   assert.ok(classesOf("tar -czf out.tgz -C .approval .").includes("policy.core"));
   assert.ok(ORDINARY(classesOf("tar -czf out.tgz -C src .")));
@@ -1039,8 +1038,8 @@ test("e6b7bf97 (3): only a real `$` names a special parameter; a quoted or escap
   }
   // Where the line may set options, an escaped `$` before `#` leaves zsh's `#`.
   assert.ok(!ORDINARY(classesOf("GLOBIGNORE=x; echo x > \\$#APPROVAL.md")));
-  // Finding 1 on 8dca8d93: a `$` that expands no name (`$"…"`, `$\x`, a final
-  // `$`, `$'…'`) turns the masking off for the word; never looser than main.
+  // A `$` that expands no name (`$"…"`, `$\x`, a final `$`, `$'…'`) turns
+  // the masking off for the word; never looser than main.
   for (const command of ['echo x > $"APPROVAL.md"', "echo x > $\\APPROVAL.md", "echo x > a$", "echo x > $'x'*"]) {
     const result = classifyCommand(command, []);
     assert.ok(result.ok, command);
@@ -1050,8 +1049,8 @@ test("e6b7bf97 (3): only a real `$` names a special parameter; a quoted or escap
   }
   // Every `$` real: `$*` and `$?` are names, so no pattern.
   assert.ok(ORDINARY(classesOf("echo x > z$*$?")));
-  // Lead ruling L62568: they are unread parts, and `a` then any text may be a
-  // guarded name (`aPPROVAL.md` folds to the policy file): the spliced reading asks.
+  // They are unread parts, and `a` then any text may be a guarded name
+  // (`aPPROVAL.md` folds to the policy file): the spliced reading asks.
   assert.ok(!ORDINARY(classesOf("echo x > a$*$?")));
 });
 
@@ -1124,10 +1123,10 @@ function cpuSeconds(run: () => void): number {
 }
 
 test("review A686-FOLD2 (M1, M2): a copy's destinations and sources are judged once per word, not per component or per call", () => {
-  // M1: organDestination asked `inexact(dest)` and `glob.live(dest)` for every
+  // organDestination asked `inexact(dest)` and `glob.live(dest)` for every
   // component, each a scan of the segment's words, so one destination of many
   // globbed components was quadratic (21.8 CPU s at 160 KB through the hook on
-  // 439e22ca; main 0.10). M2: the copy readers asked them of every source and
+  // 439e22ca; main 0.10). The copy readers asked them of every source and
   // destination (rsync -aR 24.8 s at 80 KB; main 4.3). Each text is now
   // answered once per segment, with the same answer.
   //
@@ -1256,7 +1255,7 @@ test("lead ruling (CLAIMS L61492, L61497): a write's * or ? that would match a g
   assert.deepEqual(withListing("echo x > */env", { "/w": [".approval"] }).filter((cls) => HUMAN_ONLY.has(cls)).length > 0, true);
   assert.deepEqual(withListing("echo x > */env", { "/w": ["src", ".github"] }), andMain(["files.write.workspace"], "echo x > */env", { "/w": ["src", ".github"] }));
   // `.git`: `rm -f *` and `chmod 644 *` in a directory holding it take the
-  // git-dir class (the cost the lead accepted); in one that does not, main's.
+  // git-dir class (an accepted cost); in one that does not, main's.
   for (const [command, main] of [
     ["rm -f *", "files.delete.out_of_scope"],
     ["chmod 644 *", "files.write.workspace"],
@@ -1276,11 +1275,11 @@ test("lead ruling (CLAIMS L61492, L61497): a write's * or ? that would match a g
   // `.grok` and `.muse` are organ directories only (no guarded file under them is named).
   assert.deepEqual(classesOf("rsync -a pkg/ ?grok/"), andMain(["policy.core", "network.call"], "rsync -a pkg/ ?grok/"));
   assert.deepEqual(classesOf("tar -xf a.tar -C *use"), andMain(["policy.core"], "tar -xf a.tar -C *use"));
-  // A pattern reading never takes a class away (review-b S1): the plain
-  // class rides beside the one a destination pattern raised; the plain pass
-  // reads destinations as before the ruling, so `.cl*/` carries nothing new.
-  // `.git/*` may be `.git/.approval`, a folder a move replaces: its log's class too (L62013, S1).
-  // Every class a candidate names (#682's reader; review-b N1 at bcb1be08).
+  // A pattern reading never takes a class away: the plain class rides beside
+  // the one a destination pattern raised; the plain pass reads destinations as
+  // before the ruling, so `.cl*/` carries nothing new.
+  // `.git/*` may be `.git/.approval`, a folder a move replaces: its log's class too.
+  // Every class a candidate names (#682's reader).
   assert.deepEqual(classesOf("mv a .git/*"), ["policy.core", "vcs.history.rewrite", "policy.edit", "log.mutate", "cron.manage"]);
   assert.deepEqual(classesOf("rsync -a evil/ .cl*/"), andMain(["policy.core"], "rsync -a evil/ .cl*/"));
 });
@@ -1288,7 +1287,7 @@ test("lead ruling (CLAIMS L61492, L61497): a write's * or ? that would match a g
 /**
  * The parents rule's class answers first, and at most the segment's own class
  * (the one it takes without the rule) rides beside: the rule never takes a
- * class away (lead ruling L61587; review-b A686-FOLD5 M1's bar).
+ * class away.
  */
 function leads(classes: readonly string[], cls: string): void {
   assert.equal(classes[0], cls, classes.join(","));
@@ -1326,10 +1325,10 @@ test("lead ruling L61587 (review-b A686-FOLD3 M1): a delete, move or chmod of an
     // `..` after a name: `x` may be a symlink, so the text cannot place it
     // (parents rule, security review 7): policy.core, at least as strict.
     assert.ok(classesOf(`rm -rf ${dir}/x/..`).includes("policy.core"), `${dir}/x/..`);
-    // ...and the organ's own class still rides beside it (review A689 N6).
+    // ...and the organ's own class still rides beside it.
     assert.ok(classesOf(`rm -rf ${dir}/x/..`).includes(cls), `${dir}/x/.. -> ${classesOf(`rm -rf ${dir}/x/..`).join(",")}`);
   }
-  // A dot-name `*` reaches by the hook's listing (L61492): where the directory holds one.
+  // A dot-name `*` reaches by the hook's listing: where the directory holds one.
   assert.ok(withListing("rm -rf *", { "/w": [".claude", "a.js"] }).includes("policy.core"));
   assert.ok(withListing("chmod -R 777 sub/*", { "/w/sub": [".cursor"] }).includes("policy.core"));
   assert.deepEqual(withListing("rm -rf *", { "/w": [".cache", "dist", "a.js"] }), andMain(["files.delete.out_of_scope"], "rm -rf *", { "/w": [".cache", "dist", "a.js"] }));
@@ -1347,7 +1346,7 @@ test("lead ruling L61587 (review-b A686-FOLD3 M1): a delete, move or chmod of an
     assert.deepEqual(classesOf(command), [main], command);
   }
   // A parent of an organ directory is the parent rule's (below): with no
-  // listing, strict, and main's class rides beside (review A689 N6).
+  // listing, strict, and main's class rides beside.
   leads(classesOf("rm -rf ."), "policy.core");
   assert.deepEqual(classesOf("rm -rf ."), andMain(["policy.core"], "rm -rf ."));
 });
@@ -1452,7 +1451,7 @@ test("security review of the parents rule (L61587), 2: `..` after a name", () =>
 test("security review of the parents rule (L61587), 3: a listed name in another letter case", () => {
   // A listed name in another letter case is the same directory on a
   // case-insensitive volume (the folded reading); as spelled it is another
-  // name, so the segment's own class rides beside (review-b A686-FOLD5 M1).
+  // name, so the segment's own class rides beside.
   assert.deepEqual(withListing("rm -rf .", { "/w": [".Claude", "src"] }), ["policy.core", "files.delete.out_of_scope"]);
   assert.deepEqual(withListing("rm -rf .", { "/w": ["Approval.MD", "src"] }), ["policy.core", "files.delete.out_of_scope"]);
   assert.ok(withListing("rm -rf .", { "/w": [".GIT", "src"] }).includes("vcs.history.rewrite"));
@@ -1467,9 +1466,9 @@ test("security review of the parents rule (L61587), 4: an operand the text canno
   for (const command of ["rm -rf $OLDPWD", "rm -rf $(pwd -P)", "rm -rf ${PWD}", 'rm -rf "$PWD/"', "rm -rf ${PWD%/*}", "rm -rf ${X:-.}"]) {
     assert.ok(classesOf(command).includes("policy.core"), `${command} -> ${classesOf(command).join(",")}`);
   }
-  // Lead ruling L62435 (S6, S7) reverses this review's first answer for an
-  // ordinary variable: alone it keeps main's class (it was policy.core).
-  // Lead ruling L62511 (S-D) puts a recursive chmod of one back at policy.core.
+  // A later ruling reverses this review's first answer for an ordinary
+  // variable: alone it keeps main's class (it was policy.core). A recursive
+  // chmod of one is back at policy.core.
   assert.ok(classesOf("chmod -R 000 $X").includes("policy.core"));
   for (const command of ["rm -rf $X", 'rm -rf "$X"', "rm -rf ${X}/", 'mv "$X" ../y']) {
     const main = classifyCommandWithMainRules(command);
@@ -1510,16 +1509,15 @@ test("security review of the parents rule (L61587), 5: a tail after an unreadabl
   ]) {
     assert.ok(classesOf(command).includes("policy.core"), `${command} -> ${classesOf(command).join(",")}`);
   }
-  // Lead ruling L62435 (S7): an ordinary variable below the working
-  // directory, or after another, keeps main's class (it was policy.core).
-  // (`$X/*` keeps #686's pattern answer, main's since 9122cb3e, widened by #682's
-  // M2 fold: an unreadable part may name any guarded path, so the answer carries
-  // every class one can hold, policy.edit (.github) and cron.manage included;
-  // lead ruling L62588.)
-  // The spliced reading (L62568, build-6) leads with the log: `$X/*` may be
-  // `.approval/log/*`; every other guarded folder it may be rides beside.
+  // An ordinary variable below the working directory, or after another, keeps
+  // main's class (it was policy.core).
+  // (`$X/*` keeps #686's pattern answer, main's since 9122cb3e, widened by #682:
+  // an unreadable part may name any guarded path, so the answer carries every
+  // class one can hold, policy.edit (.github) and cron.manage included.)
+  // The spliced reading leads with the log: `$X/*` may be `.approval/log/*`;
+  // every other guarded folder it may be rides beside.
   assert.deepEqual(classesOf("rm -rf $X/*"), ["log.mutate", "policy.core", "policy.edit", "cron.manage", "files.delete.out_of_scope"]);
-  // Lead ruling L62511 (S-D): a recursive chmod of one is policy.core again.
+  // A recursive chmod of one is policy.core again.
   for (const command of ["chmod -R 000 ./$X", "chmod -R 000 sub/$X", "chmod -R 000 $X/$Y"]) assert.ok(classesOf(command).includes("policy.core"), command);
   for (const command of ['rm -rf "$X/$Y"']) {
     const main = classifyCommandWithMainRules(command);
@@ -1651,8 +1649,8 @@ test("review-b A686-FOLD5 M1: the as-spelled reading compares exactly, so a case
 });
 
 test("lead ruling L61587, parents: the rule adds its class and never takes the segment's own class away", () => {
-  // The main pass (lead ruling L61926) runs without the parents rule: main
-  // 324d87dc's answer, spelled out.
+  // The main pass runs without the parents rule: main 324d87dc's answer,
+  // spelled out.
   for (const [command, main] of [
     ["rm -rf .", "files.delete.out_of_scope"],
     ["chmod -R 000 .", "files.write.workspace"],
@@ -1689,7 +1687,7 @@ test("lead ruling L62013 (S1): an organ folder itself takes the class of every g
   assert.ok(classesOf("rm -rf ~/.hermes").includes("cron.manage"));
   // A path under the folder, not the folder itself: its own class only.
   assert.deepEqual(classes("rm -rf .github/workflows/ci.yml"), ["policy.edit.ci"]);
-  // Creating the folder is not a command on its contents (S2): main's class.
+  // Creating the folder is not a command on its contents: main's class.
   assert.deepEqual(classes("mkdir .github"), ["files.write.workspace"]);
   assert.deepEqual(classesOf("mkdir .approval"), ["policy.core"]);
 });
@@ -1716,16 +1714,16 @@ test("lead ruling L62013 (S2), fail closed: every command naming the bare organ 
     "find .claude -delete",
     "git rm -r .claude",
     "git mv .claude x",
-    // Finding 3: plain rm and unlink of the bare name (a symlink, or a glob).
+    // Plain rm and unlink of the bare name (a symlink, or a glob).
     "rm .claude",
     "rm -f .claude",
     "rm -f .cl*",
     "unlink .claude",
-    // Finding 2: any unique prefix getopt_long accepts.
+    // Any unique prefix getopt_long accepts.
     "rm --r .claude",
     "rm --re .claude",
     "rm --di .claude",
-    // Finding 1: tools that delete or move their SOURCE, and unknown ones.
+    // Tools that delete or move their SOURCE, and unknown ones.
     "tar --remove-files -cf x.tar .claude",
     "tar --remove-f -cf x.tar .claude",
     "tar -czf out.tgz --remove-files -C .claude .",
@@ -1826,15 +1824,15 @@ test("lead ruling L62013 (S2), fail closed: every command naming the bare organ 
 
 test("lead ruling L62013 for the parents rule: a parent takes the classes of the folders it holds (S1), and the commands that delete what they read count (S2, fail closed)", () => {
   const disk = (listings: Record<string, readonly string[]>) => ({ globDisk: { cwd: "/w", home: "/h", listings: new Map(Object.entries(listings)) } });
-  // S1: each held folder by the folder rule, routed contents included.
+  // Each held folder by the folder rule, routed contents included.
   const routed = classifyCommand("rm -rf .", [{ path: ".github/workflows/", class: "policy.edit.ci" }], disk({ "/w": [".github", "src"] }));
   assert.ok(routed.ok && ["policy.edit", "policy.edit.ci", "files.delete.out_of_scope"].every((cls) => routed.classes.includes(cls)), JSON.stringify(routed));
   assert.deepEqual([...withListing("rm -rf .", { "/w": [".approval", "src"] })].sort(), ["files.delete.out_of_scope", "log.mutate", "policy.core"]);
   // Two held folders: both classes, not only the higher-ranked one.
   const both = withListing("chmod -R 000 .", { "/w": [".claude", ".github"] });
   assert.ok(both.includes("policy.core") && both.includes("policy.edit"), both.join(","));
-  // S2: tools that delete what they read or find, by what `.` holds. (What
-  // `.claude` holds, walked by the hook: lead ruling L62511, S-C.)
+  // Tools that delete what they read or find, by what `.` holds. (What
+  // `.claude` holds, walked by the hook.)
   const organ = { "/w": [".claude", "src"], [guardedContentsKey("/w/.claude")]: ["settings.json"] };
   for (const command of [
     "find . -delete",
@@ -1860,8 +1858,7 @@ test("lead ruling L62013 for the parents rule: a parent takes the classes of the
     ["mkdir -p .", "files.write.workspace"],
     ["touch .", "files.write.workspace"],
     ["git add .", "vcs.commit.branch"],
-    // Lead ruling L62435 (S7): a find a name test narrows is not a delete of
-    // everything below.
+    // A find a name test narrows is not a delete of everything below.
     ["find . -name '*.pyc' -delete", "files.delete.out_of_scope"],
   ] as const) {
     assert.deepEqual(withListing(command, organ), [main], command);
@@ -1958,8 +1955,7 @@ test("cost (L62090): a word already judged on a line is not walked again, and st
   // budget the line answers `log.mutate`, exactly where the repeated walks did.
   const rsync = (k: number): string => `rsync -aR ${"s/*/./a* ".repeat(k)}d*/`;
   const cp = (k: number): string => `cp ${"s/*.json ".repeat(k)}d*/`;
-  // `a*` may be `APPROVAL.md` and `AGENTS.md`: each class is judged (#682's
-  // reader; review-b N1 at bcb1be08).
+  // `a*` may be `APPROVAL.md` and `AGENTS.md`: each class is judged (#682's reader).
   assert.deepEqual(classesOf(rsync(1)).sort(), ["network.call", "policy.core", "policy.edit"]);
   assert.deepEqual(classesOf(rsync(1000)).sort(), ["network.call", "policy.core", "policy.edit"]);
   // Past the budget the landing answers `log.mutate` and `policy.core`
@@ -2004,11 +2000,10 @@ test("automated security review of 79150dc4: every protected class a line writes
 });
 
 // ---------------------------------------------------------------------------
-// Lead ruling L62319 (keeping L61206), after main's #700: zsh's `>!`, `>>!`
-// and `>&!` are read at the word zsh writes where that word IS the file zsh
-// writes (zsh 5.9, `zsh -f -c`, run in a scratch folder for each form), and
-// the file bash writes (`!` or `!word`) rides beside. Every form zsh reads
-// otherwise keeps main's refusal.
+// After main's #700, zsh's `>!`, `>>!` and `>&!` are read at the word zsh
+// writes where that word IS the file zsh writes (zsh 5.9, `zsh -f -c`, run in a
+// scratch folder for each form), and the file bash writes (`!` or `!word`)
+// rides beside. Every form zsh reads otherwise keeps main's refusal.
 // ---------------------------------------------------------------------------
 
 /** Each target, its protected-path entries, and the class zsh's write of it has. */
@@ -2079,7 +2074,7 @@ test("lead ruling L62319: a zsh clobber form zsh does not read as the next word 
     // zsh decodes `$'…'`; this lexer reads `$T` (as it does after `>`).
     "echo x >!$'T'",
     "echo x >>! $'T'",
-    // Main refused these before #700, and they stay refused (L61926).
+    // Main refused these before #700, and they stay refused.
     "echo x >>| T",
     "echo x >&| T",
     "echo x >>&! T",
@@ -2114,8 +2109,8 @@ function mainClasses(command: string, globDisk?: Parameters<typeof classifyComma
 
 test("lead ruling L62435 (S6): a chmod of a word the text cannot read keeps main's class, with or without -R", () => {
   const disk = { cwd: "/w", home: "/h", listings: new Map<string, readonly string[]>(Object.entries({ "/w": [".claude", "scripts"], "/w/scripts": ["run.sh"], ...realpaths("/w", "/h", "/w/scripts") })) };
-  // Lead ruling L62511 (S-D): `chmod -R 755 "$OUT"` (in this list before) is a
-  // recursive chmod of an unreadable word: policy.core, below.
+  // `chmod -R 755 "$OUT"` (in this list before) is a recursive chmod of an
+  // unreadable word: policy.core, below.
   for (const command of ['chmod +x "$f"', "chmod +x ./$NAME", "chmod u+x $1", "chmod 755 $DIR", "chmod +x $SCRIPT", "chmod +x scripts/$NAME"]) {
     assert.deepEqual(classesOf(command), mainClasses(command), `${command} (pure)`);
     const withDiskClasses = classifyCommand(command, [], { globDisk: disk });
@@ -2127,8 +2122,8 @@ test("lead ruling L62435 (S6): a chmod of a word the text cannot read keeps main
   for (const command of ["chmod 000 .", "chmod 000 ..", "chmod 000 ~"]) {
     assert.ok(classesOf(command).includes("policy.core"), command);
   }
-  // Lead ruling L62511 (S-D): a recursive chmod reads an unreadable word as a
-  // parent may be, alone too; `$X/dist` names something below it, as on main.
+  // A recursive chmod reads an unreadable word as a parent may be, alone too;
+  // `$X/dist` names something below it, as on main.
   for (const command of ["chmod -R 000 $X", 'chmod -R 000 "$X"', "chmod -R -w $X", 'chmod -R 755 "$OUT"', 'chmod -R u+w "$DIR"', "chmod -R 000 $X/", "(B=src); chmod -R 000 ./$B", "chmod --recursive 000 $X", "chmod -Rv 000 $X"]) {
     assert.ok(classesOf(command).includes("policy.core"), `${command} (pure)`);
     const withDiskClasses = classifyCommand(command, [], { globDisk: disk });
@@ -2142,10 +2137,10 @@ test("lead ruling L62435 (S6): a chmod of a word the text cannot read keeps main
 });
 
 test("lead ruling L62435 (S7): a find a name test narrows, and an ordinary variable alone or below a place that holds no workspace, keep main's class", () => {
-  // What `.claude` holds, as the hook walks it (lead ruling L62511, S-C).
+  // What `.claude` holds, as the hook walks it.
   const organ = { "/": ["w", "h"], "/w": [".claude", "src"], "/h": [], [guardedContentsKey("/w/.claude")]: ["settings.json", "agents", "a.md"], ...realpaths("/w", "/h") };
-  // A plain name narrows only by a listing (L62511, S-C): with none, strict;
-  // a junk name is read as `*.tmp` is (L62546): main's class, as before L62511.
+  // A plain name narrows only by a listing: with none, strict; a junk name is
+  // read as `*.tmp` is: main's class, as before.
   assert.ok(classesOf("find . -name x.js -delete").includes("policy.core"));
   for (const command of ["find . -name .DS_Store -delete", "find . -iname .ds_store -delete", "find . -name Thumbs.db -delete", "find . -name desktop.ini -delete", "find . -name '._*' -delete"]) {
     assert.deepEqual(classesOf(command), mainClasses(command), `${command} (pure)`);
@@ -2236,9 +2231,9 @@ test("lead ruling L62435 (S7): a find a name test narrows, and an ordinary varia
     assert.deepEqual(classesOf(command), mainClasses(command), `${command} (pure)`);
     assert.deepEqual(withListing(command, tmp), ["files.delete.out_of_scope"], `${command} (listing)`);
   }
-  // Lead ruling L62568 (build-6, spliced words): `v$A.$B` may be `v…/.git`
-  // (B=`git`, A ending in `/`): an unread part counts as any text, `/`
-  // included, and the literal `.` takes part. Main's class rides beside.
+  // Spliced words: `v$A.$B` may be `v…/.git` (B=`git`, A ending in `/`): an
+  // unread part counts as any text, `/` included, and the literal `.` takes
+  // part. Main's class rides beside.
   {
     const spliced = classesOf("rm -rf v$A.$B");
     for (const cls of ["vcs.history.rewrite", ...mainClasses("rm -rf v$A.$B")]) assert.ok(spliced.includes(cls), `rm -rf v$A.$B: ${spliced.join(",")}`);
@@ -2299,8 +2294,8 @@ test("lead ruling L62435 (S7): a variable the line itself sets is read as what i
     const result = classifyCommand(command);
     assert.ok(!result.ok || result.classes.includes("policy.core"), `${command} -> ${result.ok ? result.classes.join(",") : result.code}`);
   }
-  // Lead ruling L62511 (S-A): an assigned organ name takes the organ's class,
-  // as the word spelled so does; an ordinary name keeps main's class.
+  // An assigned organ name takes the organ's class, as the word spelled so
+  // does; an ordinary name keeps main's class.
   assert.ok(classesOf("D=.claude; rm -rf $D").includes("policy.core"));
   for (const command of ["X=dist; rm -rf $X", "printf -v d dist; rm -rf $d", "OUT=dist; rm -rf $OUT", "D=build; T=$D/tmp; rm -rf $T"]) {
     assert.deepEqual(classesOf(command), mainClasses(command), command);
@@ -2326,8 +2321,8 @@ test("lead ruling L62435 (S7): a variable the line itself sets is read as what i
     assert.equal(classifyCommand(command).ok, false, command);
     assert.equal(classifyCommandWithMainRules(command).ok, false, command);
   }
-  // `$@` and `$*` alone are unknown: main's class (lead ruling L62435);
-  // `$_` is strict (security review of the fold, 27, below).
+  // `$@` and `$*` alone are unknown: main's class; `$_` is strict (security
+  // review of the fold, 27, below).
   for (const command of ['rm -rf "$@"', "rm -rf $*"]) {
     assert.deepEqual(classesOf(command), mainClasses(command), command);
   }
@@ -2422,7 +2417,7 @@ test("lead ruling L62435 (S5): rsync --delete onto a parent is a recursive delet
     assert.ok(classes.includes("network.call"), `${command} -> ${classes.join(",")}`);
   }
   leads(withListing("rsync -a --delete /tmp/empty/ ./", organ), "policy.core");
-  // `~` holding `.hermes`: its folder classes ride beside (L62013).
+  // `~` holding `.hermes`: its folder classes ride beside.
   assert.equal(withListing("rsync -a --delete /tmp/empty/ ~/", organ)[0], "policy.core");
   assert.deepEqual(withListing("rsync -a --delete /tmp/empty/ ./", { "/w": ["src"], ...realpaths("/w", "/h") }), ["network.call"]);
   // A destination that is not a parent, one the text cannot read alone, a
@@ -2590,7 +2585,7 @@ test("lead ruling L62511: an assigned guarded name, `${X:=…}`, a find that rea
     return result.classes;
   };
   const guardedOnly = (classes: readonly string[]): string[] => classes.filter((cls) => !cls.startsWith("files.") && !cls.startsWith("read.")).sort();
-  // S-A: each assigned reading that names a guarded target carries that target's classes, as the literal word does.
+  // Each assigned reading that names a guarded target carries that target's classes, as the literal word does.
   for (const [assigned, literal] of [
     ["D=.claude; rm -rf $D", "rm -rf .claude"],
     ["D=.github; rm -rf $D", "rm -rf .github"],
@@ -2609,13 +2604,13 @@ test("lead ruling L62511: an assigned guarded name, `${X:=…}`, a find that rea
     for (const cls of guardedOnly(run(literal))) assert.ok(got.includes(cls), `${assigned} -> ${got.join(",")} lacks ${cls} (${literal})`);
   }
   for (const command of ["OUT=dist; rm -rf $OUT", "D=build; T=$D/tmp; rm -rf $T"]) assert.deepEqual(guardedOnly(run(command)), [], command);
-  // S-B: the assigning operators bind the name on the line.
+  // The assigning operators bind the name on the line.
   for (const command of ["echo ${X:=..}; rm -rf ./$X", "ls ${X:=..} && rm -rf $X", "echo ${X=..}; rm -rf $X", "echo ${X:=/}; rm -rf $X/", "echo ${X:=~}; rm -rf $X", "cat ${X:=..}/f; rm -rf $X", "echo ${X:=$Y}; rm -rf $X"]) {
     assert.ok(run(command).includes("policy.core"), command);
     assert.ok(classesOf(command).includes("policy.core"), `${command} (pure)`);
   }
   assert.deepEqual(guardedOnly(run("echo ${X:=dist}; rm -rf $X")), []);
-  // S-C: a narrowed find takes the class of each guarded folder its names may reach inside.
+  // A narrowed find takes the class of each guarded folder its names may reach inside.
   for (const [command, cls] of [
     ["find . -name x.js -delete", "policy.core"],
     ["find . -name 'x.*' -delete", "policy.core"],
@@ -2640,7 +2635,7 @@ test("lead ruling L62511: an assigned guarded name, `${X:=…}`, a find that rea
   for (const command of ["find . -name '*.js' -delete", "find . -name '*.py' -delete", "find . -name '*.txt' -delete", "find . -name x.tmp -delete", "find . -name 'x.*' -delete"]) {
     assert.ok(classesOf(command).includes("policy.core"), `${command} (pure)`);
   }
-  // S-C in a real checkout: `.git/objects` is judged by git's own name shapes,
+  // In a real checkout: `.git/objects` is judged by git's own name shapes,
   // the rest of `.git` by its walk; a walk cut short falls back, for that
   // folder, to the rule used with no listing.
   const checkout = { ...tree, [guardedContentsKey("/w/.git")]: ["HEAD", "config", "objects", "refs", "heads", "main", "hooks", "pre-commit.sample"] };
@@ -2653,7 +2648,7 @@ test("lead ruling L62511: an assigned guarded name, `${X:=…}`, a find that rea
   const cut = { ...checkout, [guardedContentsKey("/w/.claude")]: [GUARDED_WALK_CUT, "settings.json"] };
   for (const command of ["find . -name '*.tmp' -delete", "find . -name '*.pyc' -delete"]) assert.deepEqual(run(command, cut), ["files.delete.out_of_scope"], `${command} (cut)`);
   for (const command of ["find . -name 'x.*' -delete", "find . -name x.js -delete", "find . -name '*.json' -delete"]) assert.ok(run(command, cut).includes("policy.core"), `${command} (cut)`);
-  // Lead ruling L62546: a junk name is read as `*.tmp` is: not reached past a
+  // A junk name is read as `*.tmp` is: not reached past a
   // cut, strict where a full walk shows that name inside a guarded folder.
   for (const command of ["find . -name .DS_Store -delete", "find . -name Thumbs.db -delete", "find . -name '._*' -delete"]) assert.deepEqual(run(command, cut), ["files.delete.out_of_scope"], `${command} (cut)`);
   const junkInside = { ...checkout, [guardedContentsKey("/w/.claude")]: ["settings.json", ".DS_Store", "._a.md"] };
@@ -2661,13 +2656,13 @@ test("lead ruling L62511: an assigned guarded name, `${X:=…}`, a find that rea
   const gitCut = { ...checkout, [guardedContentsKey("/w/.git")]: [GUARDED_WALK_CUT, "HEAD", "objects"] };
   assert.deepEqual(run("find . -name '*.tmp' -delete", gitCut), ["files.delete.out_of_scope"]);
   for (const command of ["find . -name '*.lock' -delete", "find . -name '*.orig' -delete", "find . -name x.tmp -delete"]) assert.ok(run(command, gitCut).includes("vcs.history.rewrite"), `${command} (.git cut)`);
-  // Coordinator's B: a credential source synced with --delete onto a parent
+  // A credential source synced with --delete onto a parent
   // carries the credential class and the parent's classes; a copy INTO a
   // parent is not a parents-rule verb (main's credential answer).
   const synced = run("rsync -a --delete .approval/env ./");
   for (const cls of ["account.credential", "policy.core", "log.mutate", "vcs.history.rewrite"]) assert.ok(synced.includes(cls), `${synced.join(",")} lacks ${cls}`);
   assert.deepEqual(run("cp .approval/env .."), mainClasses("cp .approval/env .."));
-  // S-E part 2: `.git` alone below a moved parent rides beside policy.core.
+  // `.git` alone below a moved parent rides beside policy.core.
   const gitOnly = { "/": ["w", "h"], "/w": [".git", "src"], "/h": [], ...realpaths("/w", "/h") };
   const moved = run('mv "$PWD" /tmp/zz', gitOnly);
   assert.ok(moved.includes("policy.core") && moved.includes("vcs.history.rewrite"), moved.join(","));

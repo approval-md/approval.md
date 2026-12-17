@@ -147,7 +147,7 @@ export function pairReading(first: number, command: string, run: (text: string) 
 }
 
 /**
- * A {@link PairReading} of any work (#720's fold of review-a's read): the
+ * A {@link PairReading} of any work (#720's fold): the
  * line's first call, already timed (`first`, its call k = 0), then two more
  * (`line(1)`, `line(2)`) beside three readings of its control (`control(0)`
  * to `control(2)`), the control first each round, as {@link pairReading}
@@ -219,7 +219,7 @@ export function leastOfThree(first: number, again: (k: number) => number): { cal
 export const SPELLINGS = "pqrstuvjklmn";
 
 /**
- * The letter a line's `k`-th call spells (#720's fold of review-a's N2): `first`,
+ * The letter a line's `k`-th call spells (#720's fold): `first`,
  * the letter the line has as written, for k = 0, and another letter for each
  * further k. A cell judged on the least of several calls reads a distinct
  * spelling on each, the same shape and length, so a cost paid only on the

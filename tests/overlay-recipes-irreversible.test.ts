@@ -1,7 +1,6 @@
 /**
  * The NEW-CALLS check learns core's `approval propose --irreversible`
- * (APRV-537, the For Kicks card build; lead ruling "RULED build-4's For Kicks
- * page 9a55e501", point 3).
+ * (APRV-537, the For Kicks card build).
  *
  * With the flag, core resolves a propose's class with SPEC.md §7's floor, so
  * every cell but human-only answers `requested` and core's renderer draws the

@@ -47,7 +47,7 @@ interface Run {
   stderr: string;
 }
 
-/** A configured Hermes home the CLI child is given (review-b S3); none by default. */
+/** A configured Hermes home the CLI child is given; none by default. */
 let childHermesHome: string | null = null;
 
 function runCli(args: string[], cwd: string, input: string, home: string): Run {
@@ -471,7 +471,7 @@ test("APRV-524 classifyForHook siblings: an unset home variable, a quoted backsl
 });
 
 // ---------------------------------------------------------------------------
-// review-b M1: a substitution that is NOT the whole last component
+// M1: a substitution that is NOT the whole last component
 // ---------------------------------------------------------------------------
 
 const APPROVAL_DIR = [".", "approval"].join("");
@@ -479,8 +479,8 @@ const APPROVAL_DIR = [".", "approval"].join("");
 const EMPTY = substitution("true");
 
 /**
- * The lab with every directory review-b names as holding credentials, built in
- * the scratch directory (never under the real HOME): a profile home, a home's
+ * The lab with every directory named as holding credentials, built in the
+ * scratch directory (never under the real HOME): a profile home, a home's
  * `approval/`, an approval home with its `keys/`, a configured home not named
  * `.hermes`, two directories under the home that hold a credential file without
  * being a home (the disk rule's own case), and an ordinary one beside them.
@@ -512,7 +512,7 @@ function credentialLab(): {
 }
 
 /**
- * Review-b's three M1 shapes, under `root` (the directory that holds the Hermes
+ * The three M1 shapes, under `root` (the directory that holds the Hermes
  * home): each word, read with the substitution empty, names a directory that
  * holds credentials. The last row is the relative form, read from `root`.
  */
@@ -544,7 +544,7 @@ const m1Controls = (root: string): readonly string[] => {
   return [at(EMPTY, "notes"), at(["notes", EMPTY].join("")), at(["no", "*", "s"].join(""), EMPTY), [".", EMPTY, "notes"].join("/")];
 };
 
-/** Review-b's recursive readers: the four git readers, grep -r, rg, tar and a directory copy. */
+/** The recursive readers: the four git readers, grep -r, rg, tar and a directory copy. */
 const RECURSIVE_READERS: ReadonlyArray<(word: string) => string> = [
   ...GIT_READERS,
   (word) => ["grep", "-r", "x", word].join(" "),
@@ -554,9 +554,9 @@ const RECURSIVE_READERS: ReadonlyArray<(word: string) => string> = [
 ];
 
 /**
- * The L11340 class proper (the substitution as the whole last component) under
+ * The class proper (the substitution as the whole last component) under
  * the directories no adapter row used before: an approval home, a profile home
- * and a configured home not named `.hermes` (review-b S3).
+ * and a configured home not named `.hermes`.
  */
 const properWords = (root: string): readonly string[] => {
   const at = (...parts: string[]): string => [root, ...parts].join("/");

@@ -1,9 +1,8 @@
 /**
- * A package's tool spelled into node_modules/.bin (the lead's ruling and bar
- * on node_modules/.bin, on top of L67606).
+ * A package's tool spelled into node_modules/.bin.
  *
- * Under L67606 every relative slash command word is the script it is, which
- * made `node_modules/.bin/eslint` (allowed on main as eslint) a refusal. The
+ * Every relative slash command word is the script it is, which made
+ * `node_modules/.bin/eslint` (allowed on main as eslint) a refusal. The
  * ruling and its bar: a RELATIVE word spelled `[./]<dirs>/node_modules/.bin/
  * <name>`, with no `..`, is a package's tool. A name the workspace-tool row
  * holds (tsc, eslint, vitest, oxlint, tsx and kin) answers as main answers it,

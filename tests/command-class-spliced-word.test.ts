@@ -1,6 +1,5 @@
 /**
- * An unread part spliced into a guarded name (lead ruling CLAIMS L62568, on
- * review-b's FINDING L61530 and build-1's S on #682).
+ * An unread part spliced into a guarded name.
  *
  * `echo x > APPROVAL$E.md` writes the policy file when E is empty, and on main
  * 48787b8f it was a workspace write; so were `.claude$S/settings.json`,
@@ -18,7 +17,7 @@
  * `./$X`, `$D/notes.md` and `$D/env` (as `.approval/notes.md` and
  * `.approval/env`, both the gate's folder) and `out/$F` (as `out/APPROVAL.md`)
  * keep main's answer. Reads: a word that could be a credential file asks the
- * credential's class (L62542, "for writes AND reads").
+ * credential's class ("for writes AND reads").
  *
  * Pure: classifyCommand only, no disk, except the hook checks.
  */
@@ -136,7 +135,7 @@ test("the edge: a word whose guarded reading needs no literal text keeps main's 
 });
 
 test("round two: a `.` in a component is literal text, and a directory with literal text in it is matched as any part", () => {
-  // Lead's rule (L62568): an unread part counts as `*`, `/` included, and any
+  // The rule: an unread part counts as `*`, `/` included, and any
   // possible match asks. `.$X` may be `.approval`; `.github/$W/ci.yml` may be
   // `.github/workflows/ci.yml`; `$D/log/x.txt` may be `.approval/log/x.txt`.
   for (const command of [
@@ -199,8 +198,8 @@ test("round two (L62542, for reads too): a word that could be a credential file 
     assert.deepEqual(classesOf(command), mainClasses(command), command);
   }
   // A `$` the shell reads as text (single-quoted, escaped, in a dollar quote)
-  // is text: the lexed word carries where each sits (coordinator, round two:
-  // `'A$B'`), so a file named `.approval/$F` is that file, as main reads it.
+  // is text: the lexed word carries where each sits (`'A$B'`), so a file
+  // named `.approval/$F` is that file, as main reads it.
   for (const command of ["cat '.approval/$F'", "cat .approval/\\$F", 'cat ".approval/\\$F"', "cat < '.approval/$F'", "cat $'.approval/$F'"]) {
     assert.deepEqual(classesOf(command), mainClasses(command), command);
   }
@@ -292,7 +291,7 @@ test("round two (coordinator, `'A$B'`): a `$` the shell reads as text is the lex
   // the word's literal positions would mark other `$`s there (a real `$X` read
   // as text, a quoted `$` read as a parameter), so that reading takes none.
   // `A` may hold `.approval/log/`; `$X` may be empty beside `.git`.
-  // (The second lane's survivor patch for E3.)
+  // (A surviving mutant's patch for E3.)
   assert.ok(classesOf("echo x > ${A:-}'$X'/APP$XROVAL.md").includes("log.mutate"));
   assert.ok(classesOf("echo x > ${A:-.approval/}\\$abcde$X.git/config").includes("vcs.history.rewrite"));
 });
@@ -491,8 +490,8 @@ test("cost: a word of 3,000 unread parts is bounded, and past the bound could be
   // A 100 KB literal component beside an unread part costs a scan, not a walk.
   // One cold call sat at its bound on CI's runner (0.405 of 0.4, run
   // 45640084358; 0.19 to 0.26 s on a laptop, most of it the first call's
-  // compile). So each line is timed as the walked-once cases are (lead ruling
-  // L63127): back to back with a control of the same size, the order turning,
+  // compile). So each line is timed as the walked-once cases are: back to
+  // back with a control of the same size, the order turning,
   // 21 pairs. The median call stays under the same 0.4 bound, and the median
   // ratio to the control is bounded too. Measured on a laptop: the escapes
   // line 1.11 (node 26) and 1.40 (node 20) of the same line with `\n`; the

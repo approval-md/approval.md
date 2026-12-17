@@ -302,14 +302,14 @@ test("a megabyte of path costs what a megabyte costs: the walks are linear", { s
   // 32, under 44. The bound is unchanged; since #720 the reading is the
   // least of three calls, because one cold call read up to three times a
   // warm one and reddened unchanged code on slow runners. Each call reads a
-  // spelling of its own (review-a's N2 on #720: the first component's letter
-  // changed, the same length), so a cost paid only on a path's first reading
-  // is paid by every call.
-  // It stays on its fixed 10 after #720's fold (the seat's ruling, run
-  // 46176883329): its ratio to itself at a thirty-second read 57 to 102 on CI
-  // under node 22, and 90.7 under node 20 against 32 under node 26 on one
-  // laptop. So no R is both three times CI's largest on both node versions
-  // and under half the square's 1,024. CI read the cell at 1.21 to 2.60 CPU s
+  // spelling of its own (the first component's letter changed, the same
+  // length), so a cost paid only on a path's first reading is paid by every
+  // call.
+  // It stays on its fixed 10 after #720's fold (run 46176883329): its ratio
+  // to itself at a thirty-second read 57 to 102 on CI under node 22, and 90.7
+  // under node 20 against 32 under node 26 on one laptop. So no R is both
+  // three times CI's largest on both node versions and under half the
+  // square's 1,024. CI read the cell at 1.21 to 2.60 CPU s
   // of 10 on the least of three (runs 46152103873, 46166848833, 46176883329).
   const megabyteSpelled = (size: number, k: number): string => join(root, k === 0 ? deep(size, "b/") : `${spelling("b", k)}/${deep(size - 2, "b/")}`);
   assert.equal(megabyteSpelled(1024 * 1024, 0), join(root, megabyte));
@@ -481,10 +481,9 @@ test("through the real hook, a call it cannot read inside its deadline is refuse
 });
 
 test("through the real hook, the two worst patterns found so far are answered inside the deadline: 400 stars, and ten stars with a letter between them", { skip }, () => {
-  // Review-b's findings (lead RULED L61849 and L61857). A pattern matcher
-  // that backtracks tries every way of sharing a name between the stars:
-  // 441 bytes of stars in a row, or 24 bytes of `*a` against one file named
-  // sixty a's, are minutes of matching.
+  // A pattern matcher that backtracks tries every way of sharing a name
+  // between the stars: 441 bytes of stars in a row, or 24 bytes of `*a`
+  // against one file named sixty a's, are minutes of matching.
   const dir = lab();
   writeFileSync(join(dir, "a".repeat(60)), "");
   const stars = `git push --force && echo x > "$(echo .${"*".repeat(400)}x)"`;
@@ -643,8 +642,8 @@ function eventFile(dir: string, command: string): string {
 const SLOW_BY_SIZE = `cat ${"notes/a.txt ".repeat(60_000)}`;
 
 test("a stated ceiling sets the read's deadline with a window open as with it closed", { skip }, () => {
-  // Review of ab74cfbb (codex, CLAIMS L62004): the open-window path read the
-  // call under the default 15 s whatever `--harness-cap` said. Under a 2 s
+  // The open-window path read the call under the default 15 s whatever
+  // `--harness-cap` said. Under a 2 s
   // ceiling the read has 500 ms. The line takes seconds, so each path must
   // refuse it at 500 ms; a path that has 15 s reads it and answers otherwise.
   const dir = lab();
@@ -723,8 +722,8 @@ test("what an embedding caller has left of the ceiling sets the read's deadline,
 });
 
 test("through the real hook, a read of seconds is timed by the real clock, and the wait that follows is the shortened one", { skip }, () => {
-  // Review of ab74cfbb (review-b, CLAIMS L62017): the wait test below owns the
-  // clock, so nothing held the clock every real caller gets. With that clock
+  // The wait test below owns the clock, so nothing held the clock every real
+  // caller gets. With that clock
   // stopped the read always "took" nothing, and a long read plus a whole wait
   // outran the harness again. Here nothing is supplied: the real CLI, a call
   // that waits for a human (the POST), and a read of seconds.

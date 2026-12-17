@@ -4,7 +4,7 @@
  *
  * The pure half, as `core/read-scope.ts` is the pure half of the read scope:
  * the two class names, the guarded list, the roots arithmetic, the opt-in rule
- * and the four decisions the lead ruled on, each behind ONE named constant so a
+ * and the four decisions, each behind ONE named constant so a
  * different ruling is a small change. It touches no disk and reads no
  * environment. The impure half (resolving a word the way the shell would,
  * landing it on the disk in both readings, expanding a glob) lives in
@@ -42,7 +42,7 @@ export const WRITE_GUARDED_CLASS = "files.write.guarded";
  */
 export const WRITE_GUARDED_MINIMUM = "manual" as const;
 
-/** The shipped default for {@link WRITE_OUT_OF_SCOPE_CLASS} (point 4: Carter said yes). */
+/** The shipped default for {@link WRITE_OUT_OF_SCOPE_CLASS}. */
 export const WRITE_OUT_OF_SCOPE_SHIPPED_AUTONOMY = "supervised-retro" as const;
 
 // ---------------------------------------------------------------------------
@@ -50,17 +50,17 @@ export const WRITE_OUT_OF_SCOPE_SHIPPED_AUTONOMY = "supervised-retro" as const;
 // ---------------------------------------------------------------------------
 
 /**
- * Decision A (review-b's N1) is not built (coordinator, 23 Nov): a row main
- * already tightens to `files.delete.out_of_scope` keeps exactly that class
- * under every policy, so `cp a ../x` and `echo x > ../x` still differ.
+ * Decision A is not built: a row main already tightens to
+ * `files.delete.out_of_scope` keeps exactly that class under every policy, so
+ * `cp a ../x` and `echo x > ../x` still differ.
  */
 
 /**
- * The tree rule's one trade (coordinator, third review of d3bd1c1b, point 3):
- * a tree written AT a directory that holds a checkout (`.git` there on the
- * disk) can lay down its hooks folder, so the write is guarded. Strict as
- * built; `false` drops only this disk check (the always-listed places under a
- * landing still count). The corpus cost is in the hand-back.
+ * The tree rule's one trade: a tree written AT a directory that holds a
+ * checkout (`.git` there on the disk) can lay down its hooks folder, so the
+ * write is guarded. Strict as built; `false` drops only this disk check (the
+ * always-listed places under a landing still count). The corpus cost is in the
+ * hand-back.
  */
 export const TREE_AT_A_CHECKOUT_IS_GUARDED: boolean = true;
 
@@ -72,15 +72,15 @@ export const TREE_AT_A_CHECKOUT_IS_GUARDED: boolean = true;
 export const DECISION_B_UNREADABLE_CLASS: string = WRITE_GUARDED_CLASS;
 
 /**
- * Decision D (review-b's N2), as recommended: an overwrite of an existing file
- * outside the roots is not special; it takes {@link WRITE_OUT_OF_SCOPE_CLASS}
- * like any other out-of-scope write. The other ruling (`true`) makes it
+ * Decision D, as recommended: an overwrite of an existing file outside the
+ * roots is not special; it takes {@link WRITE_OUT_OF_SCOPE_CLASS} like any
+ * other out-of-scope write. The other ruling (`true`) makes it
  * {@link WRITE_GUARDED_CLASS}.
  */
 export const DECISION_D_OVERWRITE_IS_GUARDED = false;
 
 /**
- * Decision E (codex), as recommended: an open gate window treats
+ * Decision E, as recommended: an open gate window treats
  * {@link WRITE_GUARDED_CLASS} as it treats any `manual` class: it lets it
  * through with a bypass record. The other ruling, `"refuse"`, keeps a card
  * even inside a window (`src/cli/hook.ts`, the bypass path).
@@ -162,14 +162,14 @@ export const GUARDED_HOME_ENTRIES: readonly GuardedEntry[] = [
   { name: "~/.bash_profile", segments: [".bash_profile"] },
   { name: "~/.profile", segments: [".profile"] },
   { name: "~/.config/fish", segments: [".config", "fish"] },
-  // login and logout files (lead, N3)
+  // login and logout files
   { name: "~/.zlogout", segments: [".zlogout"] },
   { name: "~/.bash_login", segments: [".bash_login"] },
   { name: "~/.bash_logout", segments: [".bash_logout"] },
   // launch agents and daemons
   { name: "~/Library/LaunchAgents", segments: ["Library", "LaunchAgents"] },
   { name: "~/Library/LaunchDaemons", segments: ["Library", "LaunchDaemons"] },
-  // Linux's user services, its launch agents (N3)
+  // Linux's user services, its launch agents
   { name: "~/.config/systemd/user", segments: [".config", "systemd", "user"] },
   // global git config
   { name: "~/.gitconfig", segments: [".gitconfig"] },
@@ -187,7 +187,7 @@ export const GUARDED_HOME_ENTRIES: readonly GuardedEntry[] = [
   { name: "~/.kube", segments: [".kube"] },
   { name: "~/.gnupg", segments: [".gnupg"] },
   // npm's per-user config: a registry token, and `script-shell` or
-  // `node-options` that run code at every npm script (N3)
+  // `node-options` that run code at every npm script
   { name: "~/.npmrc", segments: [".npmrc"] },
   // Claude Code's per-user file: its `mcpServers` entries launch commands.
   { name: "~/.claude.json", segments: [".claude.json"] },
@@ -205,7 +205,7 @@ export function isClaudeConfigFolderName(folded: string): boolean {
 
 /**
  * The name a note reports for a file a Claude Code settings file names as a
- * hook command (S2). The list of such files is read from the disk by the hook
+ * hook command. The list of such files is read from the disk by the hook
  * (`src/cli/hook.ts`, `namedHookScripts`), not kept here.
  */
 export const HOOK_SCRIPT_ENTRY = "a hook script the settings name";
@@ -217,11 +217,11 @@ export const GIT_CONFIG_ENTRY = "a git config file";
 export const CLAUDE_CONFIG_FOLDER_ENTRY = "a Claude Code config folder";
 
 /**
- * The name a note reports for a config folder's `plugins` tree (seat ruling
- * on the review of 8cd41612): plugin content is code and configuration that
- * runs (hooks, scripts, `.mcp.json`, manifests, `installed_plugins.json`,
- * `known_marketplaces.json`), and Claude Code installs plugins itself, not
- * through the agent's tools, so the whole tree is guarded.
+ * The name a note reports for a config folder's `plugins` tree: plugin content
+ * is code and configuration that runs (hooks, scripts, `.mcp.json`, manifests,
+ * `installed_plugins.json`, `known_marketplaces.json`), and Claude Code
+ * installs plugins itself, not through the agent's tools, so the whole tree is
+ * guarded.
  */
 export const CLAUDE_PLUGINS_FOLDER_ENTRY = "a Claude Code plugins folder";
 
@@ -313,15 +313,16 @@ function foldedWant(segment: string): string {
  * another user's home. A git hooks folder is a `.git/hooks` pair of segments
  * anywhere, and a Claude Code hooks folder a `.claude/hooks` pair anywhere: a
  * write into either lays down code that runs without being asked for again
- * (lead, CLAIMS L62013: `.claude/hooks` was unguarded, as on main). Every name compares through {@link foldFileName}, so `~/.SSH` and
- * `/ETC/hosts` are the guarded places on a volume that folds case.
+ * (`.claude/hooks` was unguarded, as on main). Every name compares through
+ * {@link foldFileName}, so `~/.SSH` and `/ETC/hosts` are the guarded places on
+ * a volume that folds case.
  *
- * Claude Code's config folders (lead, CLAIMS L62289, S2): a `.claude-<suffix>`
- * segment counts as `.claude` does for the hooks pair, and a config folder's
- * `plugins` pair guards that whole tree. `configDirs` is every spelling
- * of the folder `$CLAUDE_CONFIG_DIR` names (as given and resolved), whatever it
- * is called; under it, and under `~/.claude` and `~/.claude-<suffix>`, the
- * places {@link configFolderEntryOf} lists are guarded.
+ * Claude Code's config folders: a `.claude-<suffix>` segment counts as
+ * `.claude` does for the hooks pair, and a config folder's `plugins` pair
+ * guards that whole tree. `configDirs` is every spelling of the folder
+ * `$CLAUDE_CONFIG_DIR` names (as given and resolved), whatever it is called;
+ * under it, and under `~/.claude` and `~/.claude-<suffix>`, the places
+ * {@link configFolderEntryOf} lists are guarded.
  */
 export function guardedEntryOf(path: string, homes: readonly string[], configDirs: readonly string[] = []): string | null {
   const have = segmentsOf(path);
@@ -332,7 +333,7 @@ export function guardedEntryOf(path: string, homes: readonly string[], configDir
     const at = folded[index] as string;
     const next = folded[index + 1] as string;
     if (at === ".git" && next === "hooks") return "a git hooks folder";
-    // A repository's config (N3): `core.hooksPath`, `core.fsmonitor` and the
+    // A repository's config: `core.hooksPath`, `core.fsmonitor` and the
     // like run code. The file itself, as the last segment, and a linked
     // worktree's own `config.worktree`.
     if (at === ".git" && index + 2 === folded.length && (next === "config" || next === "config.worktree")) return GIT_CONFIG_ENTRY;

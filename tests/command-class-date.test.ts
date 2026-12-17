@@ -260,8 +260,8 @@ test("APRV-508: a secret-named variable is a credential touch before the shape i
   // admitted shape for a word the shell still builds), so the credential
   // tier cannot know this program writes nothing, and it fails closed: the
   // variable is reported as an unknown target beside the credential, as
-  // `cp .approval/env $X` reports it (build-1's S2 on #701, the seat's
-  // ruling: a secret-named variable is a word the shell builds like any other).
+  // `cp .approval/env $X` reports it (a secret-named variable is a word the
+  // shell builds like any other).
   const result = classifyCommand("date -d $APPROVAL_TG_TOKEN", []);
   assert.equal(result.ok, true);
   if (!result.ok) return;

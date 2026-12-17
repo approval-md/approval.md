@@ -1,11 +1,10 @@
 /**
- * GLOB-WRITE (#686) cost, three lines with a bound each (lead ruling L62051,
- * review-b A686-FOLD6 S1 and S2). The lead accepted these lines at 2.2 to 4.3
- * times main at 320 KB, under the hook's 60 s, and asked that each be pinned
- * with its own bound: 1.5 times its CPU seconds on CI's runner (the L61975
- * form: a bound set from a measurement, not raised to pass a head).
+ * GLOB-WRITE (#686) cost, three lines with a bound each. These lines were
+ * accepted at 2.2 to 4.3 times main at 320 KB, under the hook's 60 s, each
+ * pinned with its own bound: 1.5 times its CPU seconds on CI's runner (a
+ * bound set from a measurement, not raised to pass a head).
  *
- * Review-b's shapes, at a size that keeps each run a few CPU seconds:
+ * The shapes, at a size that keeps each run a few CPU seconds:
  * - distinct glob sources: `cp .c0*\/x.json .c1*\/x.json …`;
  * - rsync -aR with many distinct sources: `rsync -aR s0/*\/./a* s1/*\/./a* …`;
  * - rm of dot-names: `rm -rf ./*; ` repeated.
@@ -15,8 +14,8 @@
  * `# cost-line: COST686 <name>: <n.nn> CPU s (bound <n.nn>; node <v>)`, so
  * CI's figure can be read again in any run.
  *
- * Since #719 each line is held by a ratio and not by its fixed bound (lead
- * FINDING L66327, as #718 did for hook-glob-cost). The fixed bound judged the
+ * Since #719 each line is held by a ratio and not by its fixed bound (as
+ * #718 did for hook-glob-cost). The fixed bound judged the
  * first, cold reading in the process, and that reading is not steady: on one
  * runner the same `rm` line read 4.58 CPU s cold and 1.91 on its third round,
  * and across runs of unchanged code it read 2.13 to 6.04 against a bound of
@@ -56,22 +55,22 @@ for (const [dir, file] of [[".claude", "settings.json"], [".github/workflows", "
 }
 
 // The old fixed bounds, printed beside each line and no longer asserted (see
-// the header). Each was 1.5 x CI's figure for this line, read from the full gate's node
-// 22 job, shard 2 (`# COST686 <name> cpu_s=` before 945bba1c, `# cost-line:
-// COST686 <name>:` since), as #694 set "many command words". Lead ruling
-// L62051 asked for "1.5 times its CPU seconds on CI's runner": for
-// glob_sources and rm_dot_names that is THIS branch's figure (the
-// reading the lead confirmed for all three lines in L62116), taken
-// at 5cba746b, whose cost on these two lines 945bba1c leaves as it was
-// (locally 0.69 and 0.95 CPU s at 5cba746b, 0.65 and 0.94 at 945bba1c).
+// the header). Each was 1.5 x CI's figure for this line, read from the full
+// gate's node 22 job, shard 2 (`# COST686 <name> cpu_s=` before 945bba1c,
+// `# cost-line: COST686 <name>:` since), as #694 set "many command words".
+// The bar is "1.5 times its CPU seconds on CI's runner": for glob_sources and
+// rm_dot_names that is THIS branch's figure (the reading for all three
+// lines), taken at 5cba746b, whose cost on these two lines 945bba1c leaves as
+// it was (locally 0.69 and 0.95 CPU s at 5cba746b, 0.65 and 0.94 at
+// 945bba1c).
 // Run 45260235850 (#686 at 5cba746b), shard 2: 2.20 CPU s.
 const BOUND_GLOB_SOURCES_S = 1.5 * 2.2;
 // Run 45260235850 (#686 at 5cba746b), shard 2: 3.86 CPU s.
 const BOUND_RM_DOT_NAMES_S = 1.5 * 3.86;
-// rsync_relative: lead ruling L62116 (on L62090 and the ask L62115) accepts
-// the line at 1.5 x its OWN figure on CI's runner: about 10 x main after the
-// repeated walks went (1.5 x main is not reachable without changing what is
-// judged; the PR body has the floor table). A regression still reds: the
+// rsync_relative: the line is accepted at 1.5 x its OWN figure on CI's
+// runner: about 10 x main after the repeated walks went (1.5 x main is not
+// reachable without changing what is judged; the PR body has the floor
+// table). A regression still reds: the
 // repeated walks took about 50 CPU s here.
 // Run 45266363135 (#686 at 38d219e5), shard 2: 5.47 CPU s.
 const BOUND_RSYNC_RELATIVE_S = 1.5 * 5.47;
@@ -207,7 +206,7 @@ test("cost (L62051): distinct glob sources, `cp .c0*/x.json .c1*/x.json …` at 
 });
 
 test("cost (L62090): rsync -aR with many distinct sources, `rsync -aR s0/*/./a* …` at 7 KB", async () => {
-  // 7 KB, where the cost peaked (lead ruling L62090: "an input near 7 KB").
+  // 7 KB, where the cost peaked ("an input near 7 KB").
   // Each source's preserved landing is the last word's `<dest>/a*`: walked
   // again for every source it took about 50 CPU s here; it is judged once now,
   // and the cost grows with the length (no peak) up to the matcher's budget.

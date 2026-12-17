@@ -1,5 +1,5 @@
 /**
- * The box half of the CLASS-DIFF (B-167 fold 1, review-b M-1 and M-2): every
+ * The box half of the CLASS-DIFF (B-167 fold 1): every
  * shipped call goes through a core's REAL `approval hook hermes`, as a Hermes
  * pre_tool_call envelope, in a box-shaped layout, instead of through
  * `classifyForHook` with the inputs a box never has.
@@ -231,7 +231,7 @@ export function summaryFits(summary, tool, input) {
 }
 
 /**
- * Bind one call to the request it opened (fold 3, review-b S-5), never by a
+ * Bind one call to the request it opened (fold 3), never by a
  * task id this runner guesses:
  * - a `hook-timeout` deny names its request keys; each must be among the rows
  *   the call appended to its store, or, when it appended none, in that store (a
@@ -243,7 +243,7 @@ export function summaryFits(summary, tool, input) {
  * then exactly one task, and every action of it this call's. Anything else is
  * `{ error }`. Returns `{ task, classes }`.
  *
- * Fold 5 (review-b N-9): a call that wrote a request of its own binds only to
+ * Fold 5: a call that wrote a request of its own binds only to
  * rows it wrote. Another call with the same command (or the same harness tool)
  * fits the summary check, so without this a deny naming that call's key bound
  * to it. An adoption appends nothing, so it still binds by the named key.
@@ -275,7 +275,7 @@ export function bindRequest({ text, tool, input, span }, requests) {
   if (foreign !== undefined) return { error: `request ${tasks[0]} carries an action of another call (${String(foreign.summary).slice(0, 80)})` };
   const classes = [...new Set(all.map((r) => r.cls).filter((c) => typeof c === "string"))].sort();
   if (classes.length === 0) return { error: `request ${tasks[0]} names no class` };
-  // Fold 6 (review-b N-15): core keys every action `<task>:<cls>` (hook.ts
+  // Fold 6: core keys every action `<task>:<cls>` (hook.ts
   // actionKey; an adopted key is an earlier request's of the same class), so a
   // row whose key is not its own task and class is a core that logged a class
   // other than the one it carded on. decideInBox makes such a card an error.
@@ -284,7 +284,7 @@ export function bindRequest({ text, tool, input, span }, requests) {
 }
 
 /**
- * Environment names the sampling secret may never take (fold 3, review-b N-7):
+ * Environment names the sampling secret may never take (fold 3):
  * the box layout (HOME, HERMES_HOME, APPROVAL_*), what finds and runs node
  * (PATH, NODE_*), and anything not a plain variable name.
  */

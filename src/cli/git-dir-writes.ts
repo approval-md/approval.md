@@ -646,8 +646,7 @@ export function refineGitDirWrites(
   let unknown: string | null = null;
   for (const [index, segment] of result.segments.entries()) {
     // The segment's own text, which leaves out a heredoc's body: read as the
-    // segment it is (review-b's M2 at 3774fdd4), never refused as a heredoc
-    // never terminated and skipped.
+    // segment it is, never refused as a heredoc never terminated and skipped.
     const shapes = classifiedSegmentShapes(segment.text);
     if (shapes === null) continue;
     const before = dirs;
@@ -683,13 +682,13 @@ export function refineGitDirWrites(
     // redirection spelled the same (`sed -n 'w .g*t/x' f > .g*t/x`) is only
     // a shell word.
     const readsOnly = reads || segment.rule === "redirect-write";
-    // #729's name rule (L67634): beside main's reading of a read's script,
-    // the paths a sed or git-output line's name-rule words hold that NAME a
-    // git directory (`.git` as a name, any case; {@link
-    // guardedNameCandidates}), in any class, placed as this pass places a
-    // word (a link). Only a name: a piece like `s/.*/x/` names none (a cd
-    // into `.git` is the classifier's placement). A piece the shell still
-    // computes (a `$`, a backtick, a substitution) is no name: it stays open (N6).
+    // #729's name rule: beside main's reading of a read's script, the paths a
+    // sed or git-output line's name-rule words hold that NAME a git directory
+    // (`.git` as a name, any case; {@link guardedNameCandidates}), in any
+    // class, placed as this pass places a word (a link). Only a name: a piece
+    // like `s/.*/x/` names none (a cd into `.git` is the classifier's
+    // placement). A piece the shell still computes (a `$`, a backtick, a
+    // substitution) is no name: it stays open (N6).
     const sedNames = [
       ...(bin === "sed" && readsOnly ? readWriteTargets(bin, shape.args).filter((word) => word.length > 0) : []),
       ...(bin === "sed" || bin === "git"

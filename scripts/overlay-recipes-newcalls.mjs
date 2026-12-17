@@ -1,6 +1,6 @@
 /**
- * The NEW-CALLS check (B-167N, Carter's ruling; the approval spec;
- * review-b's pre-refute folds P1-P7).
+ * The NEW-CALLS check (B-167N; the approval spec; the pre-refute folds
+ * P1-P7).
  *
  * approval.md must never limit existing functionality OR a new capability.
  * B-167's CLASS-DIFF covers the calls the boxes already run. This covers the
@@ -70,7 +70,7 @@ export const REAL_COLUMNS = ["hermes-home", "home", "workspace"];
 export const DECLARABLE = ["auto", "sampled", "card", "deny", "human-only", "refused"];
 const CELL_DECISIONS = ["auto", "sampled", "card", "human-only", "refused"];
 const DENY = new Set(["human-only", "refused"]);
-/** P1: Carter's ruling, his name. Not any human:<id>. */
+/** P1: Carter's name exactly. Not any human:<id>. */
 export const CARTER = "human:carter";
 /** The fixed sampling secret's variable for the supervised-live cell (P2). Never a real secret. */
 export const SAMPLING_SECRET_ENV = "CLASS_DIFF_SAMPLING_SECRET";

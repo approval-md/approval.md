@@ -403,7 +403,7 @@ test("the same shape under the other effectful rows", () => {
   // GLOB-WRITE (#686, review of 8e1e84ae finding 4): a cp or mv DESTINATION is
   // a path by construction, whitespace and all; one under `.github` is the
   // guarded directory's write, decided by its name.
-  // Main's class rides beside the raise (lead ruling L61926): two segments.
+  // Main's class rides beside the raise: two segments.
   for (const command of [
     `cp a.txt ".github/workflows/pages.yml deploys the site on push to main"`,
     `mv a.txt ".github/workflows/pages.yml deploys the site on push to main"`,

@@ -92,11 +92,10 @@ function oracleSegmentMatches(pattern: string, name: string): boolean {
 
 /**
  * Hold the reader to the oracle: equal, except that a pattern holding `[^`
- * or `[!` may match more (review-b's FINDING on #682: dash reads `^` as a
- * member, so `.gi[^t]` names `.git` there; review-b's M-A on 83f30bdc: an
- * escaped `!` reaches the reader as `[!t]`, a member to every shell; the
- * reader now reads both as any one character, and `[^]`, `[!]` as any
- * name). It still matches every name the oracle matched.
+ * or `[!` may match more (dash reads `^` as a member, so `.gi[^t]` names
+ * `.git` there; an escaped `!` reaches the reader as `[!t]`, a member to
+ * every shell; the reader now reads both as any one character, and `[^]`,
+ * `[!]` as any name). It still matches every name the oracle matched.
  */
 function assertAsOracle(pattern: string, name: string, label: string): boolean {
   const expected = oracleSegmentMatches(pattern, name);
@@ -192,12 +191,11 @@ test("equivalence: globSegmentMatches answers as the old expression on seeded ra
 });
 
 /**
- * Bracket shapes (codex S1 and caveat 2 on #682): malformed and POSIX
- * brackets, `[]...]`, `[!...]`, `[^...]` and reversed ranges, each joined
- * with stars and with one another. Patterns are one to four fragments drawn
- * with a fixed seed; each is tested against a fixed list of names and against
- * two names spelled from the pattern itself, so a literal `[` or `]` is
- * matched as often as it is missed.
+ * Bracket shapes: malformed and POSIX brackets, `[]...]`, `[!...]`, `[^...]`
+ * and reversed ranges, each joined with stars and with one another. Patterns
+ * are one to four fragments drawn with a fixed seed; each is tested against a
+ * fixed list of names and against two names spelled from the pattern itself,
+ * so a literal `[` or `]` is matched as often as it is missed.
  */
 const BRACKET_FRAGMENTS = [
   "*", "**", "?", "[", "[[", "]", "[]", "[]a]", "[]]", "[!a]", "[^a]", "[!]", "[^]]", "[!]a]", "[a-c]", "[c-a]",
@@ -238,13 +236,13 @@ test("negation: `[^...]` names `.git` wherever dash would open it (review-b's FI
   for (const word of [".gi[^t]", ".gi[^a]", ".g[^]i]t", ".gi[^t]/config", "x/.g[^x]t/HEAD"]) {
     assert.equal(mayNameGitDirectory(word), true, word);
   }
-  // A class the old expression could not build stays the strict unknown
-  // (codex on 83f30bdc): `[^z-a]` names `.git`, as it did before.
+  // A class the old expression could not build stays the strict unknown:
+  // `[^z-a]` names `.git`, as it did before.
   assert.equal(globSegmentMatches("[^z-a]", ".git"), true);
   assert.equal(mayNameGitDirectory("[^z-a]"), true);
   assert.equal(mayNameGitDirectory("x/[^z-a]/HEAD"), true);
-  // `[!...]` too: `.gi[\\!t]` reaches the reader as `.gi[!t]` (review-b's
-  // M-A on 83f30bdc), and every shell opens `.git` for it.
+  // `[!...]` too: `.gi[\\!t]` reaches the reader as `.gi[!t]`, and every
+  // shell opens `.git` for it.
   for (const word of [".gi[!t]", ".gi[!a]", ".g[!i]t/config", "[!z-a]git"]) assert.equal(mayNameGitDirectory(word), true, word);
   assert.equal(globSegmentMatches(".gi[!t]x", ".git"), false);
 });
@@ -298,8 +296,8 @@ test("cost: a run of unclosed `[` is scanned once, not once per `[` (codex S1 on
 /**
  * The class-of-many-members block at `size` (the names' run of `a`, and the
  * smaller class; the larger is ten times it), spelled for its `k`-th call: k =
- * 0 as the test writes it, each further k the pattern's last letter changed
- * (review-a's N2 on #720), the same shape and length. The text is built
+ * 0 as the test writes it, each further k the pattern's last letter changed,
+ * the same shape and length. The text is built
  * before it is timed; with `check` each answer is asserted.
  */
 function classBlock(size: number, k: number, check: boolean): () => void {
@@ -326,13 +324,13 @@ test("cost: a class of many members is matched in bounded CPU time", () => {
   // half of one. The bound is unchanged; since #720 the reading is the least
   // of three readings of the block, because one cold call read up to three
   // times a warm one and reddened unchanged code on slow runners. Each
-  // reading spells its patterns its own way (review-a's N2 on #720), so a
-  // cost paid only on a pattern's first reading is paid by every reading.
-  // It stays on its fixed 150 CPU ms after #720's fold (the seat's ruling): a
-  // control of the block at a thirty-second reads under a millisecond (0.568
-  // CPU ms on CI), too small to carry a bound of its own, and its walk could
-  // only be shown by arithmetic. CI read the cell at 27.6 and 7.8 CPU ms on
-  // the least of three (run 46152103873), 5.4 and 19 times under 150.
+  // reading spells its patterns its own way, so a cost paid only on a
+  // pattern's first reading is paid by every reading.
+  // It stays on its fixed 150 CPU ms after #720's fold: a control of the
+  // block at a thirty-second reads under a millisecond (0.568 CPU ms on CI),
+  // too small to carry a bound of its own, and its walk could only be shown
+  // by arithmetic. CI read the cell at 27.6 and 7.8 CPU ms on the least of
+  // three (run 46152103873), 5.4 and 19 times under 150.
   const { calls, least } = leastOfThree(cpuMs(block(0)), (k) => cpuMs(block(k)));
   console.log(`# cost-line: CGS class of many members: ${least.toFixed(1)} CPU ms (least of 3, calls ${calls.map((x) => x.toFixed(1)).join(" ")}; bound 150, not stretched; node ${process.version})`);
   assert.ok(least < 150, `the least of 3 readings ${least.toFixed(1)} CPU ms, bound 150`);

@@ -2,8 +2,7 @@
 /**
  * Release check: the overlay's shipped recipes against this core
  * (0.4.7, EDGEOS-BLOCK, brief item D), and the CLASS-DIFF of the overlay's
- * shipped calls against a baseline core (B-167, the release ruling; fold 1
- * after review-b's refute).
+ * shipped calls against a baseline core (B-167, the release ruling; fold 1).
  *
  * The lesson of EDGEOS-BLOCK: 0.4.6's `fetch-output-unknown` rule was right,
  * and every `skills/edgeos/SKILL.md` curl recipe the fleet shipped landed in
@@ -248,12 +247,12 @@ export function rankOf(side) {
 }
 
 /**
- * Fold 5 (review-b N-10): a `hook-timeout` card whose bound request names no
- * class that needs a human (every one autonomous or supervised-retro, rank 3 or
- * more) contradicts the hook that carded it: the core logged a class other
- * than the one it carded on. Read as is, the card would rank at the logged
- * class and hide a real move, so decideInBox makes it a verdict error and the
- * gate exits 2. A card that bound to no class at all is an error too.
+ * Fold 5: a `hook-timeout` card whose bound request names no class that needs
+ * a human (every one autonomous or supervised-retro, rank 3 or more)
+ * contradicts the hook that carded it: the core logged a class other than the
+ * one it carded on. Read as is, the card would rank at the logged class and
+ * hide a real move, so decideInBox makes it a verdict error and the gate
+ * exits 2. A card that bound to no class at all is an error too.
  */
 export function cardWithoutHumanClass(core, load, call) {
   if (call.verdict !== "deny" || call.code !== "hook-timeout") return false;
@@ -262,12 +261,11 @@ export function cardWithoutHumanClass(core, load, call) {
 }
 
 /**
- * Fold 6 (review-b N-15): the rows of a `hook-timeout` card's bound request
- * whose key is not `<task>:<class>` of the row itself (bindRequest's
- * `mislabeled`). The key carries the class the hook carded on; a row logging
- * another class, even one that needs a human, would let the card rank at the
- * logged class and hide a real move, so decideInBox makes it a verdict error
- * and the gate exits 2.
+ * Fold 6: the rows of a `hook-timeout` card's bound request whose key is not
+ * `<task>:<class>` of the row itself (bindRequest's `mislabeled`). The key
+ * carries the class the hook carded on; a row logging another class, even one
+ * that needs a human, would let the card rank at the logged class and hide a
+ * real move, so decideInBox makes it a verdict error and the gate exits 2.
  */
 export function cardKeyClassMismatch(call) {
   if (call.verdict !== "deny" || call.code !== "hook-timeout") return [];
@@ -348,10 +346,10 @@ export function leftMinimal(was = {}, now = {}) {
 }
 
 /**
- * Fold 5 (owner N1, review-b N-11): when every class the old card carried was
- * minimal, the classes on the new card with another style. Each class is its own
- * card in core, so a class newly carded at technical on a call that read in plain
- * words is one more technical card. leftMinimal only sees classes on both sides.
+ * Fold 5: when every class the old card carried was minimal, the classes on
+ * the new card with another style. Each class is its own card in core, so a
+ * class newly carded at technical on a call that read in plain words is one
+ * more technical card. leftMinimal only sees classes on both sides.
  */
 export function newlyNotMinimal(was = {}, now = {}) {
   const old = Object.values(was ?? {});

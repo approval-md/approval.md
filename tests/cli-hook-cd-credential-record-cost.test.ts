@@ -11,14 +11,14 @@
  * /tmp/x/` read 0.56 CPU s at 2,000 words, 6.7 at 4,000 and 67.9 at 8,000,
  * where the line with no `cd` read 0.66 at 8,000. Through `hook claude-code`
  * the 8,000-word line was refused `hook-deadline` after 15 s, an ordinary
- * copy the hook could not read in time. The lead's words: "a line of 4,000
+ * copy the hook could not read in time. The bar: "a line of 4,000
  * words after a followed cd holds a ratio to the same line with no cd".
  *
  * How, as #719 holds the glob-write lines on main: by RATIO, never by a
  * fixed bound read on one machine. Each line is read once untimed, then
  * {@link ROUNDS} times, controls first, and the least reading of each is
  * judged:
- * - against the same line with no `cd` (the lead's control): at most
+ * - against the same line with no `cd` (the control): at most
  *   {@link CD_RATIO_BOUND} times;
  * - against the same `cd` line at an eighth of the words: at most
  *   {@link RATIO_BOUND} times (linear is 8, quadratic 64), so a square in a

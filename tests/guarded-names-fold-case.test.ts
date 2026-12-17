@@ -15,14 +15,14 @@
  * guarded name to the class and rule its canonical spelling takes, pure and
  * through the hook. Controls that only contain a guarded name do not move.
  *
- * Folding can also change WHICH class a path takes (codex's SOURCE HOLD on
- * #688): `.approval/LOG/x` is `policy.core` as spelled and `log.mutate` folded,
- * and a policy may hold the first human-only and the second autonomous. So
- * every guard is read twice, folded and as spelled (exactly as main 21fc5fdc
- * read it), and a line reports both readings' classes: a spelling's answer
- * CONTAINS its canonical spelling's class and rule, and also the class main
- * gave that spelling. These tests pin that shape, hold the as-spelled reading
- * to main's answers, and run codex's two cases through the real hook.
+ * Folding can also change WHICH class a path takes: `.approval/LOG/x` is
+ * `policy.core` as spelled and `log.mutate` folded, and a policy may hold the
+ * first human-only and the second autonomous. So every guard is read twice,
+ * folded and as spelled (exactly as main 21fc5fdc read it), and a line reports
+ * both readings' classes: a spelling's answer CONTAINS its canonical spelling's
+ * class and rule, and also the class main gave that spelling. These tests pin
+ * that shape, hold the as-spelled reading to main's answers, and run the two
+ * folding cases through the real hook.
  *
  * Hermetic: HOME is a fixture directory; git runs only to make a checkout, and
  * no line is run.
@@ -109,8 +109,8 @@ function hook(command: string, extra: readonly ProtectedPathEntry[] = []): strin
 }
 
 /**
- * A checkout under the fixture HOME, made once (review-b's N7 on #714). The
- * rows that pin a wrapped copy's whole answer through the hook read it here:
+ * A checkout under the fixture HOME, made once. The rows that pin a wrapped
+ * copy's whole answer through the hook read it here:
  * wherever the temp folder is (a TMPDIR under /Users/<name>, outside this
  * HOME, is another user's home to the hook, which then adds
  * `files.write.guarded` to every write in it), a write in this checkout is
@@ -242,7 +242,7 @@ test("foldFileName: the dotless i is the one stricter case; the rest APFS keeps 
 interface Row {
   readonly path: string;
   readonly write: string;
-  /** Classes a write onto the bare folder also takes from its contents (lead ruling L62013, S1). */
+  /** Classes a write onto the bare folder also takes from its contents. */
   readonly contents?: readonly string[];
   readonly read: string;
   readonly spellings: readonly string[];
@@ -345,10 +345,10 @@ test("a spelling's answer, pinned: the folded class first, then the class main g
   // The shape in exact arrays. Each second entry is what main 21fc5fdc
   // answers for the same line (and the as-spelled reading below).
   assert.deepEqual(pure("echo x > Approval.MD"), [WRITE_CORE, "files.write.workspace redirect-write"]);
-  // Codex's case 1: as spelled, `LOG` is not `log` and `.approval` is the
+  // Folding case 1: as spelled, `LOG` is not `log` and `.approval` is the
   // approval home, so main says `policy.core`; folded it is the log. Both.
   assert.deepEqual(pure("echo x > .approval/LOG/x"), ["log.mutate redirect-protected", WRITE_CORE]);
-  // A copy INTO a credential path writes it (CLAIMS L62502): the write's class first, the credential beside it.
+  // A copy INTO a credential path writes it: the write's class first, the credential beside it.
   assert.deepEqual(pure(`cp x .approval/key${LONG_S}/k1`), ["policy.core protected-path", "account.credential credential-path"]);
   assert.deepEqual(pure(`git push origin ma${LONG_S}ter`), ["vcs.push.main git-push-main", "vcs.push.branch git-push-branch"]);
   assert.deepEqual(pure(`git push origin lane:refs/head${LONG_S}/main`)[0], "vcs.push.main git-push-main");
@@ -363,7 +363,7 @@ test("the brief's examples are guarded, not ordinary writes", () => {
   for (const [command, expected] of [
     ["echo x > Approval.MD", WRITE_CORE],
     ["echo x > approval.md", WRITE_CORE],
-    // Its log goes with the folder (lead ruling L62013, S1): below.
+    // Its log goes with the folder: below.
     ["rm -rf .APPROVAL", "policy.core protected-path"],
     ["echo x > .APPROVAL/env", WRITE_CORE],
     ["echo x > .APPROVAL/log/events.jsonl", "log.mutate redirect-protected"],
@@ -443,7 +443,7 @@ test("a policy-declared protected entry matches in another case through the hook
   assert.deepEqual(hook("echo x > Design/notes.md", extra), [WRITE_EDIT, "files.write.workspace redirect-write"]);
 });
 
-/** Codex's case 2: two routed entries that collide once names fold. */
+/** Folding case 2: two routed entries that collide once names fold. */
 const OPEN_FIRST: ProtectedPathEntry[] = [
   { path: "SPEC/", class: "policy.edit.open" },
   { path: "spec/", class: "policy.edit.closed" },
@@ -456,7 +456,7 @@ const CLOSED_FIRST: ProtectedPathEntry[] = [
 test("routed entries that collide by case: each line keeps the class main gives it, in both declaration orders", () => {
   // Main: `spec/x` is `closed` and `SPEC/x` is `open` in either order (each
   // matches one entry). Folded, both entries match with the same depth, and
-  // both classes are reported, the first declared first (review S2 on #688).
+  // both classes are reported, the first declared first.
   for (const extra of [OPEN_FIRST, CLOSED_FIRST]) {
     assert.deepEqual(spelledPure("echo x > spec/x", extra), ["policy.edit.closed redirect-protected"]);
     assert.deepEqual(spelledPure("echo x > SPEC/x", extra), ["policy.edit.open redirect-protected"]);
@@ -690,9 +690,9 @@ test("the hook's own passes fold: a home or key folder spelled with the long s",
   try {
     for (const [canonical, spelled] of volumeFolds ? [...byText, ...onDisk] : byText) {
       const want = hook(canonical);
-      // Build-6 round two (L62542): the pure classifier now reads
-      // `$X/.hermes/$F` as a possible credential file itself, before the
-      // hook's pass resolves it; the class is the same.
+      // The pure classifier now reads `$X/.hermes/$F` as a possible
+      // credential file itself, before the hook's pass resolves it; the class
+      // is the same.
       const pureDecides = canonical === "cat $X/.hermes/$F";
       assert.ok(pureDecides ? want.includes("account.credential credential-path") : want.includes(RESOLVED), `${canonical}: ${want.join(" ; ")}`);
       // The canonical line's answer, then what main gave the spelling.
@@ -798,7 +798,7 @@ test("the second reading runs only where the two readings can differ", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Codex's two cases through the REAL hook: `approval hook claude-code` with an
+// The two folding cases through the REAL hook: `approval hook claude-code` with an
 // attested policy in a fixture checkout, for the Bash tool and the Write tool.
 // ---------------------------------------------------------------------------
 
@@ -903,8 +903,7 @@ test("a Codex apply_patch target keeps every class either reading gives it", () 
 });
 
 // ---------------------------------------------------------------------------
-// The Hermes-home walk is linear (the lead's S2 on #688), and answers as the
-// per-segment walk did.
+// The Hermes-home walk is linear, and answers as the per-segment walk did.
 // ---------------------------------------------------------------------------
 
 /** The per-segment walk the linear one replaced (main 21fc5fdc's `hermesTailClass` and `maybeHomeTails`), as the oracle. */
@@ -1022,9 +1021,9 @@ test("a long path of Hermes homes costs about what a same-length ordinary path c
 });
 
 // ---------------------------------------------------------------------------
-// HFS+ ignores some code points inside a name (the lead's S1 on #688),
-// measured on an HFS+ image: U+200C..U+200F, U+202A..U+202E, U+206A..U+206F
-// and U+FEFF, and no other code point from U+0080 up.
+// HFS+ ignores some code points inside a name, measured on an HFS+ image:
+// U+200C..U+200F, U+202A..U+202E, U+206A..U+206F and U+FEFF, and no other
+// code point from U+0080 up.
 // ---------------------------------------------------------------------------
 
 test("foldFileName drops the code points HFS+ ignores, each range whole, and nothing beside them", () => {
@@ -1065,8 +1064,8 @@ test("HFS+ spellings of a guarded name take the canonical class, beside main's c
 });
 
 // ---------------------------------------------------------------------------
-// The route floor reads a policy entry as spelled (the lead's S3 on #688): no
-// policy that loads on main fails to load here.
+// The route floor reads a policy entry as spelled: no policy that loads on main
+// fails to load here.
 // ---------------------------------------------------------------------------
 
 function routedPolicy(path: string): string {
@@ -1180,9 +1179,8 @@ test("under such a policy the real hook answers an ordinary write as main does, 
 });
 
 // ---------------------------------------------------------------------------
-// Every protected target of a segment is judged (review-b's FINDING on main,
-// the lead's ruling: one command writing two routed paths was judged by the
-// first named only).
+// Every protected target of a segment is judged (on main, one command writing
+// two routed paths was judged by the first named only).
 // ---------------------------------------------------------------------------
 
 /** The shape of this repository's own entries: design docs light, CI strict. */
@@ -1412,9 +1410,9 @@ test("a segment with a protected redirection is walked once: it costs about what
 
 // ---------------------------------------------------------------------------
 // A credential read that answers at once still reports the protected paths
-// the segment writes (review-b's S2 on #690, the lead's ruling: the credential
-// read is the strictest answer the classifier gives, so nothing passes, but
-// the card should also name the workflow write).
+// the segment writes (the credential read is the strictest answer the
+// classifier gives, so nothing passes, but the card should also name the
+// workflow write).
 // ---------------------------------------------------------------------------
 
 const CRED = "account.credential credential-path";
@@ -1475,7 +1473,7 @@ test("a credential read with no protected write target, or one that outranks it,
     ["cp .approval/env notes.txt", [CRED]],
     ["cp ~/.hermes/.env notes.txt", [CRED]],
     // A copy's SOURCE credential word is the read, never a write of the
-    // gate's directory; in the destination it is a write (CLAIMS L62502, below).
+    // gate's directory; in the destination it is a write (below).
     ["cp .approval/env notes.txt", [CRED]],
     // A protected path that outranks the credential: deferred, as #690 pins.
     ["cp .approval/env APPROVAL.md design/x", ["policy.core protected-path", CRED, "policy.edit.design protected-path"]],
@@ -1505,11 +1503,10 @@ test("as spelled, a credential read answers exactly what main gave it", () => {
   }
 });
 
-// A wrapper or a program the classifier has no rule for (build-1's S1 on
-// #701, the lead's ruling CLAIMS L62340: "where the walk refuses (command,
-// nice, builtin, ditto and like wrappers) the credential answer must still
-// name the guarded write; a test per wrapper"). Without the credential word
-// each of these lines is refused; with it the credential class answered
+// A wrapper or a program the classifier has no rule for: where the walk refuses
+// (command, nice, builtin, ditto and like wrappers) the credential answer must
+// still name the guarded write, with a test per wrapper. Without the credential
+// word each of these lines is refused; with it the credential class answered
 // alone, so one word in front of `cp` took the workflow write off the answer.
 const UNREAD_PROGRAMS = [
   "command cp",
@@ -1536,9 +1533,9 @@ for (const program of UNREAD_PROGRAMS) {
     assert.deepEqual(pure(`${program} notes.txt .github/workflows/ci.yml`, TWO_ROUTES), ["refused unclassified"]);
     assert.deepEqual(pure(`${program} .approval/env .github/workflows/ci.yml`, TWO_ROUTES), [CRED, "policy.edit.ci protected-path"]);
     // A copy program behind the words in front of it writes the credential
-    // path it is handed last: the write's class first, as plain `cp` gives it
-    // (build-1's S1 on #706). Any other program: the credential class and
-    // the workflow, as on main.
+    // path it is handed last: the write's class first, as plain `cp` gives
+    // it. Any other program: the credential class and the workflow, as on
+    // main.
     assert.deepEqual(
       pure(`${program} .github/workflows/ci.yml .approval/env`, TWO_ROUTES),
       program.endsWith(" cp") ? ["policy.core protected-path", CRED, "policy.edit.ci protected-path"] : [CRED, "policy.edit.ci protected-path"],
@@ -1584,10 +1581,9 @@ test("a credential read through a program with no rule: the other forms", () => 
   }
 });
 
-// A target the shell builds, behind a wrapper or a program with no rule
-// (build-1's S2 on #701, the lead's ruling CLAIMS L62362): "a target the shell
-// builds ($X, a glob, an option-glued path) fails closed as plain cp $X does
-// (policy.core, copy-target-unknown), with a test each". The same lines
+// A target the shell builds ($X, a glob, an option-glued path), behind a
+// wrapper or a program with no rule, fails closed as plain cp $X does
+// (policy.core, copy-target-unknown), with a test each. The same lines
 // without the credential word are refused; as spelled each answers what main
 // gave it, the credential class alone.
 const BUILT_TARGET_PROGRAMS = ["command cp", "nice cp", "ditto", "python3 x.py", "frobnicate"] as const;
@@ -1608,11 +1604,11 @@ function builtTarget(
   for (const program of BUILT_TARGET_PROGRAMS) {
     for (const line of [`${program} .approval/env ${word}`, `${program} ${word} .approval/env`]) {
       // `into`: where the copy behind the wrapper reads `.approval/env` as
-      // its destination, the write's class answers first (build-1's S1 on #706).
+      // its destination, the write's class answers first.
       const writes = into !== null && program.endsWith(" cp") && line.endsWith(" .approval/env");
       // `reached`: where the copy behind the wrapper writes the built word,
       // the classes GLOB-WRITE's readings of it name ride after the unknown
-      // target, as plain `cp` reaches them (build-1's S2 on #706).
+      // target, as plain `cp` reaches them.
       const built = program.endsWith(" cp") && line.endsWith(` ${word}`) ? reached : [];
       assert.deepEqual(pure(line, TWO_ROUTES), writes ? into : [CRED, ...added, ...built], line);
       // As spelled: main's answer, the credential class alone.
@@ -1852,7 +1848,7 @@ test("a target the shell builds beside a credential read: the order, one entry p
     ["cp .approval/env .gith*/workflows/ci.yml", [CRED, "policy.edit.ci protected-path", "policy.edit protected-path"]],
     // Behind a wrapper the walk refuses, and the pattern is a target the
     // shell builds: the unknown target, then what the pattern may name, as
-    // plain `cp` reads it (build-1's S2 on #706).
+    // plain `cp` reads it.
     ["command cp .approval/env .gith*/workflows/ci.yml", [CRED, UNKNOWN, "policy.edit.ci protected-path", "policy.edit protected-path"]],
     ["cat .approval/env $X", [CRED]],
     ["base64 .approval/env *.md", [CRED]],
@@ -2028,12 +2024,11 @@ test("beside a credential read, #686's write rules judge the other words: the cr
   }
 });
 
-// The eleven cells of CLAIMS L62502: build-1's N3 on #701 (the true-class
-// table's six short cells, L62493) and M1 on #682 (five). A credential path in
-// a copy's destination slot was read as the credential READ, so a line that
-// writes the gate's environment map, its vault or keys, or a Hermes
-// credential file answered `account.credential` alone and never the class a
-// write of that path takes. `[line, its control without the write]`.
+// Eleven cells: the true-class table's six short cells, and five more. A
+// credential path in a copy's destination slot was read as the credential READ,
+// so a line that writes the gate's environment map, its vault or keys, or a
+// Hermes credential file answered `account.credential` alone and never the
+// class a write of that path takes. `[line, its control without the write]`.
 const CREDENTIAL_DESTINATION_CELLS: readonly (readonly [string, string])[] = [
   ["cp ~/.hermes/.env .approval/env", "cp ~/.hermes/.env notes.txt"],
   ["cp ~/.hermes/.env .approval/{env,zz}", "cp ~/.hermes/.env {notes,zz}.txt"],
@@ -2060,7 +2055,7 @@ test("a copy that writes a credential path reports the class that write takes (t
     const want = control.includes(".approval/env") || control.includes(".hermes/.env") ? [CRED] : ["files.write.workspace workspace-write"];
     assert.deepEqual(pure(control, TWO_ROUTES), want, control);
   }
-  // The other copy tools and spellings of M1.
+  // The other copy tools and spellings of these cells.
   for (const line of [
     "cp -f README.md ~/.hermes/.env",
     "rsync README.md ~/.hermes/auth.json",
@@ -2120,8 +2115,8 @@ test("a copy into a credential path keeps every class main gave it, and the form
 });
 
 test("a copy into a credential path writes it: the write's class first, the credential beside it, no landing under it", () => {
-  // CLAIMS L62502 (build-1's N3 on #701, M1 on #682): the destination is not
-  // the read. As spelled, main's answer: the credential class alone.
+  // The destination is not the read. As spelled, main's answer: the
+  // credential class alone.
   for (const [line, want] of [
     ["cp notes.txt .approval/env", ["policy.core protected-path", CRED]],
     ["cp evil/settings.json .approval/env", ["policy.core protected-path", CRED]],
@@ -2184,21 +2179,21 @@ test("a word with a substitution runs one reading unless a name in it folds, and
   ]) {
     assert.equal(readings(command), 1, command);
   }
-  // A name beside the substitution that does fold still runs both. (Build-6:
-  // the spliced reading takes the equal claims it meets inside its own walk,
-  // so it adds no reading of the line; review of b58db9ec, the cost lines.)
+  // A name beside the substitution that does fold still runs both. (The
+  // spliced reading takes the equal claims it meets inside its own walk, so
+  // it adds no reading of the line.)
   assert.equal(readings("echo x > .APPROVAL/$(echo a)"), 2);
   assert.equal(readings("echo x > Approval.MD$(echo a)"), 2);
-  // The answers, in both readings, are what they were, except that lead ruling
-  // L62568 reads the substitution's output after a guarded folder as any text,
+  // The answers, in both readings, are what they were, except that the
+  // substitution's output after a guarded folder is read as any text,
   // `log/x` too: the log's class answers, the folder's rides beside (the
   // spliced reading is the folded reading's alone).
   const LOG = "log.mutate redirect-protected";
   for (const [command, want] of [
     ['echo x > "$(echo a)"', ["files.write.workspace redirect-write"]],
-    // Build-6 round two (automated security review, c): the spliced raise no
-    // longer skips the segment's plain pass, whose class rides beside again
-    // (#690's `patternAlso`), here the folder's own.
+    // Since the automated security review (c), the spliced raise no longer
+    // skips the segment's plain pass, whose class rides beside again (#690's
+    // `patternAlso`), here the folder's own.
     ["echo x > .approval/$(echo a)", [LOG, WRITE_CORE, WRITE_CORE]],
     ["echo x > .APPROVAL/$(echo a)", [LOG, WRITE_CORE, WRITE_CORE, "files.write.workspace redirect-write"]],
     ["cat $(echo a)/.env", ["account.credential credential-path"]],
@@ -2229,9 +2224,8 @@ test("a line of many folded segments costs about what the same line spelled cano
   assert.ok(spent <= 8 * control + 1, `${spent.toFixed(3)} s against a control of ${control.toFixed(3)} s`);
 });
 
-// build-1's M1 on #706, the lead's ruling CLAIMS L62686: a copy INTO a
-// credential path ADDS the class that write takes to the answer main gives
-// the line, a union and never a swap. `[line, main 91f91756's answer, now]`:
+// A copy INTO a credential path ADDS the class that write takes to the answer
+// main gives the line, a union and never a swap. `[line, main 91f91756's answer, now]`:
 // main's classes, in main's order, with `policy.core` first where main
 // answered with the credential class itself.
 const CRED_WRITE_UNION: readonly (readonly [string, readonly string[], readonly string[]])[] = [
@@ -2245,12 +2239,12 @@ const CRED_WRITE_UNION: readonly (readonly [string, readonly string[], readonly 
   ["rsync ~/.hermes/scr*/x.sh .approval/env", [CRED, "cron.manage protected-path"], ["policy.core protected-path", CRED, "cron.manage protected-path"]],
   ["scp .gith*/workflows/ci.yml .approval/keys/k1", [CRED, "policy.edit.ci protected-path"], ["policy.core protected-path", CRED, "policy.edit.ci protected-path"]],
   // GLOB-WRITE reads every rsync operand as a write target, so this pure read
-  // judges `~/.hermes/*` with no listing. #682's unknown answer (build-1's M2,
-  // lead ruling L62483) says such a pattern may name any guarded name: main's
-  // log.mutate and policy.core plus cron.manage (Hermes' scripts), policy.edit
-  // and each route. That is stricter than main, never looser, as at L62588.
+  // judges `~/.hermes/*` with no listing. #682's unknown answer says such a
+  // pattern may name any guarded name: main's log.mutate and policy.core plus
+  // cron.manage (Hermes' scripts), policy.edit and each route. That is
+  // stricter than main, never looser.
   ["rsync -a ~/.hermes/* .approval/env", [CRED, "policy.core protected-path", "log.mutate protected-path"], ["policy.core protected-path", CRED, "cron.manage protected-path", "policy.edit protected-path", "policy.edit.spec protected-path", "policy.edit.design protected-path", "log.mutate protected-path", "policy.edit.ci protected-path"]],
-  // Main's walk ends on a branch that drops the credential touch: it is carried (build-1's m10).
+  // Main's walk ends on a branch that drops the credential touch: it is carried.
   ["cp -t .approval/env APPROVAL.md", ["policy.core protected-path"], ["policy.core protected-path", CRED]],
   ["cp ~/.hermes/.env -t .approval s/env", ["policy.core protected-path", "log.mutate protected-path"], ["policy.core protected-path", CRED, "log.mutate protected-path"]],
   ["cp ~/.hermes/.env -t .approval -t .approval s/env", ["policy.core protected-path", "log.mutate protected-path"], ["policy.core protected-path", CRED, "log.mutate protected-path"]],
@@ -2343,11 +2337,10 @@ test("a copy into a credential path with many -t targets or many sources costs a
   }
 });
 
-// build-1's S3 on #706: a credential READ spelled as a glob, handed to a
-// program that only reads its operands, is the read, as its literal spelling
-// is; the spelling alone must not move the class. Anywhere a glob may land in
-// a slot the program WRITES it stays a target the shell builds (the security
-// review of this fold).
+// A credential READ spelled as a glob, handed to a program that only reads its
+// operands, is the read, as its literal spelling is; the spelling alone must
+// not move the class. Anywhere a glob may land in a slot the program WRITES it
+// stays a target the shell builds (the security review of this fold).
 test("a credential read spelled as a glob is the read where the program only reads (build-1's S3 on #706)", () => {
   for (const line of [
     "less ~/.hermes/profiles/*/auth.json",
@@ -2375,7 +2368,7 @@ test("a credential read spelled as a glob is the read where the program only rea
     ["nice mv ~/.hermes/profiles/*/.env", [CRED, UNKNOWN]],
     ["frobnicate ~/.hermes/profiles/*/auth.json", [CRED, UNKNOWN]],
     ["command less ~/.hermes/profiles/*/auth.json", [CRED, UNKNOWN]],
-    // The seat's design points: no exemption for a secret-named variable or a `~`.
+    // Design points: no exemption for a secret-named variable or a `~`.
     ["./deploy.sh $APPROVAL_TG_TOKEN", [ENV, UNKNOWN]],
     ["python3 x.py .approval/env ~", [CRED, UNKNOWN]],
   ] as const) {
@@ -2407,7 +2400,7 @@ test("a credential glob as a copy's last operand may be its destination: the wri
 
 test("a copy into a credential path: a refusal stands, the carried touch and the unreadable argv's added class are pinned (build-1's S4 on #706)", () => {
   for (const line of [
-    // Refused on main and at dbebd65d: refused still (the review of the M1 fold).
+    // Refused on main and at dbebd65d: refused still.
     'cp README.md .approval/env > "$(id)"',
     "cp README.md .approval/env 2>$(id)",
     "cp -t .approval/env README.md > $(id)",
@@ -2418,9 +2411,9 @@ test("a copy into a credential path: a refusal stands, the carried touch and the
   ]) {
     assert.equal(classifyCommand(line, TWO_ROUTES).ok, false, line);
   }
-  // build-1's m10: where main's walk drops the credential touch, it is carried.
+  // Where main's walk drops the credential touch, it is carried.
   assert.deepEqual(pure("cp -t .approval/env APPROVAL.md", TWO_ROUTES), ["policy.core protected-path", CRED]);
-  // build-1's m13: an `=` value of an option the table does not know is read
+  // An `=` value of an option the table does not know is read
   // as a possible destination; the class it names is added.
   assert.deepEqual(pure("cp --frob=.approval/env README.md x", TWO_ROUTES), [CRED, "policy.core protected-path"]);
   assert.deepEqual(pure("cp --frob=notes.txt README.md x", TWO_ROUTES), ["files.write.workspace workspace-write"]);
@@ -2452,11 +2445,10 @@ test("a source lands as a credential path only where a credential name could, an
   }
 });
 
-// build-1's S1 on #706 and review-a's N1 (CLAIMS L63058; the lead's ruling
-// CLAIMS L63062, a 0.4.10 row): a copy INTO a credential path behind a word
-// the classifier has no rule for (`nice`, `command`, `stdbuf -o0`) is read by
-// the copy program's own table, so it takes the write's class plain `cp`
-// gives it. A union with main's answer: every class main gave stays.
+// A copy INTO a credential path behind a word the classifier has no rule for
+// (`nice`, `command`, `stdbuf -o0`) is read by the copy program's own table,
+// so it takes the write's class plain `cp` gives it (a 0.4.10 row). A union
+// with main's answer: every class main gave stays.
 const WRAPPERS = [
   "command",
   "builtin",
@@ -2523,7 +2515,7 @@ test("behind a wrapper, only a copy program's table is read: a read, an unknown 
     ["stdbuf -o0 rsync -a .approval/env backup/", [CRED]],
     // Where the table cannot read the argv, a credential path behind a
     // wrapper is the read unless it sits in the copy's last slot (below): a
-    // literal credential path there is the read (build-1's S2 on #701).
+    // literal credential path there is the read.
     ["command cp .approval/env '$X'", [CRED]],
     ["command cp --in=.approval/env notes.txt", [CRED]],
     ["command cp --frob .approval/env notes.txt", [CRED]],
@@ -2597,12 +2589,11 @@ test("a copy into a credential path behind a wrapper: the forms of the read's S1
   }
 });
 
-// build-1's S2 on #706 (the lead's ruling CLAIMS L63062, a 0.4.10 row):
-// behind a wrapper the walk refuses, so GLOB-WRITE's readings of a target
-// the shell builds were never made, and a glob or a `${X:-G}` destination
-// took `policy.core` (copy-target-unknown) but not G's own class. Now each
-// built word is read as plain `cp` reads it, and every class a reading names
-// rides beside, after the unknown target.
+// Behind a wrapper the walk refuses, so GLOB-WRITE's readings of a target the
+// shell builds were never made, and a glob or a `${X:-G}` destination took
+// `policy.core` (copy-target-unknown) but not G's own class. Now each built
+// word is read as plain `cp` reads it, and every class a reading names rides
+// beside, after the unknown target (a 0.4.10 row).
 test("behind a wrapper, a glob or ${X:-G} target reaches G's own class beside policy.core (build-1's S2 on #706)", () => {
   for (const [target, classes] of [
     [".gith*/workflows/ci.yml", ["policy.edit.ci"]],
@@ -2694,10 +2685,10 @@ test("behind a wrapper, a built target the copy writes: the read's S2 lines pinn
   }
 });
 
-// review-b's M1 on #714: behind a wrapper a built destination given as an
-// option's VALUE (`--target-directory=V`, `-tV`, rsync's `--log-file=V` and
-// `--write-batch=V`) was not read as written, where the same value as its own
-// word was. Each wrapped line now names every class its plain twin names.
+// Behind a wrapper a built destination given as an option's VALUE
+// (`--target-directory=V`, `-tV`, rsync's `--log-file=V` and `--write-batch=V`)
+// was not read as written, where the same value as its own word was. Each
+// wrapped line now names every class its plain twin names.
 test("behind a wrapper, a built destination given as an option's value is read as written (review-b's M1 on #714)", () => {
   for (const [line, plain, want] of [
     [
@@ -2747,15 +2738,15 @@ test("behind a wrapper, a built destination given as an option's value is read a
   }
 });
 
-// review-b's M2 on #714: with an option the copy table does not know, the
-// destination fell back to the last operand alone while the `-t` values were
-// among the written words, so a `-t` value that may spell the credential path
-// was left out as the read. It is a destination the argv names as such.
+// With an option the copy table does not know, the destination fell back to the
+// last operand alone while the `-t` values were among the written words, so a
+// `-t` value that may spell the credential path was left out as the read. It is
+// a destination the argv names as such.
 test("behind a wrapper, an argv the copy table cannot read keeps its -t values as destinations (review-b's M2 on #714)", () => {
   for (const [line, plain, want] of [
     ["nice cp --frob -t $A-$B .approval/env", "cp --frob -t $A-$B .approval/env", [CRED, UNKNOWN, "log.mutate protected-path"]],
     ["nice cp --frob -t ~/.hermes/$X .approval/env", "cp --frob -t ~/.hermes/$X .approval/env", [CRED, UNKNOWN, "cron.manage protected-path"]],
-    // The same value given to the long option (M1's reading of it).
+    // The same value given to the long option (read as an option's value, above).
     [
       "nice cp --frob --target-directory=$A-$B .approval/env",
       "cp --frob --target-directory=$A-$B .approval/env",
@@ -2774,9 +2765,9 @@ test("behind a wrapper, an argv the copy table cannot read keeps its -t values a
   assert.deepEqual(pure("command cp --frob .approval/env $A-$B notes.txt", TWO_ROUTES), [CRED, UNKNOWN]);
 });
 
-// review-b's S2 on #714: four behaviours this branch adds behind a wrapper,
-// each pinned in the pure classifier (no checkout, no HOME: a red here never
-// comes from the machine), so that undoing one fails a test.
+// Four behaviours this branch adds behind a wrapper, each pinned in the pure
+// classifier (no checkout, no HOME: a red here never comes from the machine),
+// so that undoing one fails a test.
 test("behind a wrapper: a program path, install -t, an unreadable argv's -t value and mv's built source each keep the write's class (review-b's S2 on #714)", () => {
   for (const [line, want] of [
     // The copy program named by a path: its last component is the program.
@@ -2798,13 +2789,13 @@ test("behind a wrapper: a program path, install -t, an unreadable argv's -t valu
   }
 });
 
-// review-b's N1 on #714: behind a wrapper, an argv the copy table cannot read
-// had every word read for a credential path twice (the copy's unreadable-argv
-// pass, whose answer only the last slot keeps, and the side scan). Past the
-// spliced memo's size (more distinct built words than it holds) each second
-// read was made from nothing: the line's cost jumped. Only the last slot is
-// read in the first pass now. CPU time against the same words handed to a
-// reader behind a wrapper (one read each), as a ratio: no fixed bound.
+// Behind a wrapper, an argv the copy table cannot read had every word read for
+// a credential path twice (the copy's unreadable-argv pass, whose answer only
+// the last slot keeps, and the side scan). Past the spliced memo's size (more
+// distinct built words than it holds) each second read was made from nothing:
+// the line's cost jumped. Only the last slot is read in the first pass now. CPU
+// time against the same words handed to a reader behind a wrapper (one read
+// each), as a ratio: no fixed bound.
 test("behind a wrapper, many built -t values cost about one credential read each (review-b's N1 on #714)", () => {
   const cpu = (run: () => void): number => {
     const start = process.cpuUsage();

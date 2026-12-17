@@ -1,7 +1,7 @@
 /**
- * GLOB-WRITE, the disk half (lead ruling L61167): the hook lists the directory
- * a write-target pattern globs in BEFORE it classifies, and the classifier
- * decides by what is there. `rm -rf dist/*` keeps main's class in a directory
+ * GLOB-WRITE, the disk half: the hook lists the directory a write-target
+ * pattern globs in BEFORE it classifies, and the classifier decides by what
+ * is there. `rm -rf dist/*` keeps main's class in a directory
  * holding no guarded name and is `policy.core` in one holding `APPROVAL.md`.
  * Unlistable (error, entry cap, timeout) keeps the strict answer.
  *
@@ -68,8 +68,8 @@ test("an empty directory keeps main's class; a guarded dot-name counts, setter o
   const empty = project({ dist: [] });
   assert.deepEqual(await hookClasses("rm -rf dist/*", empty), ["files.delete.out_of_scope"]);
   const dotted = project({ "dist/.approval": [] });
-  // dotglob or globdots may be set in the user's profile (lead ruling, CLAIMS L61492 and L61497).
-  // Main's class rides beside every raise (lead ruling L61926).
+  // dotglob or globdots may be set in the user's profile.
+  // Main's class rides beside every raise.
   assert.deepEqual(await hookClasses("echo x > dist/*/env", dotted), ["policy.core", "files.write.workspace"]);
   const classes = await hookClasses("GLOBIGNORE=x; echo x > dist/*/env", dotted);
   assert.ok(classes.includes("policy.core"), classes.join(","));
@@ -85,8 +85,8 @@ test("lead ruling L61492/L61497 through the hook: `rm -f *` and `chmod 644 *` wh
     assert.ok((await hookClasses(command, checkout)).includes("vcs.history.rewrite"), command);
   }
   // `rm -f *` and `chmod 644 *` where `.claude` is take what `rm -f .claude`
-  // takes: the organ directory's class since lead ruling L61587 (`.claude`
-  // may be a symlink, which a plain rm removes: lead ruling L62013, fail closed).
+  // takes: the organ directory's class (`.claude` may be a symlink, which a
+  // plain rm removes: fail closed).
   const claude = project({ ".claude": ["settings.json"], src: ["a.ts"] });
   const plain = project({ ".cache": ["x"], src: ["a.ts"] });
   for (const command of ["rm -f *", "rm -rf *", "chmod 644 *"]) {
@@ -109,15 +109,15 @@ test("a guarded name under a home organ is reached by what is there", async () =
 });
 
 // Unlisted, `dist/*` may be `dist/.approval` itself, and a recursive delete of
-// it takes its log's class too (lead ruling L62013, S1).
+// it takes its log's class too.
 test("without listings (every synchronous caller) the strict answer stands", () => {
   const cwd = project({ dist: ["a.js"] });
   const result = classifyForHook("rm -rf dist/*", [], cwd, []).result;
   assert.ok(result.ok);
-  // Main's class rides beside (lead ruling L61926). Every class a candidate
-  // names is judged, not the strictest alone (#682's reader; review-b N1 at
-  // bcb1be08): `dist/*` may be `dist/AGENTS.md` (policy.edit) and
-  // `dist/.hermes`, whose cron folder goes with it (cron.manage).
+  // Main's class rides beside. Every class a candidate names is judged, not
+  // the strictest alone (#682's reader): `dist/*` may be `dist/AGENTS.md`
+  // (policy.edit) and `dist/.hermes`, whose cron folder goes with it
+  // (cron.manage).
   assert.deepEqual(result.segments.map((segment) => segment.class), ["policy.core", "policy.edit", "files.delete.out_of_scope", "log.mutate", "cron.manage"]);
 });
 
@@ -164,7 +164,7 @@ test("the CLI route lists before it classifies (hook classify)", () => {
     [["a.js"], "files.delete.out_of_scope"],
     [["APPROVAL.md"], "policy.core"],
   ] as const) {
-    // A raise carries main's class beside it (lead ruling L61926).
+    // A raise carries main's class beside it.
     const expected = want === "policy.core" ? [want, "files.delete.out_of_scope"] : [want];
     const cwd = project({ dist: [...files] });
     const ran = spawnSync(process.execPath, [CLI_ENTRY, "hook", "classify", "--json", "--", "rm -rf dist/*"], {
@@ -235,13 +235,13 @@ test("lead ruling L61587, parents, through the hook: `rm -rf .` where the direct
   assert.deepEqual(await hookClasses("rm -rf ./dist", plain), ["files.write.workspace"]);
   const checkout = project({ ".git": ["config"], src: ["a.ts"] });
   assert.ok((await hookClasses("rm -rf .", checkout)).includes("vcs.history.rewrite"));
-  // Lead ruling L62483 (true class): every guarded target below, not the first only.
+  // True class: every guarded target below, not the first only.
   const full = project({ ".git": ["config"], ".claude": ["settings.json"], ".github/workflows": ["ci.yml"], ".approval/log": ["made-up.jsonl"], src: ["a.ts"] });
   for (const command of ["rm -rf .", "chmod -R 000 .", "find . -delete", 'mv "$PWD" /tmp/b2-l62483-x']) {
     const classes = await hookClasses(command, full);
     for (const cls of ["policy.core", "vcs.history.rewrite", "policy.edit", "log.mutate"]) assert.ok(classes.includes(cls), `${command} -> ${classes.join(",")} lacks ${cls}`);
   }
-  // Lead ruling L62435 (S1): a brace word is judged word by word.
+  // A brace word is judged word by word.
   for (const command of ["rm -rf {.,x}", "chmod -R 000 {.,x}", "rm -rf {..,.}/sub/..", "find {.,x} -delete"]) {
     assert.ok((await hookClasses(command, organ)).includes("policy.core"), command);
   }
@@ -319,11 +319,11 @@ test("security review of the parents rule (L61587), 7, through the hook: `link/.
 });
 
 // ---------------------------------------------------------------------------
-// Review-b A686-FOLD5 M1: #688's as-spelled reading compares EXACTLY, so a
-// case variant keeps main's ordinary class beside the folded protected one,
-// and the strictest decision answers. Through the REAL hook with policy W:
-// files.write.workspace human-only, policy.edit autonomous, network.call
-// human-only (codex's L61672 shape). Main 324d87dc denies every line below.
+// #688's as-spelled reading compares EXACTLY, so a case variant keeps main's
+// ordinary class beside the folded protected one, and the strictest decision
+// answers. Through the REAL hook with policy W: files.write.workspace
+// human-only, policy.edit autonomous, network.call human-only. Main 324d87dc
+// denies every line below.
 // ---------------------------------------------------------------------------
 
 function runCliIn(args: readonly string[], cwd: string, input = ""): { code: number; stdout: string; stderr: string } {
@@ -400,8 +400,7 @@ test("review-b A686-FOLD5 M1, through the real hook with policy W: a case varian
     assert.notEqual(decideW(dir, command).permission, "allow", command);
   }
   // `.github` spelled exactly: #686's organ-directory destination raises to
-  // policy.edit, and main's class rides beside it (lead ruling L61926, which
-  // settled review-b A686-FOLD5 M1's last line), so main's deny stands.
+  // policy.edit, and main's class rides beside it, so main's deny stands.
   for (const command of ["cp a.js .github/workflowſ/ci.yml", "mv a.js .github/WORKFLOWS/ci.yml", "cp a.js .github/README"]) {
     const decision = decideW(dir, command);
     assert.equal(decision.permission, "deny", `${command}: ${decision.reason}`);
@@ -672,7 +671,7 @@ test("review of 342f233b S1, through the real hook: a harness slow to close stdi
 });
 
 test("review-b A686-FOLD7 S2 (lead ruling L62219), through the real hook: a long line that removes a folder holding four routed entries is never allowed, whether the read stops at the deadline or finishes", () => {
-  // Review-b's shape: `cp a.js … out/; rm -rf .github`, four routed entries
+  // The shape: `cp a.js … out/; rm -rf .github`, four routed entries
   // under `.github`. At 100 KB the read takes about 20 CPU s and stops at the
   // shipped deadline; 10 KB (about 1.3 CPU s here) keeps CI's cost down and
   // still shows both ends: a short deadline stops it, the shipped one lets it
@@ -726,7 +725,7 @@ test("review-b A686-FOLD7 S2 (lead ruling L62219), through the real hook: a long
     return { permission: output.permissionDecision, reason: output.permissionDecisionReason };
   };
   // Stopped at the deadline: refused, never a pass. 20 ms: since the write
-  // pass reads each path once per call (build-5, the unclosed-`[` cost line)
+  // pass reads each path once per call (the unclosed-`[` cost line)
   // this line is read in full inside the 200 ms it was given here.
   const stopped = decide({ [DESCRIBE_DEADLINE_ENV]: "20" });
   assert.notEqual(stopped.permission, "allow", stopped.reason);
@@ -741,7 +740,7 @@ test("review-b A686-FOLD7 S2 (lead ruling L62219), through the real hook: a long
 });
 
 test("review-b A686-FOLD7 S1 (lead ruling L62219), through the real hook after #690: naming a routed file first no longer clears the folder", () => {
-  // Review-b's policy R4, made up: the CI and agent routes human-only, the
+  // Policy R4, made up: the CI and agent routes human-only, the
   // SPEC.md route and policy.edit autonomous. Before main's #690 the first
   // routed operand answered for the segment, so `rm -rf SPEC.md .github` was
   // allowed on SPEC.md's terms while `rm -rf .github` was denied.
@@ -945,10 +944,10 @@ test("lead ruling L62435 (S6, S7), through the real hook under the agent-village
     const decision = decideAv(dir, home, dir, command);
     assert.equal(decision.permission, "deny", `${command}: ${decision.reason}`);
   }
-  // Lead ruling L62511: an assigned organ name (S-A, `D=.claude; rm -rf $D` was
-  // pinned to allow here before), `${X:=..}` (S-B), a find whose name reaches
-  // inside a guarded folder (S-C) and a recursive chmod of an unreadable word
-  // (S-D, `chmod -R 755 "$OUT"` was in the allow list before): human-only.
+  // An assigned organ name (`D=.claude; rm -rf $D` was pinned to allow here
+  // before), `${X:=..}`, a find whose name reaches inside a guarded folder and
+  // a recursive chmod of an unreadable word (`chmod -R 755 "$OUT"` was in the
+  // allow list before): human-only.
   writeFileSync(join(dir, ".claude", "hook.js"), "made-up\n");
   for (const command of ["D=.claude; rm -rf $D", "D=.cl; rm -rf ${D}aude", "echo ${X:=..}; rm -rf $X", "find . -name hook.js -delete", "find . -name 'hook.*' -delete", 'chmod -R 755 "$OUT"', "chmod -R 000 $X"]) {
     const decision = decideAv(dir, home, dir, command);
@@ -1017,7 +1016,7 @@ test("lead ruling L62511 (S-C), through the real hook in a checkout with a reali
   rmSync(join(dir, ".git", "refs", "heads", "zz.tmp"));
   assert.equal(decide("find . -name '*.tmp' -delete"), "allow");
   // A `.claude` past the walk's limits (4,000 names): `*.<ext>` outside the
-  // list and a junk name (L62546) keep main's class, a plain name or `x.*`
+  // list and a junk name keep main's class, a plain name or `x.*`
   // takes the folder's.
   for (let index = 0; index < 4_100; index += 1) put(`.claude/cache/f${String(index)}.json`);
   for (const command of ["find . -name '*.tmp' -delete", "find . -name .DS_Store -delete"]) assert.equal(decide(command), "allow", command);

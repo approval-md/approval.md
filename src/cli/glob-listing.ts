@@ -1,5 +1,5 @@
 /**
- * The disk half of GLOB-WRITE (lead ruling L61167): list the directories a
+ * The disk half of GLOB-WRITE: list the directories a
  * command's write-target patterns glob in, so the classifier can decide by
  * what is THERE instead of by everything a pattern could name.
  *
@@ -74,15 +74,14 @@ export class GlobListingDeadline extends Error {
   }
 }
 
-/** Most directories one guarded folder's walk opens (lead ruling L62511, S-C). */
+/** Most directories one guarded folder's walk opens. */
 export const GUARDED_WALK_DIR_CAP = 64;
 /** Most names one guarded folder's walk reads, at every depth. */
 export const GUARDED_WALK_ENTRY_CAP = 4_000;
 
 /**
- * Every name inside a guarded folder, at every depth, by basename (lead ruling
- * L62511, S-C): what a narrowed `find … -name P -delete` from a parent of it
- * may reach. Symlinks are not followed (find does not by default). The walk
+ * Every name inside a guarded folder, at every depth, by basename: what a
+ * narrowed `find … -name P -delete` from a parent of it may reach. Symlinks are not followed (find does not by default). The walk
  * is breadth-first in the order each directory returns its entries, with no
  * other ordering: what a limit leaves unread is whatever came later. A `.git`
  * folder's `objects` directory is listed by name and not walked: its names
@@ -220,7 +219,7 @@ export async function listGlobWriteDirs(
   const chosen = dirs.slice(0, options.dirCap ?? GLOB_LISTING_DIR_CAP);
   const results = await Promise.all(chosen.map((dir) => listGlobDirectory(dir, options)));
   chosen.forEach((dir, index) => listings.set(dir, results[index] as GlobListing));
-  // Lead ruling L62511 (S-C): on a line that may run `find … -delete`, what
+  // On a line that may run `find … -delete`, what
   // each guarded folder in a listed directory holds, at every depth, so a
   // narrowed find is judged by what its names may reach inside them.
   if (/\bfind\b/u.test(command) && /-delete\b/u.test(command)) {
@@ -234,7 +233,7 @@ export async function listGlobWriteDirs(
     folders.forEach((folder, index) => listings.set(guardedContentsKey(folder), walked[index] as GlobListing));
   }
   // The canonical form of each listed path and of the working directory and
-  // the home (lead ruling L61587, security review 6): the classifier compares
+  // the home (security review 6): the classifier compares
   // these to see whether an absolute path reaches either by another spelling
   // (a symlink, another letter case). One it lacks fails closed.
   if (chosen.length > 0) {
