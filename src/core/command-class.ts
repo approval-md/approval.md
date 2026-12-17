@@ -398,17 +398,16 @@ const BRACE_EXPANSION_CAP = 256;
 
 /**
  * The most group expansions one word may take before it is judged unknown
- * (APRV-511 refuter recheck S(new)). Each step rescans the word once, so this
- * bounds the work a crafted word can cost, including a long run of groups that
- * each collapse to one word (`{s..s}{s..s}…`), which the word cap alone would
- * never stop.
+ * (APRV-511). Each step rescans the word once, so this bounds the work a
+ * crafted word can cost, including a long run of groups that each collapse to
+ * one word (`{s..s}{s..s}…`), which the word cap alone would never stop.
  */
 const BRACE_EXPANSION_STEPS = 1024;
 
 /**
  * The words bash's brace expansion makes of `word`, or `null` when there would
  * be more than {@link BRACE_EXPANSION_CAP}, or making them would take more than
- * {@link BRACE_EXPANSION_STEPS} expansions (APRV-511 refuter M2, recheck S(new)).
+ * {@link BRACE_EXPANSION_STEPS} expansions (APRV-511).
  *
  * A group is `{` … `}` holding a top-level comma (`{a,b}`, `{,s}`) or a
  * sequence (`{1..3}`, `{a..c}`, `{1..9..2}`); a `{` right after `$` opens a
@@ -662,7 +661,7 @@ export function collapseBracedVariables(candidate: string): string {
   // hold one, and there every `${NAME` finds its close. Read whole, a word
   // of unclosed `${a:-` scanned to its end from each one: the square of its
   // length, 105 CPU seconds through the hook at 1 MB, past the hook's
-  // timeout (review-b's N6 on #680). The answer is the same text either way.
+  // timeout. The answer is the same text either way.
   const close = candidate.lastIndexOf("}");
   if (close === -1) return candidate;
   return `${candidate.slice(0, close + 1).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}/gu, "${$1}")}${candidate.slice(close + 1)}`;
@@ -692,10 +691,10 @@ function hermesHomeKind(segment: string): "home" | "maybe" | null {
 
 /**
  * What the Hermes rows ask of every tail of one segment list, each answer in
- * constant time after one linear pass (the lead's S2 on #688: "the home tail
- * sliced once, not per segment"). The answers are exactly the ones the walk
- * below gave when it sliced and re-walked the tail at every home segment,
- * which made a path of many home segments cost the square of its length.
+ * constant time after one linear pass (the home tail sliced once, not per
+ * segment). The answers are exactly the ones the walk below gave when it
+ * sliced and re-walked the tail at every home segment, which made a path of
+ * many home segments cost the square of its length.
  *
  * The rule each answer states (APRV-511): a tail below a home is judged twice,
  * as spelled and with its `..` segments resolved, and the strictest answer is
@@ -703,7 +702,7 @@ function hermesHomeKind(segment: string): "home" | "maybe" | null {
  * reading; the segment walk meets any later home on its own. The `.codex`
  * row's rule, that a `..` under the organ directory is itself the organ, is
  * the precedent; resolving instead keeps `~/.hermes/workspace/../workspace/x`
- * ordinary. A variable segment that MAY be the home (APRV-511 refuter M1)
+ * ordinary. A variable segment that MAY be the home (APRV-511)
  * stands over the tail as written and the rest after each `..` in it, since
  * `$X/../plugins/x` is the plugin directory when `$X` is any directory one
  * level under the home (`$(pwd)/../plugins/x` from the workspace).
@@ -944,10 +943,10 @@ export function protectedPathClass(
   extra: readonly ProtectedPathEntry[] = [],
 ): string | null {
   if (candidate.length === 0) return null;
-  // APRV-511 refuter M2: bash expands an unquoted brace group before the
-  // command sees the word, so `~/.hermes/plugin{s,s}/x` IS the plugin
-  // directory. Each expansion is judged and the strictest answers; a group too
-  // large to expand is the stricter class.
+  // APRV-511: bash expands an unquoted brace group before the command sees
+  // the word, so `~/.hermes/plugin{s,s}/x` IS the plugin directory. Each
+  // expansion is judged and the strictest answers; a group too large to
+  // expand is the stricter class.
   const expansions = braceCandidates(candidate);
   if (expansions === null) return "policy.core";
   // Every class any expansion claims, the strictest rank first and, within a
@@ -956,9 +955,9 @@ export function protectedPathClass(
   // files and two classes, and the classifier's rank is not a policy's order,
   // so the folded reading takes each class in turn ({@link takeAmongEqual}).
   const claims: string[] = [];
-  // GLOB-WRITE (lead ruling L62013, S1): an organ folder named bare also
-  // claims the classes of the guarded paths inside it, taken after the
-  // word's own claims ({@link folderClaimsOfWord}).
+  // GLOB-WRITE: an organ folder named bare also claims the classes of the
+  // guarded paths inside it, taken after the word's own claims
+  // ({@link folderClaimsOfWord}).
   const inside: string[] = [];
   // Outside the hook's settled plain-name line nothing can be settled
   // ({@link localReadingsSettling}), and {@link addExpansionClaims} would
@@ -1033,7 +1032,7 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
 }
 
 // ===========================================================================
-// Main's class beside every raise (lead ruling L61927; CLAIMS L61926)
+// Main's class beside every raise
 // ===========================================================================
 //
 // GLOB-WRITE adds rules to main's classifier (glob write targets and their
@@ -1053,16 +1052,16 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
 let mainRulesOnly = false;
 let globWriteFired = false;
 
-// zsh's clobber redirects `>!`, `>>!` and `>&!` (lead ruling L62319, which
-// keeps L61206). Main refuses them (#700): zsh writes the word after the
-// operator and bash a file named `!`. This classifier READS them at zsh's
-// target, the word after the operator, where that reading is the target zsh
-// writes ({@link zshClobberRefusal} names the forms that keep main's
-// refusal). Where the line is read, main's refusal is the one exception the
-// seam lets through: the main pass runs again reading the form as bash reads
-// it, the classifier main had before #700 (`clobberAsBash`), so the file bash
-// writes rides beside the file zsh writes, and every other refusal main has
-// still refuses the line. `mainClobberRefused` says main's pass refused one.
+// zsh's clobber redirects `>!`, `>>!` and `>&!`. Main refuses them (#700):
+// zsh writes the word after the operator and bash a file named `!`. This
+// classifier READS them at zsh's target, the word after the operator, where
+// that reading is the target zsh writes ({@link zshClobberRefusal} names the
+// forms that keep main's refusal). Where the line is read, main's refusal is
+// the one exception the seam lets through: the main pass runs again reading
+// the form as bash reads it, the classifier main had before #700
+// (`clobberAsBash`), so the file bash writes rides beside the file zsh
+// writes, and every other refusal main has still refuses the line.
+// `mainClobberRefused` says main's pass refused one.
 let clobberAsBash = false;
 let mainClobberRefused = false;
 // The script being read is run by a shell other than zsh (`bash -c`, `sh -c`):
@@ -1214,19 +1213,19 @@ function withMainRules<T>(run: () => T): T {
 /**
  * Does the organ-directory rule ({@link bareOrganDirectory}) and its contents
  * rule ({@link folderContentClaims}) apply to the segment being classified?
- * FAIL CLOSED (lead ruling L62013, S2; security review of e9956c84): every
- * command naming the bare organ folder keeps the folder's class, a redirect
- * onto it included, except the short release list in {@link releasedFromOrganRule}:
- * commands that cannot remove, replace, move or change access to the entry.
+ * FAIL CLOSED (security review of e9956c84): every command naming the bare
+ * organ folder keeps the folder's class, a redirect onto it included, except
+ * the short release list in {@link releasedFromOrganRule}: commands that
+ * cannot remove, replace, move or change access to the entry.
  * Set per segment by {@link classifySegment}.
  */
 let organVerbs = true;
 
 /**
- * Lead ruling L62013 (S2): `mkdir` and `touch` keep main's class, so creating
- * a folder (or touching one) asks nothing new. Nothing else is released
- * (security reviews of e9956c84 and 8fe15089: a read such as `tar -c` was
- * released and could be made to delete by an option from the environment).
+ * `mkdir` and `touch` keep main's class, so creating a folder (or touching
+ * one) asks nothing new. Nothing else is released (security reviews of
+ * e9956c84 and 8fe15089: a read such as `tar -c` was released and could be
+ * made to delete by an option from the environment).
  *
  * Released only in the PLAIN form, each condition failing closed:
  * - the command word is the bare name `mkdir` or `touch`, first in the
@@ -1346,7 +1345,7 @@ function tailReturnsTo(segments: readonly string[], index: number): boolean {
 
 /**
  * Paths under each organ folder whose built-in class may differ from the
- * folder's own (lead ruling L62013, S1): the folder's contents go with it.
+ * folder's own: the folder's contents go with it.
  */
 const FOLDER_CONTENTS: Readonly<Record<string, readonly string[]>> = {
   ".approval": ["log/x", "env"],
@@ -1363,10 +1362,10 @@ const FOLDER_CONTENTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Lead ruling L62013 (S1): a command that removes, moves or changes access to
- * an organ folder ITSELF takes the class of every guarded path inside it, the
- * policy's routed entries included (`rm -rf .github` is `policy.edit.ci`
- * where `.github/workflows/` is routed there). The pure classifier has the
+ * A command that removes, moves or changes access to an organ folder ITSELF
+ * takes the class of every guarded path inside it, the policy's routed
+ * entries included (`rm -rf .github` is `policy.edit.ci` where
+ * `.github/workflows/` is routed there). The pure classifier has the
  * policy's entries but not their autonomy, so it cannot rank them: each class
  * is a claim of equal standing ({@link takeAmongEqual}), and the gate judges
  * every one, so the strictest decides under the policy in force. Each path
@@ -1488,17 +1487,17 @@ function protectedClassOfWord(candidate: string, extra: readonly ProtectedPathEn
     // The harness's own settings, which is where a hook is installed or removed.
     // A `.claude-<suffix>` folder (one or more characters after the dash) is a
     // config folder too: every account run with `CLAUDE_CONFIG_DIR=~/.claude-<name>`
-    // reads its settings there (lead, CLAIMS L62289, S2). That rule is in the
-    // FOLDED reading only: as spelled the word keeps the class main gave it, so
-    // both are reported and no policy can find the new answer lighter (the
-    // seat's ruling on the differential of d76ebd0d), and such a path is no
-    // gate organ (a grant must hold in both readings).
+    // reads its settings there. That rule is in the FOLDED reading only: as
+    // spelled the word keeps the class main gave it, so both are reported and
+    // no policy can find the new answer lighter (the ruling on the
+    // differential of d76ebd0d), and such a path is no gate organ (a grant
+    // must hold in both readings).
     // The bare organ directory itself lands here too, as bare `.approval`,
-    // `.codex` and `.hermes` do (review-b A686-FOLD3 M1, lead ruling L61587):
-    // `rm -rf .claude`, `mv .claude x` and `chmod -R 000 .claude` remove or
-    // disable the hook's registration in one command. A tail with `..` in it
-    // may resolve to the directory, as `.codex`'s does. That rule is
-    // `.claude`'s only: a bare `.claude-<suffix>` is not an organ directory.
+    // `.codex` and `.hermes` do: `rm -rf .claude`, `mv .claude x` and
+    // `chmod -R 000 .claude` remove or disable the hook's registration in one
+    // command. A tail with `..` in it may resolve to the directory, as
+    // `.codex`'s does. That rule is `.claude`'s only: a bare
+    // `.claude-<suffix>` is not an organ directory.
     if (segment === ".claude" || (segment !== undefined && segment.startsWith(".claude-") && segment.length > ".claude-".length)) {
       const next = segments[index + 1];
       if (next !== undefined && next.startsWith("settings") && (segment === ".claude" || inFoldedReadingOnly())) return "policy.core";
@@ -1638,8 +1637,7 @@ function protectedClassOfWord(candidate: string, extra: readonly ProtectedPathEn
   const builtinEdit = (): boolean => {
     if (last !== undefined && nameListIncludes(PROTECTED_FILENAMES, last)) return true;
     for (let index = 0; index < segments.length; index += 1) {
-      // CI configuration, and the bare `.github` directory that holds it
-      // (review-b A686-FOLD3 M1, lead ruling L61587).
+      // CI configuration, and the bare `.github` directory that holds it.
       if (segments[index] === ".github" && (segments[index + 1] === "workflows" || bareOrganDirectory(segments, index))) return true;
     }
     return false;
@@ -1853,7 +1851,7 @@ function isCredentialPathAsRead(candidate: string, facts?: WordFacts): boolean {
 /** The credential rows over `candidate`'s brace expansions, as written. */
 function isCredentialPathPlain(candidate: string): boolean {
   if (candidate.length === 0) return false;
-  // APRV-511 refuter M2: any brace expansion that names a credential is one.
+  // APRV-511: any brace expansion that names a credential is one.
   const expansions = braceCandidates(candidate);
   if (expansions === null) return true;
   return expansions.some((expansion) => isCredentialWord(expansion));
@@ -2338,9 +2336,9 @@ function credentialTouch(
   args: readonly string[],
   literals: readonly (WordFacts | undefined)[] = [],
 ): CredentialOutcome | null {
-  // A word repeated is judged once: the same answer (review-b's M3 at
-  // 3774fdd4, a word the zsh option reading repeats thousands of times). The
-  // key is the word and its literal `$` positions, all the answer reads.
+  // A word repeated is judged once: the same answer (a word the zsh option
+  // reading repeats thousands of times). The key is the word and its literal
+  // `$` positions, all the answer reads.
   const judged = new Set<string>();
   const named = credentialReadEntries(basename, args, literals).find((entry) => {
     const key = `${entry.word}\u0000${entry.facts?.literalAt?.join(",") ?? ""}`;
@@ -2498,7 +2496,7 @@ interface LexWord {
    * Does the word open with an unquoted, unescaped `=` followed by anything
    * but another `=` (`=mytool`, `=g++`, `="tool"`, `=$X`)? zsh's equals
    * expansion turns it into the path of a program on PATH unless `NO_EQUALS`
-   * is set (S2, N1; the seat ruled the form fails closed whatever follows).
+   * is set (the form fails closed whatever follows).
    * Read by the hook's write pass alone; no rule here reads it.
    */
   equalsHead?: boolean;
@@ -2560,9 +2558,9 @@ interface LexSegment {
    */
   stdinFed: boolean;
   /**
-   * Is this segment inside a subshell `( … )`? (APRV-510, refuter rS2.) A
-   * redirection or heredoc written after the closing `)` feeds the stdin of
-   * every command inside it (`(python3 -c '…') < evil.py`), and lands on a
+   * Is this segment inside a subshell `( … )`? (APRV-510.) A redirection or
+   * heredoc written after the closing `)` feeds the stdin of every command
+   * inside it (`(python3 -c '…') < evil.py`), and lands on a
    * segment of its own, so `stdinFed`, `heredoc` and `redirects` never reach
    * the program's segment. The `exec.code` shape declines any segment inside a
    * subshell at all, the stricter form of "a subshell carrying a redirection".
@@ -2591,10 +2589,10 @@ interface LexSegment {
    * Which outermost `( … )` this segment is inside, counted from 1 in line
    * order, or 0 outside every one: `(a) && (b)` puts `a` and `b` in groups 1
    * and 2. Read only by the hook's write pass, which ends a subshell's cds
-   * where its group ends (review-b's S3). -1 on EVERY segment of a line whose
-   * parentheses this lexer cannot pair for sure: a `)` with no `(` (a `case`
-   * pattern, a stray one), a `(` never closed, or a subshell nested inside
-   * another (`((a) && b)`, `((x=1))`); the pass then restores no frame as a
+   * where its group ends. -1 on EVERY segment of a line whose parentheses
+   * this lexer cannot pair for sure: a `)` with no `(` (a `case` pattern, a
+   * stray one), a `(` never closed, or a subshell nested inside another
+   * (`((a) && b)`, `((x=1))`); the pass then restores no frame as a
    * replacement and reads the line the stricter way.
    */
   subshellGroup: number;
@@ -2744,8 +2742,8 @@ function lex(command: string, bodiesCut = false): LexResult {
       if (ch === "\\") {
         const next = command[index + 1];
         if (next === undefined) {
-          // APRV-510 (refuter N1): a backslash ending the input is dropped by
-          // a shell that reads the line as a script, so the text is not its.
+          // APRV-510: a backslash ending the input is dropped by a shell that
+          // reads the line as a script, so the text is not its.
           exact = false;
           text += "\\";
           continue;
@@ -2868,11 +2866,11 @@ function lex(command: string, bodiesCut = false): LexResult {
         const scan = readSubstitution(command, index + 1);
         if (scan === null) return null;
         substitutions.push(scan.inner);
-        // APRV-511 refuter M1: the substitution's OUTPUT is part of the word,
-        // and a path rule must not read `$(echo ~/.hermes)/plugins/x` as
-        // `/plugins/x`. The sentinel is an unexpanded variable to every rule
-        // after the lexer: it may be the home (the organ and credential rows
-        // apply) and it decides the directory (the Hermes disk pass).
+        // APRV-511: the substitution's OUTPUT is part of the word, and a path
+        // rule must not read `$(echo ~/.hermes)/plugins/x` as `/plugins/x`.
+        // The sentinel is an unexpanded variable to every rule after the
+        // lexer: it may be the home (the organ and credential rows apply) and
+        // it decides the directory (the Hermes disk pass).
         text += SUBSTITUTION_SENTINEL;
         splits = true;
         index = scan.end;
@@ -2964,11 +2962,11 @@ function lex(command: string, bodiesCut = false): LexResult {
     }
 
     // Redirections, including the fd-prefixed and dup forms.
-    // Lead ruling L61195 (a): zsh's clobbering forms `>!`, `>>!` (and `>|`,
-    // `>>|`) write the NEXT word, as `>` and `>>` do, and so do `>&!`, `>&|`,
-    // `>>&!`, `>>&|` (stdout and stderr, clobbering; zsh -f writes each), read
-    // ahead of the `>&` dup; `&>!` lexes as `&` and `>!`. Read as zsh reads
-    // them: Claude Code's Bash tool runs zsh on macOS.
+    // zsh's clobbering forms `>!`, `>>!` (and `>|`, `>>|`) write the NEXT
+    // word, as `>` and `>>` do, and so do `>&!`, `>&|`, `>>&!`, `>>&|` (stdout
+    // and stderr, clobbering; zsh -f writes each), read ahead of the `>&` dup;
+    // `&>!` lexes as `&` and `>!`. Read as zsh reads them: Claude Code's Bash
+    // tool runs zsh on macOS.
     const redirect = (mainRulesOnly ? /^(\d*)(>>|>&|>\||>|<<-|<<|<&|<)/u : /^(\d*)(>>&!|>>&\||>&!|>&\||>>!|>>\||>>|>&|>\||>!|>|<<-|<<|<&|<)/u).exec(command.slice(index));
     if (redirect !== null) {
       const op = redirect[2] as string;
@@ -2986,9 +2984,9 @@ function lex(command: string, bodiesCut = false): LexResult {
       // both share, and a file really named `!` can be quoted or set apart
       // (`>'!'`, `>\!`, `> !`), which both read alike: only an unquoted `!`
       // right after the operator is zsh's.
-      // Lead ruling L62319: that refusal is main's answer, the main pass's
-      // here. The pass the seam runs again where this classifier read the
-      // form (`clobberAsBash`) reads it as bash does, as main did before.
+      // That refusal is main's answer, the main pass's here. The pass the
+      // seam runs again where this classifier read the form (`clobberAsBash`)
+      // reads it as bash does, as main did before.
       if ((op === ">" || op === ">>" || op === ">&") && command[index] === "!" && !clobberAsBash) {
         mainClobberRefused = true;
         return zshClobberRefusal(`${redirect[0] as string}!`);
@@ -2996,8 +2994,8 @@ function lex(command: string, bodiesCut = false): LexResult {
       // This classifier's own reading of the three forms (the regex above
       // took the `!` into the operator): the word after it is the target, as
       // zsh 5.9 writes it. Each form below writes something else in zsh, or
-      // nothing, so it keeps main's refusal (lead ruling L62319: a form not
-      // read at its real target is refused):
+      // nothing, so it keeps main's refusal (a form not read at its real
+      // target is refused):
       // - inside a `bash -c` or `sh -c` script, where `>!` is bash's;
       // - a descriptor of two or more digits: zsh reads `10` as an argument;
       // - joined to a dup's word (`2>&1>!x`), or after a line continuation
@@ -3070,7 +3068,7 @@ function lex(command: string, bodiesCut = false): LexResult {
         // every `<&` form closes `exec.code` for the segment it feeds. Bash's
         // `n>&m` is `dup2(m, n)` whichever way the arrow points, so a `>&`
         // whose descriptor prefix is 0 (`0>&3`, `0>& 1`, `00>&9`) feeds stdin
-        // exactly as `0<&3` does and closes the class too (refuter rS1).
+        // exactly as `0<&3` does and closes the class too.
         if (op === "<&" || (op === ">&" && /^0+$/u.test(redirect[1] ?? ""))) stdinFed = true;
         // `2>&1`, `>&2`, `3<&0`, `2>&-`: a descriptor dup or close, no path
         // involved. Anything else after `>&` is a FILE (APRV-508 refutation
@@ -3115,11 +3113,11 @@ function lex(command: string, bodiesCut = false): LexResult {
       continue;
     }
 
-    // APRV-521 (review-b M1): `NAME=(…)` and `NAME+=(…)` are bash's compound
-    // (array) assignment, not a word followed by a subshell. Read as a
-    // subshell, the list's words became a command and whatever followed the
-    // `)` lost the assignment in front of it. Refused: a `(` straight after an
-    // unquoted `=` is that assignment or a syntax error to bash.
+    // APRV-521: `NAME=(…)` and `NAME+=(…)` are bash's compound (array)
+    // assignment, not a word followed by a subshell. Read as a subshell, the
+    // list's words became a command and whatever followed the `)` lost the
+    // assignment in front of it. Refused: a `(` straight after an unquoted
+    // `=` is that assignment or a syntax error to bash.
     if (ch === "(" && command[index - 1] === "=") {
       return {
         ok: false,
@@ -3142,7 +3140,7 @@ function lex(command: string, bodiesCut = false): LexResult {
       // other operator ends the and-or step.
       if (pipe) listOp = "|";
       else if (!(ch === "(" || (ch === "&" && command[boundary - 1] === "|" && listOp === "|"))) listOp = andOr;
-      // APRV-510 (refuter rS2): the subshell depth, read by the next flush.
+      // APRV-510: the subshell depth, read by the next flush.
       if (ch === "(" && depth === 0) subshellGroup += 1;
       if (ch === "(") depth += 1;
       if (ch === ")") depth -= 1;
@@ -3249,7 +3247,7 @@ function readDoubleQuoted(
       const scan = readSubstitution(command, index + 1);
       if (scan === null) return null;
       substitutions.push(scan.inner);
-      text += SUBSTITUTION_SENTINEL; // APRV-511 refuter M1, as in `readWord`.
+      text += SUBSTITUTION_SENTINEL; // APRV-511, as in `readWord`.
       index = scan.end;
       continue;
     }
@@ -3260,9 +3258,9 @@ function readDoubleQuoted(
 }
 
 /**
- * What a `$(…)` leaves in a word's text (APRV-511 refuter M1): an unexpanded
- * variable, which is exactly what the shell's substitution is to a classifier
- * that does not run it. The name cannot collide with a real expansion a
+ * What a `$(…)` leaves in a word's text (APRV-511): an unexpanded variable,
+ * which is exactly what the shell's substitution is to a classifier that does
+ * not run it. The name cannot collide with a real expansion a
  * command would carry, and it is braced so no brace-expansion reading applies.
  * Defined in `name-fold.ts`, which must leave it unfolded.
  */
@@ -3517,18 +3515,18 @@ export interface ClassifierContext {
   shellDir?: ShellDir | null;
   /**
    * Is an ABSOLUTE command word (`/usr/bin/cat`) the program its last path
-   * part names (finding L67600, lead ruling L67606)? `src/cli/hook.ts` answers
-   * from the disk (`systemProgramAt`): a file directly in a system program
-   * directory by its spelling and in one by its real path, outside the
-   * workspace, the gate and the user's own folders. Set, it also makes every
-   * RELATIVE word holding a slash (`./cat`, `bin/cat`) the script it is,
-   * unasked: where the shell stands when it runs is not read. A script's name
-   * for the tables is its spelled path, which no table holds, so it answers as
-   * `./foo` does. Left unset (the pure classifier, which has no disk), the
-   * last path part names the program, as before. Never called for a word the
-   * shell may still change by an expansion.
+   * part names? `src/cli/hook.ts` answers from the disk (`systemProgramAt`):
+   * a file directly in a system program directory by its spelling and in one
+   * by its real path, outside the workspace, the gate and the user's own
+   * folders. Set, it also makes every RELATIVE word holding a slash (`./cat`,
+   * `bin/cat`) the script it is, unasked: where the shell stands when it runs
+   * is not read. A script's name for the tables is its spelled path, which no
+   * table holds, so it answers as `./foo` does. Left unset (the pure
+   * classifier, which has no disk), the last path part names the program, as
+   * before. Never called for a word the shell may still change by an
+   * expansion.
    *
-   * The one relative form that is not a script (the lead's ruling on
+   * The one relative form that is not a script (the ruling on
    * node_modules/.bin): a package's tool spelled into a `node_modules/.bin`
    * ({@link isPackageToolSpelling}). A name the workspace-tool row holds
    * answers as main answers it; any other answers as `npx <name>` does
@@ -3549,36 +3547,35 @@ export interface ClassifierContext {
    */
   lineNamesGit?: boolean;
   /**
-   * May the line itself turn on dot-name matching for its globs (GLOB-WRITE,
-   * lead ruling L60846)? True unless the whole line is plain (an allowlist,
-   * {@link lineMaySetDotglob}). Set by
-   * {@link classifyCommand} for the whole line and its inner scripts; without
-   * it a pattern reaches a dot-name only through an explicit leading `.`, as
-   * every shell's default does.
+   * May the line itself turn on dot-name matching for its globs
+   * (GLOB-WRITE)? True unless the whole line is plain (an allowlist,
+   * {@link lineMaySetDotglob}). Set by {@link classifyCommand} for the whole
+   * line and its inner scripts; without it a pattern reaches a dot-name only
+   * through an explicit leading `.`, as every shell's default does.
    */
   lineSetsDotglob?: boolean;
   /**
-   * What the caller read of the disk for a write-target pattern (GLOB-WRITE,
-   * lead ruling L61167): the names in the directory a pattern's first globbed
+   * What the caller read of the disk for a write-target pattern
+   * (GLOB-WRITE): the names in the directory a pattern's first globbed
    * component matches in. The core never reads the disk; the hook lists the
    * directories {@link globWriteListingDirs} names and passes the result here.
    * Without it, or for a directory it does not hold, a pattern keeps the
    * over-approximated answer.
    */
   globDisk?: GlobDisk;
-  /** The line's one matcher step budget (review-b M1); set by {@link classifyCommand}, shared by nested reads. */
+  /** The line's one matcher step budget; set by {@link classifyCommand}, shared by nested reads. */
   globBudget?: { left: number };
-  /** The plain pass: no pattern or `${…}` reading (review-b S1). Internal. */
+  /** The plain pass: no pattern or `${…}` reading. Internal. */
   globPatternsOff?: boolean;
-  /** Records that a pattern reading raised a segment's class (review-b S1). Internal. */
+  /** Records that a pattern reading raised a segment's class. Internal. */
   globTracker?: { raised: boolean; parent?: boolean };
-  /** The pass without the parents rule (lead ruling L61587), for the class it rides beside. Internal. */
+  /** The pass without the parents rule, for the class it rides beside. Internal. */
   organParentsOff?: boolean;
-  /** The values the line (and any line it sits in) assigns each variable, for the parents rule (lead ruling L62435). Internal. */
+  /** The values the line (and any line it sits in) assigns each variable, for the parents rule. Internal. */
   lineAssigned?: ReadonlyMap<string, readonly string[]>;
   /** The home variables the line (or one it sits in) assigns in a segment of assignments alone ({@link homesAssignedBare}; #709's owed row, S1). Internal. */
   lineAssignedHomes?: ReadonlySet<string>;
-  /** An earlier segment of the line moved the shell to a parent spelling (`cd ..`; lead ruling L62435, S2). Internal. */
+  /** An earlier segment of the line moved the shell to a parent spelling (`cd ..`). Internal. */
   organCdParent?: boolean;
   /** The line (or one it sits in) assigns `CDPATH` (security review of the fold, 15). Internal. */
   organCdpath?: boolean;
@@ -4388,8 +4385,8 @@ const SCRATCH_DELETE_CLASS = "files.delete.scratch";
  *
  * A Muse Code model id ending `-contributor` trades price for permission to
  * train on prompts and completions, so running one over real code shares that
- * code. Carter has ruled that Muse must never run with a Contributor model
- * selected. The classifier cannot enforce that — the model is a self-reported
+ * code. Muse must never run with a Contributor model selected. The
+ * classifier cannot enforce that — the model is a self-reported
  * argument, and a session may select one in its own UI where no command line
  * shows it — so it does the one thing a classifier honestly can: it BINDS the
  * `--model` value where it appears and gives a contributor value its own rule
@@ -5117,7 +5114,7 @@ const POSIX_SPECIAL_BUILTINS: readonly string[] = [
 
 /**
  * `${NAME=word}` and `${NAME:=word}` assign NAME in the shell that expands
- * them, and so do `${NAME[i]=word}` and `${NAME[i]:=word}` (review-b N2).
+ * them, and so do `${NAME[i]=word}` and `${NAME[i]:=word}`.
  */
 const PARAMETER_ASSIGNMENT = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?:?=/u;
 
@@ -5337,8 +5334,8 @@ const READER_STEERING_SHAPE =
 /**
  * npm reads its configuration from `npm_config_*` in any case
  * (`NPM_CONFIG_VIEWER`, `Npm_Config_Viewer`), and pnpm, yarn and bun read the
- * same names; `viewer`, `browser`, `editor` and `script_shell` name a program
- * (the lead's L67711 on #722).
+ * same names; `viewer`, `browser`, `editor` and `script_shell` name a
+ * program.
  */
 const NPM_CONFIG_NAME = /^npm_config_/iu;
 
@@ -5349,8 +5346,8 @@ function isReaderSteeringName(name: string): boolean {
 
 /**
  * What a steering name does to the program in front of which it is set, as a
- * clause of the refusal (APRV-540, the lead's ruling on the message): `PATH
- * picks which cat runs`. Grouped as {@link READER_STEERING_NAMES} groups them.
+ * clause of the refusal (APRV-540, the ruling on the message): `PATH picks
+ * which cat runs`. Grouped as {@link READER_STEERING_NAMES} groups them.
  */
 function steeringClause(name: string, program: string): string {
   if (name === "PATH") return `${name} picks which ${program} runs`;
@@ -5374,9 +5371,9 @@ function steeringClause(name: string, program: string): string {
 
 /**
  * What to do instead, said the same way in every assignment refusal (the
- * lead's ruling: the deny says why and what to do). The hook adds its own
- * remedy after the detail (`src/cli/hook.ts`: rewrite the command, or run the
- * effect through `approval run` with a granted token).
+ * deny says why and what to do). The hook adds its own remedy after the
+ * detail (`src/cli/hook.ts`: rewrite the command, or run the effect through
+ * `approval run` with a granted token).
  */
 function assignmentRemedy(name: string, program: string): string {
   return `Run ${program} without the assignment; if it needs ${name}, a person sets ${name} in the environment the session starts from.`;
@@ -5496,10 +5493,9 @@ const JOIN_BRACE_LIMIT = 16;
 
 /**
  * Past this many expansion steps, the same: each step re-reads the word, and
- * a group of one alternative (`{a..a}`) adds a step but no word (codex's
- * SOURCE HOLD on 1d42d749). A step is one visit of the worklist: a group
- * expanded, or a finished word, so 63 one-alternative groups finish and 64
- * count.
+ * a group of one alternative (`{a..a}`) adds a step but no word. A step is
+ * one visit of the worklist: a group expanded, or a finished word, so 63
+ * one-alternative groups finish and 64 count.
  */
 const JOIN_BRACE_STEPS = 64;
 
@@ -5752,7 +5748,7 @@ function globElements(pattern: string, asMain = false): GlobElement[] | null {
       const body = pattern.slice(at + 1, close);
       if (asMain && (body.startsWith("^") || body.startsWith("!"))) {
         // As main read it: a class of every character but the members
-        // (main's pass, {@link withMainRules}; review-b's M1 at 3774fdd4).
+        // (main's pass, {@link withMainRules}).
         one(`[^${body.slice(1).replace(/[\\\]^]/gu, "\\$&")}]`);
         at = close;
         continue;
@@ -5763,11 +5759,11 @@ function globElements(pattern: string, asMain = false): GlobElement[] | null {
         // reads `^` as a member (`.gi[^t]` names `.git` under dash), and a
         // `!` the command escaped or quoted (`[\!t]`, `["!"t]`) is a member
         // to every shell, which the lexer's text no longer shows, so
-        // `.gi[\!t]/config` is `.git/config` (review-b's M-A on 83f30bdc).
+        // `.gi[\!t]/config` is `.git/config`.
         // After `[!]` or `[^]` the readings close the class in different
         // places, and a class the old expression could not build (a
         // reversed range, `[^z-a]`) stays the strict unknown, as it was
-        // before the widening (codex on 83f30bdc).
+        // before the widening.
         let builds = true;
         try {
           new RegExp(`[^${body.slice(1).replace(/[\\\]^]/gu, "\\$&")}]`, "iu");
@@ -5831,8 +5827,8 @@ function globElementsMatch(pattern: string, name: string): boolean {
   // `[!g]` and `[^g]` are any one character since #682, where main read a
   // class of every character but `g`: a name that matches only so is a
   // GLOB-WRITE reading, and main's pass reads the line again as main did
-  // ({@link markGlobWriteFired}; review-b's M1 at 3774fdd4: `echo x >
-  // .[\!g]it/config` keeps main's workspace write beside the `.git` write).
+  // ({@link markGlobWriteFired}: `echo x > .[\!g]it/config` keeps main's
+  // workspace write beside the `.git` write).
   if (matched && !mainRulesOnly && negatesAClass(pattern) && !walkGlobElements(globElements(pattern, true), name)) {
     markGlobWriteFired();
   }
@@ -5895,8 +5891,7 @@ export function mayNameGitDirectory(word: string): boolean {
 /**
  * {@link mayNameGitDirectory} for the words the substitution fold reads (a
  * parameter's word, an ANSI-C string): past {@link JOIN_BRACE_LIMIT} brace
- * alternatives the strict answer, since each one re-reads and copies the
- * word (review-b's M2 on 2f4100fc).
+ * alternatives the strict answer, since each one re-reads and copies the word.
  */
 function mayNameGitDirectoryBounded(word: string): boolean {
   const words = word.split(SUBSTITUTION_SENTINEL).join("").includes("{") ? expandBraces(word, JOIN_BRACE_LIMIT, JOIN_BRACE_STEPS) : [word];
@@ -6034,13 +6029,12 @@ function attachedOptionValues(word: string): string[] {
 /**
  * The longest single-dash option word, in UTF-8 bytes, whose tails the
  * credential tier's refusal branch reads one by one ({@link
- * attachedOptionValues}; build-1's S2 on #701, the seat's ruling on its
- * cost). Every tail is scanned, so the work is quadratic in the word: past
- * this bound the word is not scanned tail by tail, and the line is refused,
- * as a short attached value that outranks the credential class refuses it
- * (`-oAPPROVAL.md`, `-o.approval/log/x`): a word too long to read must not
- * get a lighter answer than that. Linear. main's own readers of attached
- * values are not bounded here.
+ * attachedOptionValues}). Every tail is scanned, so the work is quadratic in
+ * the word: past this bound the word is not scanned tail by tail, and the
+ * line is refused, as a short attached value that outranks the credential
+ * class refuses it (`-oAPPROVAL.md`, `-o.approval/log/x`): a word too long to
+ * read must not get a lighter answer than that. Linear. main's own readers of
+ * attached values are not bounded here.
  */
 const ATTACHED_TAIL_SCAN_BYTES = 256;
 
@@ -6067,10 +6061,9 @@ function isLongAttachedOption(word: string): boolean {
  * (`cat`, `grep`, `head`, `cut`, `jq`, `diff`, `ls`, `wc` and the rest) names
  * no file it writes.
  *
- * Output-file options (build-2, the sweep after review-a's M2/M3 on #721):
- * the programs the classifier lists whose own options name a file or a
- * directory they write, read from this Mac's manual pages and `--help` and
- * GNU's: `tar`'s archive on a create (`-f`, `--file`, GNU's `-g` /
+ * Output-file options: the programs the classifier lists whose own options
+ * name a file or a directory they write, read from this Mac's manual pages
+ * and `--help` and GNU's: `tar`'s archive on a create (`-f`, `--file`, GNU's `-g` /
  * `--listed-incremental`), its `-C` / `--directory` on an extract and GNU's
  * `--index-file` / `--volno-file` in any mode; `base64 -o` / `--output`;
  * the file `gunzip` lands in (each operand less its suffix); `file -C`'s
@@ -6109,12 +6102,12 @@ function sedOwnWrites(args: readonly string[]): string[] {
   // in-place edit's backup suffix names one more file per operand.
   // An in-place edit writes each file sed reads, a word main took for an
   // option too (`sed -i '' s/a/b/ -/../F`: BSD's options ended at the script).
-  // A word sed may take for its script is left out of that reading
-  // (review-a's S1 on ba3e8b88): GNU reads it as a file only where `-i`
-  // takes no suffix, and there main's own scan of the segment's operands
-  // already judges it as a path, by its quoting; read here, a script with an
-  // unquoted expansion was a pattern over its whole text (`.*` in single
-  // quotes included), and took every guarded class.
+  // A word sed may take for its script is left out of that reading: GNU
+  // reads it as a file only where `-i` takes no suffix, and there main's own
+  // scan of the segment's operands already judges it as a path, by its
+  // quoting; read here, a script with an unquoted expansion was a pattern
+  // over its whole text (`.*` in single quotes included), and took every
+  // guarded class.
   const scripts = sedEditsInPlace(args) ? new Set(sedScripts(args)) : new Set<string>();
   return [
     ...sedBackups(args),
@@ -6157,8 +6150,8 @@ function sedGnuShort(arg: string): { letter: string; rest: string; next: boolean
 }
 
 /**
- * sed's in-place option in one word (review-a's M1 on #729), the one reading
- * {@link refineSed}, {@link sedScripts} and {@link sedBackups} share: null
+ * sed's in-place option in one word, the one reading {@link refineSed},
+ * {@link sedScripts} and {@link sedBackups} share: null
  * where the word is none, else the suffix joined to it and whether BSD takes
  * the next word for its suffix (`next`, a short word with nothing joined).
  * - A short cluster whose first value letter is `i` or `I`
@@ -6184,8 +6177,7 @@ export function sedEditsInPlace(args: readonly string[]): boolean {
 
 /**
  * sed's words for files, and the last backup suffix each program writes:
- * BSD's and GNU's readings of one argv, which differ (review-a's S1 on
- * #729; the coordinator's read of the hook's sed passes). The classifier
+ * BSD's and GNU's readings of one argv, which differ. The classifier
  * ({@link sedBackups}, {@link readWriteTargets}) and the hook's write
  * landings ({@link sedFileOperands}) take the same reading, so they cannot
  * disagree.
@@ -6283,12 +6275,11 @@ export function sedFileOperands(args: readonly string[]): string[] {
  */
 function sedBackups(args: readonly string[]): string[] {
   const { files, bsd, gnu, bsdFiles, gnuFiles } = sedReading(args);
-  // Each program's files with its own suffix (the other lane's NEXT, after
-  // review-a's S2 on ba3e8b88): `sed -i "s/v=.*/v=${V}/" f` is BSD's suffix
-  // `s/v=.*/v=${V}/` with the script `f` and no file, and GNU's bare `-i`
-  // with the file `f`: no backup. With any `-l` form the script word depends
-  // on the program's `-l` (the closed answer, {@link sedScripts}): every file
-  // with each suffix, as before.
+  // Each program's files with its own suffix: `sed -i "s/v=.*/v=${V}/" f` is
+  // BSD's suffix `s/v=.*/v=${V}/` with the script `f` and no file, and GNU's
+  // bare `-i` with the file `f`: no backup. With any `-l` form the script
+  // word depends on the program's `-l` (the closed answer,
+  // {@link sedScripts}): every file with each suffix, as before.
   const closed = args.some((arg) => (arg.startsWith("--") ? spellsLongOption(arg, "--line-length", 3) : sedGnuShort(arg)?.letter === "l" || sedShortValue(arg)?.gnuLength === true));
   const pairs: [readonly string[], string][] = closed ? [[files, bsd], [files, gnu]] : [[bsdFiles, bsd], [gnuFiles, gnu]];
   return pairs.flatMap(([words, suffix]) =>
@@ -6333,8 +6324,8 @@ function ownOutputs(bin: string, args: readonly string[]): string[] {
     case "uniq":
       return uniqOutput(args);
     case "sed":
-      // Main's scripts, main's every-word reading (lead ruling L67634: no
-      // script is parsed; a guarded name in any word that may be a script is
+      // Main's scripts, main's every-word reading (no script is parsed; a
+      // guarded name in any word that may be a script is
       // {@link guardedNameWrite}'s).
       return sedScripts(args, false).flatMap(sedWriteFiles);
     default:
@@ -6528,12 +6519,11 @@ function uniqOutput(args: readonly string[]): string[] {
  * - an `e` or `f` after any flag letters (`-He`, `-Hf`; {@link sedShortValue})
  *   and any prefix of `--expression` or `--file` from three letters;
  * - the word after a bare in-place option ({@link sedInPlace}), read both
- *   ways (review-a's M2 on #721);
+ *   ways;
  * - the first word that is no option, when it comes before every `-e` and
  *   `-f`: BSD's getopt stops there and takes it for the script, the `-e`
- *   after it a file; GNU permutes and reads it as a file (review-a's M2 on
- *   #729). Both readings: it is a script here, and {@link sedBackups} keeps
- *   it a file.
+ *   after it a file; GNU permutes and reads it as a file. Both readings: it
+ *   is a script here, and {@link sedBackups} keeps it a file.
  */
 function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
   const scripts: string[] = [];
@@ -6566,7 +6556,7 @@ function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
     } else if (all && sedInPlace(arg)?.next === true) {
       // BSD sed's `-i` takes the next word as its suffix (`-i ""`, `-i .bak`)
       // and GNU's takes none, so that word is read both ways: a suffix, and
-      // the script (review-a's M2 on #721).
+      // the script.
       const next = args[at + 1];
       if (next !== undefined && !next.startsWith("-") && inPlaceWord === undefined) {
         inPlaceWord = next;
@@ -6580,8 +6570,8 @@ function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
   else if (all && first !== undefined && !afterScriptOption) scripts.push(first);
   // GNU's `-l N` (and `--line-length N`) takes the next word, BSD's `-l`
   // none, so which word is the script depends on the program: with any `-l`
-  // form, every word that is no option may be a script (the coordinator's
-  // closed answer; they are files to {@link sedReading} as before).
+  // form, every word that is no option may be a script (the closed answer;
+  // they are files to {@link sedReading} as before).
   if (all && args.some((arg) => (arg.startsWith("--") ? spellsLongOption(arg, "--line-length", 3) : sedGnuShort(arg)?.letter === "l"))) {
     scripts.push(...args.filter((arg) => !arg.startsWith("-")));
   }
@@ -6589,8 +6579,7 @@ function sedScripts(args: readonly string[], all = !mainRulesOnly): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// #729's name rule (lead ruling L67634, refined L67637 and the coordinator's
-// read of the first build)
+// #729's name rule
 // ---------------------------------------------------------------------------
 //
 // No sed script is parsed, and every reading main has stays as main has it.
@@ -6665,12 +6654,12 @@ function guardedNameWords(basename: string, args: readonly string[], scripts = f
 
 /**
  * The words of a sed or git-output segment that may NAME a file the program
- * opens, as opposed to words the name rule only searches for a guarded name
- * (review-a's count at 10459164, causes A to C; RULED L67821). A sed script
- * opens a file only through its `w`/`W` commands and the `w` flag of `s`
- * (writes) and `r`/`R` (reads), so a script word holding none of `letters`
- * names no file (`10,20p`, `/foo/p`, `s/\.git$//`): it is not placed from a
- * `cd`, not looked up as a link, and does not make an unfollowable `cd` ask.
+ * opens, as opposed to words the name rule only searches for a guarded name.
+ * A sed script opens a file only through its `w`/`W` commands and the `w`
+ * flag of `s` (writes) and `r`/`R` (reads), so a script word holding none of
+ * `letters` names no file (`10,20p`, `/foo/p`, `s/\.git$//`): it is not
+ * placed from a `cd`, not looked up as a link, and does not make an
+ * unfollowable `cd` ask.
  * An in-place line's file operands do name files (main judges them too); a
  * git output line's words are all read. No parse: a letter anywhere in the
  * word keeps it.
@@ -6796,10 +6785,10 @@ function guardedNames(protectedPaths: readonly ProtectedPathEntry[]): string[] {
 }
 
 /**
- * The hook's reading of the rule (lead ruling L67637): the paths a sed or
- * git-output segment's words hold, found from the classifier's names and
- * the hook's own (`more`: its guarded write list's), each to be judged where
- * it lands; `pieces` for the link pass; `over` past the bound.
+ * The hook's reading of the rule: the paths a sed or git-output segment's
+ * words hold, found from the classifier's names and the hook's own (`more`:
+ * its guarded write list's), each to be judged where it lands; `pieces` for
+ * the link pass; `over` past the bound.
  */
 export function guardedNameCandidates(
   basename: string,
@@ -6831,8 +6820,8 @@ export function guardedNameFilePieces(basename: string, args: readonly string[])
 /**
  * Does a line's text hold a guarded name (the name rule's own list, folded
  * as the protected list folds)? Only such a line takes the guarded ask for a
- * relative name after a `cd` the hook cannot place (review-a's A at
- * 10459164, RULED L67821: `cd $V && sed -n 10,20p f` answers as main).
+ * relative name after a `cd` the hook cannot place
+ * (`cd $V && sed -n 10,20p f` answers as main).
  */
 export function lineCarriesGuardedName(text: string, protectedPaths: readonly ProtectedPathEntry[] = []): boolean {
   const folded = foldNameLower(text);
@@ -6898,13 +6887,13 @@ function guardedNamePlaced(paths: readonly string[], shellDir: ShellDir | null |
  * the protected list, a glob or brace in it by the write-pattern machinery
  * ({@link strictestProtectedWrite}: an unquoted `w\ APPROV*` may name the
  * policy file; a `$` or a substitution is not read, as a computed name
- * stays open, N6), and, in a sed script word, by the credential rows
- * (`account.credential`: `r .approval/env`). A file
- * name from {@link GUARDED_NAME_FILES} found where its path names nothing
- * still takes its own class (`s/APPROVAL.md/x/`, a script naming the policy
- * in its text: a refusal the lead counts and rules on). A directory the
- * text cannot follow (`cd $D`) leaves a relative name open, as a computed
- * name is (N6). The `.git` reading is {@link guardedNameGitPaths}'.
+ * stays open), and, in a sed script word, by the credential rows
+ * (`account.credential`: `r .approval/env`). A file name from
+ * {@link GUARDED_NAME_FILES} found where its path names nothing still takes
+ * its own class (`s/APPROVAL.md/x/`, a script naming the policy in its text:
+ * a refusal). A directory the text cannot follow (`cd $D`) leaves a relative
+ * name open, as a computed name is. The `.git` reading is
+ * {@link guardedNameGitPaths}'.
  */
 function guardedNameWrite(
   basename: string,
@@ -6952,7 +6941,7 @@ function guardedNameWrite(
   }
   // `patterned`: the pieces the shell may still glob ({@link addNamed}); a
   // parameter or command substitution is not read as a name (a computed
-  // name stays open, N6): `s/v = .*/v = ${V}/` names nothing.
+  // name stays open): `s/v = .*/v = ${V}/` names nothing.
   const read = placed.filter((path) => !path.includes(SUBSTITUTION_SENTINEL));
   return strongerProtected(read.length === 0 ? null : strictestProtectedWrite(read, protectedPaths, patterned, false, glob), named);
 }
@@ -7239,7 +7228,7 @@ function wordJoinsGitAcrossSubstitution(text: string): boolean {
   // Each expansion re-reads and copies the whole word, so this reading takes
   // at most JOIN_BRACE_LIMIT of them, and past that counts as naming `.git`;
   // a word whose only braces are the outputs' own is not expanded at all
-  // (review-b's M2 on 2f4100fc: `{a,b}$(pwd)` to 1 MB took 39 s at 1,024).
+  // (`{a,b}$(pwd)` to 1 MB took 39 s at 1,024).
   const words = text.split(SUBSTITUTION_SENTINEL).join("").includes("{") ? expandBraces(text, JOIN_BRACE_LIMIT, JOIN_BRACE_STEPS) : [text];
   if (words === null) return true;
   for (const word of words) {
@@ -7445,7 +7434,7 @@ function readDollarQuoted(
     // escapes only read as one unread part, like `$X`). zsh reads `\x` with no
     // digit as a NUL, so the line is read as zsh reads it too. A low byte of 0,
     // or no digit, is bash's NUL, which ends the known text (as `\c@` does); a
-    // byte past ASCII is one unread part (build-2's probe of 83439855, L63099).
+    // byte past ASCII is one unread part.
     if (next === "x" && command[at + 2] === "{") {
       if (zshNulAt === null) zshNulAt = text.length;
       let end = at + 3;
@@ -7547,8 +7536,8 @@ function readDollarQuoted(
 
 /**
  * An ANSI-C string ends at a decoded NUL (bash keeps nothing after it in that
- * quote; the word goes on after the closing quote): `$'.g\0junk'it` is `.git`
- * (#680's source review, S2).
+ * quote; the word goes on after the closing quote): `$'.g\0junk'it` is
+ * `.git`.
  */
 function cutAtNul(decoded: string): string {
   const at = decoded.indexOf("\0");
@@ -7741,25 +7730,25 @@ const SET_ASIDE = String.fromCharCode(0xe000);
 function printerCommand(segment: LexSegment): { lexed: LexWord[]; start: number; name: string; byPath: boolean; otherPath: boolean } {
   const lexed = segment.words.slice(bashAssignmentCount(segment.words));
   // Read by index, not by shifts: a run of thousands of `command` or `-n`
-  // words then costs its length, not its square (review-b's M1 on b085cd91).
+  // words then costs its length, not its square.
   let start = 0;
   while (lexed[start]?.text === "command" || lexed[start]?.text === "builtin") start += 1;
   // Named by its path too, when the path is the system's own binary
-  // (`/usr/bin/printf`, `/bin/echo`; #680's gate, M2), written plainly.
+  // (`/usr/bin/printf`, `/bin/echo`), written plainly.
   const command = lexed[start]?.text ?? "";
   const byPath = command.includes("/") && isSystemBinWord(command, lexed[start]?.exact ?? false);
   const name = foldNameLower(byPath ? (command.split("/").pop() ?? "") : command);
   // Any other path whose last name is a printer (`/usr/bin//printf`,
   // `/bin/../usr/bin/printf`, `./printf`) may run the system's own: what it
-  // prints is not read, and counts (review-b's read of #683, M1).
+  // prints is not read, and counts.
   const otherPath = !byPath && command.includes("/") && /^(?:printf|echo|print)$/u.test(foldNameLower(command.split("/").pop() ?? ""));
   return { lexed, start, name, byPath, otherPath };
 }
 
 /**
  * Does the segment run `printf -v` (bash, zsh) or zsh's `print -v`, which
- * set a variable to what would be printed (review-b's read of #683, N1)? The
- * line then counts as spelling `.git`, so a target the variable reaches
+ * set a variable to what would be printed? The line then counts as spelling
+ * `.git`, so a target the variable reaches
  * (`printf -v d %.4s .gitfoo; echo x > "$d/config"`) counts.
  */
 function assignsByPrinter(segment: LexSegment): boolean {
@@ -7785,11 +7774,11 @@ function printedOutputs(segment: LexSegment): string[] | null {
   // does a fully quoted plain scalar (`"$SHA"`, its whole text one name, an
   // unknown value). A quoted word whose text is not the shell's (`"\x2e"`,
   // whose backslash the lexer drops) is not read as literal text: its
-  // letters may print other bytes (codex's SOURCE HOLD on 101630f2, M3). Any other (an unquoted
-  // variable, a glob or brace, `"$@"`, `${a[@]}`, an indirection `${!r}`,
-  // zsh's flags `${(s: :)u}`, a substitution) may become no word or several,
-  // and printf then pairs the words with other conversions than the text
-  // shows (the security reviews of the gate's fold).
+  // letters may print other bytes. Any other (an unquoted variable, a glob
+  // or brace, `"$@"`, `${a[@]}`, an indirection `${!r}`, zsh's flags
+  // `${(s: :)u}`, a substitution) may become no word or several, and printf
+  // then pairs the words with other conversions than the text shows (the
+  // security reviews of the gate's fold).
   const keeps = lexed
     .slice(start + 1)
     .map(
@@ -7802,8 +7791,8 @@ function printedOutputs(segment: LexSegment): string[] | null {
     );
   const unknown = (word: string): string => {
     // A `${` with no `}` after it cannot close, and the scan for its close
-    // would run to the end from each one (review-b's M1 on b085cd91: 500 KB
-    // of `${` took 114 s). Each is set aside first, then put back as text.
+    // would run to the end from each one (500 KB of `${` took 114 s). Each
+    // is set aside first, then put back as text.
     const close = word.lastIndexOf("}");
     const tail = word.slice(close + 1);
     const setAside = tail.includes("${");
@@ -7829,7 +7818,7 @@ function printedOutputs(segment: LexSegment): string[] | null {
       // `.git` (the fifth and sixth security reviews).
       const printed = words.slice(first).map(decode);
       // A `\c` stops all output (zsh's `echo`, `echo -e`), which this reading
-      // does not model: it counts (codex's SOURCE HOLD on 101630f2, M2).
+      // does not model: it counts.
       if (
         keeps.slice(first).some((one) => !one) ||
         segment.text.includes("`") ||
@@ -7845,8 +7834,7 @@ function printedOutputs(segment: LexSegment): string[] | null {
     const args = words.map((text, index) => ({ text, keeps: keeps[index] === true, exact: lexed[start + 1 + index]?.exact === true }));
     if (args[0]?.text === "--") args.shift();
     // `printf -v` sets a variable and prints nothing; what it sets is read
-    // by the line (assignsByPrinter). Its segment is not read, and counts
-    // (review-b's read of #683, N3).
+    // by the line (assignsByPrinter). Its segment is not read, and counts.
     if (/^-[A-Za-z]*v/u.test(args[0]?.text ?? "")) {
       outputs.push("/.git/");
       continue;
@@ -7869,8 +7857,7 @@ function printedOutputs(segment: LexSegment): string[] | null {
       segment.text.includes("`") ||
       percents(format) !== percents(formatWord?.text ?? "") ||
       // A `\c` (in `%b`'s words, and zsh's format) stops all output, which
-      // this reading does not model: it counts (codex's SOURCE HOLD on
-      // 101630f2, M2).
+      // this reading does not model: it counts.
       (formatWord?.text ?? "").includes("\\c") ||
       args.some((arg) => arg.text.includes("\\c"))
     ) {
@@ -7878,25 +7865,24 @@ function printedOutputs(segment: LexSegment): string[] | null {
       continue;
     }
     // The words are read by index: a shift per conversion made a line of
-    // many words cost the square of its length (review-b's M1 on b085cd91).
+    // many words cost the square of its length.
     let next = 0;
     const take = (): { text: string; keeps: boolean; exact: boolean } | undefined => (next < args.length ? args[next++] : undefined);
     // The format is parsed once, into its text and its conversions; each
     // pass then walks the pieces, not the format, so a long spec with many
-    // words costs their sum, not their product (codex's SOURCE HOLD on
-    // ef0531c0: `%` with many 0 flags, `.0s`, and many words).
+    // words costs their sum, not their product (`%` with many 0 flags, `.0s`,
+    // and many words).
     type Conversion = { conversion: string; stars: number; precision: number | null };
     const pieces: (string | Conversion)[] = [];
     // Which text pieces are a parsed `%%`: a `%` in any other (`%`, `%s%`,
-    // `a%`) is one this reading did not take (codex's SOURCE HOLD on
-    // 101630f2, N1).
+    // `a%`) is one this reading did not take.
     const parsedPercent = new Set<number>();
     let last = 0;
     // A width starts with 1 to 9 or `*` (a 0 is a flag), so the flag and
     // width runs cannot both take a 0 and a `%` then zeros is read once
-    // (review-b's M1 on b085cd91: 250 KB of them took 64 s). A length
-    // modifier (`%.4ls`, which bash reads as `%.4s`) is read as the
-    // conversion letter, one this reading does not model, and counts.
+    // (250 KB of them took 64 s). A length modifier (`%.4ls`, which bash
+    // reads as `%.4s`) is read as the conversion letter, one this reading does
+    // not model, and counts.
     for (const match of format.matchAll(/%(%|[-+ #0]*(?:[1-9*][0-9*]*)?(?:\.([0-9*]*))?([a-zA-Z]))/gu)) {
       const [whole, spec, precision, conversion] = match as unknown as [string, string, string | undefined, string | undefined];
       pieces.push(format.slice(last, match.index));
@@ -7926,12 +7912,12 @@ function printedOutputs(segment: LexSegment): string[] | null {
     }
     const render = (piece: Conversion, took: () => void): string => {
       // A `*` width or precision takes its value from an argument: the
-      // output is not modelled, and counts as naming `.git` (#680's source
-      // review, S1). A literal precision cuts a string, as printf does:
-      // `%.4s` of `.gitfoo` is `.git`. A width only pads with blanks.
+      // output is not modelled, and counts as naming `.git`. A literal
+      // precision cuts a string, as printf does: `%.4s` of `.gitfoo` is
+      // `.git`. A width only pads with blanks.
       if (piece.stars > 0) {
         // Each `*` takes an argument, as the conversion does, so the passes
-        // end once the words run out (codex's cost note on 09a3acd7).
+        // end once the words run out.
         for (let star = piece.stars; star >= 0; star -= 1) {
           if (take() !== undefined) took();
         }
@@ -7941,8 +7927,7 @@ function printedOutputs(segment: LexSegment): string[] | null {
       // unknown value (a variable, a substitution) could leave any prefix of
       // it, so that counts as naming `.git` (the security review of this fold).
       // printf counts bytes, not characters, so a cut of non-ASCII text
-      // counts too (codex's SOURCE HOLD on fc846a73: `%.7s` of `é/.gitfoo`
-      // is `é/.git`).
+      // counts too (`%.7s` of `é/.gitfoo` is `é/.git`).
       const cut = (text: string): string =>
         piece.precision === null
           ? text
@@ -7955,7 +7940,7 @@ function printedOutputs(segment: LexSegment): string[] | null {
       if (piece.conversion === "s") return cut(value());
       // `%b` cuts the decoded bytes, NULs still in them, and the
       // substitution drops the NULs after: `%.5b` of `.g\0itX` is
-      // `.g<NUL>it`, so `.git` (codex's SOURCE HOLD on 09a3acd7).
+      // `.g<NUL>it`, so `.git`.
       // An unknown value `%b` decodes may decode to anything: it counts (the
       // sixth security review).
       if (piece.conversion === "b") return value().includes(SUBSTITUTION_SENTINEL) ? "/.git/" : dropNuls(cut(decodeBackslashEscapes(value(), zeroOctal)));
@@ -7998,8 +7983,8 @@ function printedOutputs(segment: LexSegment): string[] | null {
 function bodyPrintsGit(segments: readonly LexSegment[]): boolean {
   // Readings 2 and 3 read a printer named by its path (`/usr/bin/printf`)
   // as main did before this fold read it, as an unknown output: a newly read
-  // printer then never makes the body's reading looser than it was (codex's
-  // SOURCE HOLD on 101630f2, M1: `printf .g; /usr/bin/printf x`).
+  // printer then never makes the body's reading looser than it was
+  // (`printf .g; /usr/bin/printf x`).
   const readings = ["", "", "", ""];
   let printed = false;
   segments.forEach((segment, index) => {
@@ -8024,21 +8009,21 @@ function bodyPrintsGit(segments: readonly LexSegment[]): boolean {
           .split(SUBSTITUTION_SENTINEL)
           .join(" ")
           .split(/\s+/u)
-          // Bounded, as the fold's other readers are (review-b's M3 on 689d4f88).
+          // Bounded, as the fold's other readers are.
           .some((word) => /[*?[]/u.test(word) && mayNameGitDirectoryBounded(word)),
     )
   );
 }
 
 /**
- * Does a zsh subscript or modifier on an unbraced parameter carry `.git`
- * (#680's gate, M3)? zsh reads `$f[1,4]` as a substring, `$f[2]` of a scalar
- * as one character, and `$f:r`, `$f:t`, `$f:s/x/i/`, `$f:S/x/i/` as
- * modifiers, on a special parameter too (`$@:r`, `$*[1,4]`); no other
- * reading sees them. The coarse rule (the fifth security review): after an
- * unbraced parameter, any `[`, or a `:` then any letter or `&`, counts, on
- * any parameter, as every operator in braces does. bash reads the same text
- * as the value and literal text, which the other readings judge.
+ * Does a zsh subscript or modifier on an unbraced parameter carry `.git`?
+ * zsh reads `$f[1,4]` as a substring, `$f[2]` of a scalar as one character,
+ * and `$f:r`, `$f:t`, `$f:s/x/i/`, `$f:S/x/i/` as modifiers, on a special
+ * parameter too (`$@:r`, `$*[1,4]`); no other reading sees them. The coarse
+ * rule (the fifth security review): after an unbraced parameter, any `[`, or
+ * a `:` then any letter or `&`, counts, on any parameter, as every operator
+ * in braces does. bash reads the same text as the value and literal text,
+ * which the other readings judge.
  */
 function zshUnbracedOperatorNamesGit(text: string): boolean {
   // zsh's flags `$=f`, `$~f`, `$^f` (and `$+f`) may stand before the name;
@@ -8064,7 +8049,7 @@ const EXPANSION_READ_DEPTH = 32;
  * - every other operator transforms the value (removal, substring,
  *   replacement, case, `@`; points d and f to q), and counts, and so does a
  *   subscript other than `[@]` and `[*]` (zsh reads `${f[1,4]}` of a scalar
- *   as a substring; #680's gate, M3);
+ *   as a substring);
  * - a `${` that does not close counts.
  * A nested expansion stands, inside another's word, as the text it may
  * carry or as an unknown output.
@@ -8083,7 +8068,7 @@ function expansionWordNamesGit(text: string): boolean {
       // Each closing `}` reads its whole word again, so past
       // EXPANSION_READ_DEPTH levels the word counts as naming `.git`, the
       // strict side, and the cost stays the line's length times the depth
-      // (review-b's M1 on b085cd91: 20,000 levels took 90 s).
+      // (20,000 levels took 90 s).
       if (open.length > EXPANSION_READ_DEPTH) return true;
       open.push("");
       at += 1;
@@ -8107,8 +8092,8 @@ function expansionWordNamesGit(text: string): boolean {
       return true;
     } else if (name?.[1] !== undefined && !/^\[[@*]\]$/u.test(name[1])) {
       // A subscript transforms a value: zsh reads `${f[1,4]}` of a scalar as
-      // a substring and `${f[2]}` as one character (#680's gate, M3). It
-      // counts, as every other operator does; `[@]` and `[*]` are the value.
+      // a substring and `${f[2]}` as one character. It counts, as every other
+      // operator does; `[@]` and `[*]` are the value.
       return true;
     } else if (rest === "" || /^[!#](?:[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?|[0-9]+|[@*#?$!-])$/u.test(inner)) {
       // A plain expansion, a length, an indirection (`${#X}`, `${!X}`, read
@@ -8337,10 +8322,9 @@ function refineSed(ctx: RuleContext): Refinement {
     hasFlag(ctx.args, ["--in-place"]) ||
     ctx.args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
   // Main read only an `-i…` word and the whole `--in-place`. The in-place
-  // word in a cluster, BSD's `-I` and a GNU prefix ({@link sedInPlace};
-  // review-a's M1 on #729) are a rule main has not: off in main's pass,
-  // which joins the line where it adds the write, so main's `read.shell`
-  // rides beside.
+  // word in a cluster, BSD's `-I` and a GNU prefix ({@link sedInPlace})
+  // are a rule main has not: off in main's pass, which joins the line where
+  // it adds the write, so main's `read.shell` rides beside.
   const edits = inPlace || (!mainRulesOnly && sedEditsInPlace(ctx.args));
   if (edits && !inPlace) markGlobWriteFired();
   return edits
@@ -8442,8 +8426,8 @@ function refineGitRead(ctx: RuleContext): Refinement {
  * Does this `git fetch` / `git ls-remote` name the upload-pack program git runs
  * (for a local repository, as a shell command)? `--upload-pack` and its
  * prefixes for both, and for `ls-remote` its hidden alias `--exec` and its
- * prefixes (review-a's M1 on #721: git 2.50.1 ran a marker through `--exec=P`,
- * `--exec P` and `--exe=P`; `git fetch --exec` is refused by git) and `-u`
+ * prefixes (git 2.50.1 ran a marker through `--exec=P`, `--exec P` and
+ * `--exe=P`; `git fetch --exec` is refused by git) and `-u`
  * in any cluster: a word of `ls-remote`'s short options holding a `u`
  * anywhere is read as one.
  */
@@ -8483,13 +8467,12 @@ function npmPositionalAt(args: readonly string[], from: number): number | null {
 
 /**
  * The package managers' read row, unless the line runs a program npm takes
- * from its configuration, or writes that configuration (the sweep after
- * review-a's M1 on #721): `npm config edit` runs the editor (`--editor=<prog>`
- * names it on the line; npm 11.19.1 ran a marker so), `npm help` with the
- * browser viewer runs the browser (`--browser=<prog>`), and `npm config set`
- * or `delete` (any verb but get, list and ls) writes the file npm reads
- * `editor`, `browser` and `script-shell` from, the last of which every later
- * `npm run` runs.
+ * from its configuration, or writes that configuration: `npm config edit`
+ * runs the editor (`--editor=<prog>` names it on the line; npm 11.19.1 ran a
+ * marker so), `npm help` with the browser viewer runs the browser
+ * (`--browser=<prog>`), and `npm config set` or `delete` (any verb but get,
+ * list and ls) writes the file npm reads `editor`, `browser` and
+ * `script-shell` from, the last of which every later `npm run` runs.
  */
 function refineNpmList(ctx: RuleContext): Refinement {
   // The subcommand, and `config`'s verb, are the first words npm itself takes
@@ -10051,7 +10034,7 @@ export const EXEC_CODE_FILE_RULE = "exec-code-file";
 /**
  * The inline-program flag of each interpreter the shape knows (APRV-510).
  * `deno` is absent because its inline form is a subcommand (`deno eval`).
- * `node -p` / `--print` is absent on purpose: the brief's list, kept tight.
+ * `node -p` / `--print` is absent on purpose: the list is kept tight.
  */
 const EXEC_CODE_INLINE_FLAGS: Readonly<Record<string, readonly string[]>> = ownTable({
   python: ["-c"],
@@ -10141,7 +10124,7 @@ export function execCodeShape(
     if (!arg.startsWith("-")) {
       if (!EXEC_CODE_FILE_BINS.has(bin)) return null;
       if (isSkillScriptPath(arg)) return null;
-      // Refuter N5: a device or process path is a descriptor, not a program
+      // A device or process path is a descriptor, not a program
       // file (`/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`).
       if (arg.startsWith("/dev/") || arg.startsWith("/proc/")) return null;
       if (bin === "bun" && !BUN_SCRIPT_FILE.test(arg)) return null;
@@ -10162,15 +10145,15 @@ export function execCodeShape(
  * one of the `bin` directories of {@link SYSTEM_BIN_DIRS}: `/bin`, `/usr/bin`
  * and `/usr/local/bin` (security review of APRV-510, finding 1).
  *
- * One list for the whole classifier (refuter N6, the reconcile with APRV-508):
+ * One list for the whole classifier (the reconcile with APRV-508):
  * a shape row's binary and an interpreter are spelled from the same system
  * directories, read by the same {@link isSystemBinWord} (`..` and `//`
  * refused). The interpreter reads the stricter part of it: the `sbin`
  * directories hold administrative tools, never an interpreter, and
  * `/opt/homebrew/bin` (admitted before the reconcile) is in neither. It is a
  * rule about SPELLING rather than about who can write there:
- * `/usr/local/bin` is often owned by the user on macOS (refuter N3), and a
- * bare `python3` resolves through it anyway. What the rule refuses is a
+ * `/usr/local/bin` is often owned by the user on macOS, and a bare `python3`
+ * resolves through it anyway. What the rule refuses is a
  * spelling the agent chooses outright (`/home/hermes/x/bin/python3`, a venv,
  * the workspace, a Homebrew path). Anything else, a relative path
  * (`./python3`, `.venv/bin/python`) included, keeps today's answer.
@@ -10201,7 +10184,7 @@ const NAME_RESOLUTION_BUILTINS: ReadonlySet<string> = new Set([
   "builtin",
   "command",
   "function",
-  // Refuter S4: builtins that WRITE a shell variable (PATH among them).
+  // Builtins that WRITE a shell variable (PATH among them).
   "read",
   "readarray",
   "mapfile",
@@ -10224,8 +10207,8 @@ function movesNameResolution(segment: LexSegment): boolean {
   const bin = words[cursor];
   if (bin === undefined) return cursor > 0;
   const base = pathSegments(bin).slice(-1)[0] ?? bin;
-  // Refuter S4: `printf -v PATH …` assigns a variable, and the `printf` row
-  // reads it as `read.shell`.
+  // `printf -v PATH …` assigns a variable, and the `printf` row reads it as
+  // `read.shell`.
   if (base === "printf" && words.slice(cursor + 1).some((word) => word.startsWith("-v"))) {
     return true;
   }
@@ -10922,7 +10905,7 @@ const INLINE_SCRIPT_FLAG = /^-[li]*c$/u;
  * - a shell word that is not the system's binary ({@link isSystemBinWord}): a
  *   relative path, or an absolute one outside the system-bin directories, is
  *   whatever program sits there, which its last path segment does not name
- *   (APRV-523 fix round, review-b S1);
+ *   (APRV-523 fix round);
  * - a shell word that is assignment-shaped, in its source spelling
  *   ({@link LexWord.assignment}) or its dequoted text ({@link ASSIGNMENT}).
  *   bash runs a word whose name is quoted or escaped as a program named by the
@@ -10942,8 +10925,8 @@ export function loginShellScript(segment: LexSegment): string | null {
   if (shell.substitutions.length > 0) return null;
   if (flag.substitutions.length > 0) return null;
   if (script.substitutions.length > 0) return null;
-  // APRV-523 fix round (review-b S1): only the system's shell, named as
-  // written. A bare name and a system-bin path keep the route.
+  // APRV-523 fix round: only the system's shell, named as written. A bare
+  // name and a system-bin path keep the route.
   if (shell.assignment || ASSIGNMENT.test(shell.text)) return null;
   if (!isSystemBinWord(shell.text, shell.exact)) return null;
   const base = pathSegments(shell.text).slice(-1)[0] ?? shell.text;
@@ -10975,9 +10958,9 @@ const INLINE_SOURCE_BINS: Readonly<Record<string, readonly string[]>> = ownTable
 
 /**
  * `VAR=value` prefixes, which are not the command: every spelling of bash's
- * assignment word (APRV-521, review-b M1). A name, an optional `[subscript]`,
- * then `=` or the append operator `+=`: `NAME=v`, `NAME+=v`, `NAME[i]=v`,
- * `NAME[i]+=v`. bash puts each one in the environment of the command it
+ * assignment word (APRV-521). A name, an optional `[subscript]`, then `=` or
+ * the append operator `+=`: `NAME=v`, `NAME+=v`, `NAME[i]=v`, `NAME[i]+=v`.
+ * bash puts each one in the environment of the command it
  * precedes, so a cursor that stopped at `NAME+=v` took that word for the
  * program and judged the real one as its argument. The compound form
  * `NAME=(…)` never reaches here: the tokenizer refuses it ({@link lex}).
@@ -11136,24 +11119,23 @@ function credentialSideScan(
  * the `<` targets, `found` the stronger of the two).
  */
 /**
- * The credential paths a copy WRITES (build-1's N3 on #701 and M1 on #682,
- * the lead's ruling CLAIMS L62502): a credential path in a destination slot
+ * The credential paths a copy WRITES: a credential path in a destination slot
  * of a copy, move, link, install or sync that has an option table ({@link
  * copyPlan}: `cp README.md .approval/env`, `cp ~/.hermes/.env .approval/env`,
  * `rsync README.md ~/.hermes/auth.json`, `cp -t .approval/env notes.txt`),
  * and the paths a source lands at that are credential paths (`cp x/env
  * .approval` writes `.approval/env`). The class a write of such a path takes
  * (`policy.core` for the gate's environment map) is ADDED to the answer main
- * gives the line, which is walked exactly as main walks it (build-1's M1 on
- * #706, the lead's ruling CLAIMS L62686: a union, never a swap): every class
- * main reports stays (`rsync -a --log-file=.approval/log/events.jsonl
- * README.md .approval/env` keeps `log.mutate`), the write's class answers
- * first where main answered with the credential class itself, and the
- * credential touch is carried where main's walk ended on a branch that drops
- * it. Where the table cannot read the argv (an unknown option, a word the
- * shell may still turn into one) every credential path among the words may
- * be written ({@link CredentialWrites.possible}); for a tool with no table
- * nothing is read here: the line answers as on main.
+ * gives the line, which is walked exactly as main walks it (a union, never a
+ * swap): every class main reports stays
+ * (`rsync -a --log-file=.approval/log/events.jsonl README.md .approval/env`
+ * keeps `log.mutate`), the write's class answers first where main answered
+ * with the credential class itself, and the credential touch is carried where
+ * main's walk ended on a branch that drops it. Where the table cannot read
+ * the argv (an unknown option, a word the shell may still turn into one)
+ * every credential path among the words may be written
+ * ({@link CredentialWrites.possible}); for a tool with no table nothing is
+ * read here: the line answers as on main.
  */
 interface CredentialWrites {
   words: ReadonlySet<string>;
@@ -11173,11 +11155,10 @@ const NO_CREDENTIAL_WRITES: CredentialWrites = { words: new Set(), landings: [],
 
 /**
  * The program a segment runs behind the words in front of it that the
- * classifier has no rule for (build-1's S1 on #706, review-a's N1 at CLAIMS
- * L63058): `nice cp`, `command -p cp`, `stdbuf -o0 cp`, `command nice cp`.
- * The classifier keeps no list of such wrappers; it reads them as {@link
- * tailReachesRule} does, where `caffeinate -i npm publish` runs `npm
- * publish`: a word no rule names may run the words after it. So from a
+ * classifier has no rule for: `nice cp`, `command -p cp`, `stdbuf -o0 cp`,
+ * `command nice cp`. The classifier keeps no list of such wrappers; it reads
+ * them as {@link tailReachesRule} does, where `caffeinate -i npm publish`
+ * runs `npm publish`: a word no rule names may run the words after it. So from a
  * program with no rule and no copy table, every later word is passed over
  * (a flag, a flag's value, another such wrapper) until one is a program the
  * classifier knows. A program with a copy table ({@link COPY_OPTION_TABLES})
@@ -11245,9 +11226,8 @@ function credentialWrites(
       : [];
   const last = plan.dests[plan.dests.length - 1];
   if (last === undefined) return possible.length === 0 ? NO_CREDENTIAL_WRITES : { words: new Set(), landings: [], possible };
-  // Linear in the words (build-1's M2 and S5 on #706, the lead's ruling CLAIMS
-  // L62686: no sources times destinations). Each destination word is judged
-  // once, a repeated `-t` included.
+  // Linear in the words (no sources times destinations). Each destination
+  // word is judged once, a repeated `-t` included.
   const words = new Set([...new Set(plan.dests)].filter((dest) => isCredentialPathAsRead(dest)));
   // A landing is read only between words the text settles: `cp ~/.hermes/.env
   // $X` lands nowhere this text can name (the copy-unknown class says so).
@@ -11266,8 +11246,7 @@ function credentialWrites(
     // Nor can any name land as one where no name of each credential row's
     // kind would ({@link CREDENTIAL_LANDING_NAMES}) and no source name holds
     // a backslash (a segment separator to the rows, so `..\env` may climb):
-    // then the loop is skipped, and a long copy pays no test per word
-    // (build-1's S5 on #706).
+    // then the loop is skipped, and a long copy pays no test per word.
     const mayLand =
       anyName ||
       CREDENTIAL_LANDING_NAMES.some((name) => isCredentialPathAsRead(`${into}/${name}`)) ||
@@ -11360,21 +11339,20 @@ function isCredentialReadWord(word: string, protectedPaths: readonly ProtectedPa
 }
 
 /**
- * Is this argument word a LITERAL credential read (build-1's S2 on #701, the
- * seat's ruling on the review)? Only then is it left out of the rule that a
- * word the shell still builds is an unknown write target: a credential file
- * path ({@link isCredentialReadWord}) in which nothing can vary but a
- * leading `~/`, alone or after a literal `key=` or `--opt=` prefix
+ * Is this argument word a LITERAL credential read? Only then is it left out
+ * of the rule that a word the shell still builds is an unknown write target:
+ * a credential file path ({@link isCredentialReadWord}) in which nothing can
+ * vary but a leading `~/`, alone or after a literal `key=` or `--opt=` prefix
  * (`.approval/env`, `~/.hermes/.env`, `--in=.approval/env`). Nothing with a
  * `$`, a backtick, a glob or a brace in it is ever left out, a secret-named
  * variable included: the name is the agent's to choose and to assign
  * (`X_TOKEN=.github/workflows/ci.yml; command cp .approval/env $X_TOKEN`),
  * and plain `cp` counts every variable word as an unknown target.
  *
- * One glob form is the read too (build-1's S3 on #706): a pattern that can
- * match only credential paths, handed to a program that only reads its
- * operands ({@link GLOB_READ_BINS}), so that the spelling alone does not move
- * the class (`less ~/.hermes/profiles/*\/auth.json` reads what `less
+ * One glob form is the read too: a pattern that can match only credential
+ * paths, handed to a program that only reads its operands
+ * ({@link GLOB_READ_BINS}), so that the spelling alone does not move the
+ * class (`less ~/.hermes/profiles/*\/auth.json` reads what `less
  * ~/.hermes/auth.json` reads). See {@link isCredentialGlobRead}. Anywhere
  * else a glob may put a credential path in a slot the program WRITES (`command
  * cp ~/.hermes/profiles/*\/auth.json` expands to `cp a/auth.json
@@ -11398,9 +11376,9 @@ function isCredentialArgWord(word: LexWord, protectedPaths: readonly ProtectedPa
 const GLOB_READ_BINS: ReadonlySet<string> = new Set(["less", "more", "most", "hexdump", "od", "strings", "file"]);
 
 /**
- * Can every match of this glob only be a credential read? (build-1's S3 on
- * #706.) Narrow by design, so a pattern that might match anything else stays
- * a target the shell builds: the only characters that may vary are `*` and
+ * Can every match of this glob only be a credential read? Narrow by design,
+ * so a pattern that might match anything else stays a target the shell
+ * builds: the only characters that may vary are `*` and
  * `?`, each in a segment of its own made of them alone (no `**`, which may
  * match no segment or several), and nothing else may (no `$`, backtick,
  * bracket, brace, `~` but a leading `~/`, backslash, or zsh and ksh pattern
@@ -11552,9 +11530,9 @@ export function copyArgvUnknown(args: readonly string[], flags: readonly ArgExpa
 
 /**
  * The destination directories a `cp`, `mv`, `ln` or `install` argv names by
- * flag (APRV-511 refuter S3, recheck S(open)): `-t DIR`, `-tDIR`, `-t` anywhere
- * in a short cluster (`-vtDIR`, `-rt DIR`, `-ftDIR`, `-stDIR`), and the long
- * option by any unique prefix GNU accepts (`--target-directory=DIR`,
+ * flag (APRV-511): `-t DIR`, `-tDIR`, `-t` anywhere in a short cluster
+ * (`-vtDIR`, `-rt DIR`, `-ftDIR`, `-stDIR`), and the long option by any
+ * unique prefix GNU accepts (`--target-directory=DIR`,
  * `--target-dir=DIR`, `--t DIR`). A cluster is read from its first `t` even
  * where an earlier letter would have taken the rest as its own value: one more
  * target judged can only make the answer stricter. Words after `--` are
@@ -11759,10 +11737,10 @@ function fetchLongOption(table: Readonly<Record<string, FetchOption>>, name: str
 }
 
 /**
- * Where `curl` and `wget` write (APRV-511 refuter S1 and review): `files`,
- * paths written by name (`curl -o F`, `-sSLoF`, `--output F`, `--outp=F`,
- * `-D`, `-c`, `--trace`, `--stderr`; `wget -O F`, `--output-doc=F`, `-o`/`-a`
- * logs), and `directories`, directories written with a name the server
+ * Where `curl` and `wget` write (APRV-511): `files`, paths written by name
+ * (`curl -o F`, `-sSLoF`, `--output F`, `--outp=F`, `-D`, `-c`, `--trace`,
+ * `--stderr`; `wget -O F`, `--output-doc=F`, `-o`/`-a` logs), and
+ * `directories`, directories written with a name the server
  * chooses (`curl -O` into `--output-dir` or `.`; `wget` without `-O` into
  * `-P`/`--directory-p…` or `.`). `unknown` names the first option that makes
  * the outputs unknowable: one this table does not know, an ambiguous prefix,
@@ -11831,7 +11809,8 @@ export function fetchOutputs(
       }
       // Both reads stop at the value's last `}`: a closed `%output{…}` ends
       // at one, and scanning past it from every unclosed `%output{` cost the
-      // square of the value's length (the same shape as review-b's N6).
+      // square of the value's length (the same shape as the unclosed `${`
+      // scan in {@link collapseBracedVariables}).
       const lastClose = value.lastIndexOf("}");
       for (const match of value.slice(0, lastClose + 1).matchAll(/%output\{(?:>>)?([^}]*)\}/gu)) {
         const target = match[1] ?? "";
@@ -12014,10 +11993,10 @@ function strictestProtected(
 }
 
 // ---------------------------------------------------------------------------
-// A glob in a WRITE target (GLOB-WRITE ruling, 22 Nov 2026)
+// A glob in a WRITE target (GLOB-WRITE)
 // ---------------------------------------------------------------------------
 
-/** Builtins and wrappers that may set a shell option: a WHOLE folded word (lead allowlist, 22 Nov 2026). */
+/** Builtins and wrappers that may set a shell option: a WHOLE folded word. */
 const DOTGLOB_SETTER_WORDS: readonly string[] = [
   "shopt", "setopt", "unsetopt", "set", "emulate", "eval", "source", "autoload", "typeset", "declare",
   "export", "local", "readonly", "read", "let", "printf", "builtin", "command", "exec", "enable",
@@ -12033,9 +12012,9 @@ const DOTGLOB_LAUNCHERS: readonly string[] = [
 
 /**
  * May this command line turn on dot-name matching (bash `dotglob`, zsh
- * `GLOB_DOTS`)? An ALLOWLIST, fail closed (lead ruling, 22 Nov 2026): the
- * default reading, where a pattern reaches a dot-name only through an explicit
- * leading `.`, applies only to a PLAIN line. Anything else is `true`:
+ * `GLOB_DOTS`)? An ALLOWLIST, fail closed: the default reading, where a
+ * pattern reaches a dot-name only through an explicit leading `.`, applies
+ * only to a PLAIN line. Anything else is `true`:
  *
  * - any `$` (expansion, ANSI-C `$'…'` and locale `$"…"` quoting), backtick,
  *   brace, or parenthesis anywhere;
@@ -12051,9 +12030,9 @@ const DOTGLOB_LAUNCHERS: readonly string[] = [
  *
  * A user's own start-up file may set dotglob or globdots unseen, so every
  * write-target pattern is read with dot-names matched as well, whatever this
- * says (lead ruling, CLAIMS L61492 and L61497; {@link globGuardClass}). What
- * this still decides: whether `*` and `?` may also be read as `.` and `..`,
- * and whether zsh's extendedglob and braceccl forms are patterns.
+ * says ({@link globGuardClass}). What this still decides: whether `*` and `?`
+ * may also be read as `.` and `..`, and whether zsh's extendedglob and
+ * braceccl forms are patterns.
  */
 function lineMaySetDotglob(command: string): boolean {
   if (/[$`{}()]/u.test(command)) return true;
@@ -12079,9 +12058,9 @@ function lineMaySetDotglob(command: string): boolean {
 }
 
 /**
- * What the caller read of the disk for write-target patterns (GLOB-WRITE, lead
- * ruling L61167). `listings` maps an absolute directory to the names it holds,
- * or `"unreadable"` when the caller could not list it in full (an error, the
+ * What the caller read of the disk for write-target patterns (GLOB-WRITE).
+ * `listings` maps an absolute directory to the names it holds, or
+ * `"unreadable"` when the caller could not list it in full (an error, the
  * entry cap, the timeout): that directory keeps the over-approximated answer.
  * `cwd` and `home` place a relative or `~` prefix; `relativeOk` is set false by
  * {@link classifyCommand} on a line that may change directory first. `collect`,
@@ -12108,7 +12087,7 @@ export interface GlobDisk {
   /**
    * The session directories the hook's envelope names where they differ from
    * `cwd` (the reason `relativeOk` is `false`): the parents rule places a word
-   * from each of them and from `cwd` (lead ruling L62435, S7). Set by the hook.
+   * from each of them and from `cwd`. Set by the hook.
    */
   sessionCwds?: readonly string[];
   /** The line (or a line it sits in) may change directory: set per line by the classifier. */
@@ -12127,24 +12106,24 @@ export function realpathKey(path: string): string {
 
 /**
  * The key under which the hook passes the names found anywhere inside a
- * guarded folder it listed (lead ruling L62511, S-C): every entry, at every
- * depth, by basename, or `"unreadable"` past the walk's caps or deadline.
+ * guarded folder it listed: every entry, at every depth, by basename, or
+ * `"unreadable"` past the walk's caps or deadline.
  */
 export function guardedContentsKey(path: string): string {
   return `\u0000guarded-contents:${path}`;
 }
 
 /**
- * The first entry of a guarded folder's walk the hook cut short (lead ruling
- * L62511, S-C: past its limits, its timeout or the hook's deadline); the
- * names read before the cut follow it.
+ * The first entry of a guarded folder's walk the hook cut short (past its
+ * limits, its timeout or the hook's deadline); the names read before the cut
+ * follow it.
  */
 export const GUARDED_WALK_CUT = "\u0000cut";
 
 /**
  * Is a listed name one whose contents the hook walks for a narrowed `find …
- * -delete` (lead ruling L62511, S-C)? An organ directory, a guarded name or
- * `.git`, as {@link guardedEntryClass} reads a listing (any case it folds).
+ * -delete`? An organ directory, a guarded name or `.git`, as
+ * {@link guardedEntryClass} reads a listing (any case it folds).
  */
 export function guardedFolderName(name: string): boolean {
   const guarded = guardedEntryClass(name, []);
@@ -12227,8 +12206,8 @@ function globListingDir(prefix: readonly string[], disk: GlobDisk): string | nul
 }
 
 /**
- * The directories the hook lists before it classifies `command` (GLOB-WRITE,
- * lead ruling L61167): the directory of the first globbed component of every
+ * The directories the hook lists before it classifies `command`
+ * (GLOB-WRITE): the directory of the first globbed component of every
  * write-target pattern the classifier reads, placed against `cwd` and `home`.
  * Pure; the listing itself is the caller's (`src/cli/glob-listing.ts`).
  */
@@ -12274,9 +12253,9 @@ function strictestProtectedWrite(
   // The text answer (`text`) is kept, for the record of whether a reading raised it.
   let best = text;
   if (glob.off || mainRulesOnly) return best;
-  // Every class a reading named, with the word that named it (#682's reader,
-  // review-b N1 and codex's M1 at bcb1be08): a reading that names a class
-  // below the answer's rank still has it judged, beside the answer (folded).
+  // Every class a reading named, with the word that named it (#682's
+  // reader): a reading that names a class below the answer's rank still has
+  // it judged, beside the answer (folded).
   const named: { surface: string; path: string }[] = [];
   const offerEach = (surfaces: readonly string[], word: string): void => {
     for (const surface of surfaces) offer(surface, word);
@@ -12320,9 +12299,9 @@ function strictestProtectedWrite(
   // `log.mutate`, as that walk did.
   const spent = new Map<string, number>();
   for (const [index, word] of words.entries()) {
-    // Review-b M1: once the line's matcher budget is spent, every later word
-    // answers the unknown classes ({@link globGuardUnknown}), which an earlier
-    // word offered already, so stop there. (Before, the walk stopped at the
+    // Once the line's matcher budget is spent, every later word answers the
+    // unknown classes ({@link globGuardUnknown}), which an earlier word
+    // offered already, so stop there. (Before, the walk stopped at the
     // first `log.mutate`, and the classes of the words after it were not
     // judged.)
     if (glob.budget.left < 0 && named.some((hit) => hit.surface === "log.mutate")) break;
@@ -12352,12 +12331,12 @@ function strictestProtectedWrite(
     if (overflow) offerEach(globGuardUnknown(protectedPaths), word);
     for (const reading of readings) {
       if (reading !== subject) offer(protectedPathClass(reading, protectedPaths), word);
-      // ONE matcher budget for the whole command line (review-b M1), shared
-      // through the classifier context by every segment, word and reading.
+      // ONE matcher budget for the whole command line, shared through the
+      // classifier context by every segment, word and reading.
       if (globLive(glob, word) && hasGlobConstruct(reading)) offerEach(globGuardClasses(reading, protectedPaths, glob.budget, glob.options, glob.disk), word);
-      // An unread part spliced into literal text (lead ruling CLAIMS L62568):
-      // `APPROVAL$E.md` is the policy file when E is empty, inside double
-      // quotes too (the value is spliced in, only not globbed).
+      // An unread part spliced into literal text: `APPROVAL$E.md` is the
+      // policy file when E is empty, inside double quotes too (the value is
+      // spliced in, only not globbed).
       offerSpliced(splicedGuardClass(reading, protectedPaths, glob.budget, glob.options, globLive(glob, word), reading === word ? literalAt : undefined, glob.homesAssigned), word);
     }
     spent.set(spentKey, budgetBefore - glob.budget.left);
@@ -12409,11 +12388,11 @@ interface GlobReading {
 }
 /**
  * `(text) => words.some((word) => word.includes(text))`, the segment's
- * `inexact` and `glob.live` questions, answered once per text (review
- * A686-FOLD2, M2): the copy readers ask them of every source and destination,
- * so a scan of the segment's words per call made a line of many globbed
- * sources quadratic. A text that IS one of the words is contained in it, so
- * the set answers it at once. Any other text is looked for once, and
+ * `inexact` and `glob.live` questions, answered once per text: the copy
+ * readers ask them of every source and destination, so a scan of the
+ * segment's words per call made a line of many globbed sources quadratic. A
+ * text that IS one of the words is contained in it, so the set answers it at
+ * once. Any other text is looked for once, and
  * remembered, in the words joined by NUL: a text with no NUL in it lies in
  * that string exactly when it lies in one word, since an occurrence holds no
  * NUL and so crosses no join; a text with a NUL keeps the scan. The answer is
@@ -12442,13 +12421,13 @@ export function containedInAny(words: readonly string[]): (text: string) => bool
 
 /**
  * Could the shell expand this write target to a path through `.git` with
- * dotglob or globdots set where the line cannot show it (lead ruling, CLAIMS
- * L61492 and L61497)? {@link mayNameGitDirectory} keeps the rule that a
- * leading `*` or `?` never matches a leading dot, so only such segments are
- * read here, each against `.git`. With the caller's listing of the directory
- * before the segment, only a `.git` that is there counts (`rm -f *` in a
- * checkout's root, not in `dist/`); with none, the pattern decides. The plain
- * (text-only) pass reads no pattern; a hit is a raise (review-b S1).
+ * dotglob or globdots set where the line cannot show it?
+ * {@link mayNameGitDirectory} keeps the rule that a leading `*` or `?` never
+ * matches a leading dot, so only such segments are read here, each against
+ * `.git`. With the caller's listing of the directory before the segment, only
+ * a `.git` that is there counts (`rm -f *` in a checkout's root, not in
+ * `dist/`); with none, the pattern decides. The plain (text-only) pass reads
+ * no pattern; a hit is a raise.
  */
 function dotGlobNamesGit(word: string, inexact: (word: string) => boolean, glob: GlobReading): boolean {
   if (mainRulesOnly) return false;
@@ -12478,8 +12457,8 @@ function dotGlobNamesGitRule(word: string, inexact: (word: string) => boolean, g
             disk.collect?.add(dir);
             const listing = diskListing(disk, dir, true);
             if (listing !== undefined) {
-              // One fold for every guarded name (review-b A686-FOLD3 N2): the swap to
-              // the shared helper reaches this comparison too.
+              // One fold for every guarded name: the swap to the shared
+              // helper reaches this comparison too.
               if (listing.some((name) => sameGuardedName(name, ".git"))) return true;
               continue;
             }
@@ -12496,13 +12475,12 @@ function dotGlobNamesGitRule(word: string, inexact: (word: string) => boolean, g
 
 /**
  * Could an unread part of this write target join its literal text into a
- * `.git` segment (lead ruling CLAIMS L62568)? `.gi${x}t/config` is `.git/config`
- * when x is empty. Each unread part is read as a substitution's output, any
- * text a `/` included, by the reader that already joins literal text and
- * outputs into `.git` ({@link wordJoinsGitAcrossSubstitution}): a `.git`
- * window must hold at least one literal character, so `$D/config` and
- * `out/$F` do not count. The plain (text-only) pass reads none; a hit is a
- * raise.
+ * `.git` segment? `.gi${x}t/config` is `.git/config` when x is empty. Each
+ * unread part is read as a substitution's output, any text a `/` included, by
+ * the reader that already joins literal text and outputs into `.git`
+ * ({@link wordJoinsGitAcrossSubstitution}): a `.git` window must hold at
+ * least one literal character, so `$D/config` and `out/$F` do not count. The
+ * plain (text-only) pass reads none; a hit is a raise.
  */
 function splicedNamesGit(word: string, inexact: (word: string) => boolean, glob: GlobReading): boolean {
   // Off in the seam's main rules. With dollar quotes kept, a kept quote's `$`
@@ -12554,12 +12532,12 @@ function globWriteOperands(basename: string, positionals: readonly string[]): st
 
 /**
  * Are `a` and `b` one guarded name? The GLOB-WRITE code compares names
- * through the shared fold ({@link foldNameExact}, `name-fold.ts`; lead ruling
- * 04:11Z: one fold): folded in the folded reading, and EXACTLY in the
- * as-spelled one, as main compares a name there (main had no GLOB-WRITE rule,
- * so as spelled `.gItHuB` is not `.github`). A case variant then keeps the
- * class main gives that spelling beside the folded protected one, and the
- * strictest decision across the readings answers (review-b A686-FOLD5 M1).
+ * through the shared fold ({@link foldNameExact}, `name-fold.ts`): folded in
+ * the folded reading, and EXACTLY in the as-spelled one, as main compares a
+ * name there (main had no GLOB-WRITE rule, so as spelled `.gItHuB` is not
+ * `.github`). A case variant then keeps the class main gives that spelling
+ * beside the folded protected one, and the strictest decision across the
+ * readings answers.
  */
 function sameGuardedName(a: string, b: string): boolean {
   return foldNameExact(a) === foldNameExact(b);
@@ -12581,14 +12559,13 @@ const ORGAN_DIRECTORIES: Readonly<Record<string, string>> = {
 
 /**
  * The class of a destination directory that a copy, move, link, sync or
- * extraction may fill with any name (review of b402adec M2; lead ruling on
- * the #686 split, CLAIMS L61320): the destination IS a guarded directory, or
- * a path under one, decided by its name alone and with no listing. Normalised
- * lexically first (`.claude/x/..`, `./.claude/.` and `.claude//` are
- * `.claude`); each component, case folded, that is an
- * {@link ORGAN_DIRECTORIES} name (or, in a word the shell may still
- * glob, could match one, dot-names always: dotglob and globdots may be set
- * where the line cannot show it) takes that class.
+ * extraction may fill with any name (review of b402adec M2; the ruling on
+ * the #686 split): the destination IS a guarded directory, or a path under
+ * one, decided by its name alone and with no listing. Normalised lexically
+ * first (`.claude/x/..`, `./.claude/.` and `.claude//` are `.claude`); each
+ * component, case folded, that is an {@link ORGAN_DIRECTORIES} name (or, in
+ * a word the shell may still glob, could match one, dot-names always: dotglob
+ * and globdots may be set where the line cannot show it) takes that class.
  */
 function organDestination(dest: string, inexact: (word: string) => boolean, glob: GlobReading): { surface: string; path: string } | null {
   if (mainRulesOnly) return null;
@@ -12605,16 +12582,16 @@ function organDestinationRule(dest: string, inexact: (word: string) => boolean, 
   let best: string | null = null;
   // The answer by names alone, for the record of whether a pattern raised it.
   let named: string | null = null;
-  // Asked once for the whole word, not per component (review A686-FOLD2, M1:
-  // per component it was quadratic in the destination's length).
+  // Asked once for the whole word, not per component (per component it was
+  // quadratic in the destination's length).
   const liveDest = inexact(dest) && globLive(glob, dest);
   for (const part of parts) {
     if (part === "..") continue;
     const pattern =
       // Every organ directory is a dot-name, which a pattern may reach under
-      // dotglob or globdots set where the line cannot show it (lead ruling,
-      // CLAIMS L61492 and L61497): any globbed component is read against them.
-      // The plain pass keeps the reading from before that ruling (an explicit
+      // dotglob or globdots set where the line cannot show it: any globbed
+      // component is read against them.
+      // The plain pass keeps the reading from before that rule (an explicit
       // leading `.` or group, or a line that may set options), so what it
       // carries beside a raised class is what it carried before.
       liveDest && hasGlobConstruct(part) && (!glob.off || glob.options || part.startsWith(".") || /^[(]/u.test(part))
@@ -12627,19 +12604,19 @@ function organDestinationRule(dest: string, inexact: (word: string) => boolean, 
       if (hit && (best === null || protectedRank(cls) < protectedRank(best))) best = cls;
     }
   }
-  // A pattern reading never takes a class away (review-b S1): where one
-  // raised the answer, the plain pass is classified too and rides beside it.
+  // A pattern reading never takes a class away: where one raised the answer,
+  // the plain pass is classified too and rides beside it.
   if (best !== named && glob.tracker !== undefined) glob.tracker.raised = true;
   return best === null ? null : { surface: best, path: dest };
 }
 
 /**
- * A PARENT of an organ directory (lead ruling, CLAIMS L61587: "a recursive
- * delete, move, rename or chmod whose target IS a guarded organ directory (or
- * a parent of one, up to the workspace root: rm -rf . counts) takes that
- * directory's strictest class"). The operands it reads: a recursive `rm`'s, a
- * `mv`'s sources, a recursive `chmod`'s files. `chown`, `chgrp`, `rename`,
- * `find -delete` and `git clean` are not read here (refused, or a follow-up).
+ * A PARENT of an organ directory: a recursive delete, move, rename or chmod
+ * whose target IS a guarded organ directory (or a parent of one, up to the
+ * workspace root: rm -rf . counts) takes that directory's strictest class.
+ * The operands it reads: a recursive `rm`'s, a `mv`'s sources, a recursive
+ * `chmod`'s files. `chown`, `chgrp`, `rename`, `find -delete` and `git clean`
+ * are not read here (refused, or a follow-up).
  */
 function organParentOperands(
   basename: string,
@@ -12667,10 +12644,9 @@ function organParentOperands(
   // refused before this; were they classified, their files are every word
   // after the owner or group.
   if (basename === "chown" || basename === "chgrp") return positionals.slice(1);
-  // find: any -exec, -execdir or -ok, and a `-delete` no test narrows (lead
-  // ruling L62435, S7: `find . -name '*.tmp' -delete` is not a delete of
-  // everything below, and keeps main's class; `find . -delete` and
-  // `find . -type f -delete` are).
+  // find: any -exec, -execdir or -ok, and a `-delete` no test narrows
+  // (`find . -name '*.tmp' -delete` is not a delete of everything below, and
+  // keeps main's class; `find . -delete` and `find . -type f -delete` are).
   if (basename === "find") {
     const runs = args.some((arg) => ["-exec", "-execdir", "-ok", "-okdir"].includes(arg));
     return runs || (args.includes("-delete") && !findDeleteNarrowed(args, protectedPaths, argWords)) ? findStartPaths(args) : [];
@@ -12688,11 +12664,10 @@ function organParentOperands(
     // `--remove-source-files`, the older `--remove-sent-files`, or any prefix
     // (openrsync on this Mac takes `--remov` and both spellings): fail closed.
     const removes = args.some((arg) => arg.startsWith("--remov"));
-    // Lead ruling L62435 (S5): `--delete` and its spellings (`--del`,
-    // `--delete-before`, `-during`, `-delay`, `-after`, `-excluded`, and any
-    // other `--del…`) remove what is below the destination that the sources
-    // lack: the destination is read by the parents rule. A remote one
-    // (`host:path`) is not on this disk.
+    // `--delete` and its spellings (`--del`, `--delete-before`, `-during`,
+    // `-delay`, `-after`, `-excluded`, and any other `--del…`) remove what is
+    // below the destination that the sources lack: the destination is read by
+    // the parents rule. A remote one (`host:path`) is not on this disk.
     const dests = rsyncDeletes(args) ? (plan === null || plan.dests.length === 0 ? positionals.slice(-1) : plan.dests).flatMap(rsyncLocalDest) : [];
     return [...(removes ? [...(plan?.sources ?? positionals)] : []), ...dests];
   }
@@ -12702,15 +12677,15 @@ function organParentOperands(
 }
 
 /**
- * Does an rsync line delete under its destination (lead ruling L62435, S5;
- * automated security review of the fold, 7)? Fail closed: any long option
- * that is `--del…` or a prefix of `--delete` (rsync takes a unique prefix),
- * any `--remote-option` spelling or short `-M` (in any group, attached or
- * not: its value is an option the receiving side runs, which for a local
- * destination is this machine), and any `--read-batch`, `--write-batch` or
- * `--only-write-batch` spelling (a recorded transfer, deletes included).
- * Every word is read, after a `--` too (security review of the fold, 11: a
- * `--` may be an option's value); a positional spelled like one is stricter.
+ * Does an rsync line delete under its destination (automated security review
+ * of the fold, 7)? Fail closed: any long option that is `--del…` or a prefix
+ * of `--delete` (rsync takes a unique prefix), any `--remote-option` spelling
+ * or short `-M` (in any group, attached or not: its value is an option the
+ * receiving side runs, which for a local destination is this machine), and
+ * any `--read-batch`, `--write-batch` or `--only-write-batch` spelling (a
+ * recorded transfer, deletes included). Every word is read, after a `--` too
+ * (security review of the fold, 11: a `--` may be an option's value); a
+ * positional spelled like one is stricter.
  */
 function rsyncDeletes(args: readonly string[]): boolean {
   for (const arg of args) {
@@ -12900,10 +12875,10 @@ const FIND_BARE = new Set(["-depth", "-d", "-xdev", "-mount", "-x", "-print", "-
 
 /**
  * Does a name test narrow what `find … -delete` removes away from every
- * guarded name (lead ruling L62435, S7; automated security review of the
- * fold, 1 and 2)? Only a plain AND of known primaries (no `!`, `-not`, `-o`,
- * `-or`, `,` or parenthesis anywhere, no primary outside the list), where
- * every `-delete` comes after a `-name` or `-iname` whose pattern can match
+ * guarded name (automated security review of the fold, 1 and 2)? Only a
+ * plain AND of known primaries (no `!`, `-not`, `-o`, `-or`, `,` or
+ * parenthesis anywhere, no primary outside the list), where every `-delete`
+ * comes after a `-name` or `-iname` whose pattern can match
  * no guarded name ({@link findNameMissesGuarded}): `find . -name '*.tmp'
  * -delete`. `-path`, `-regex`, `-type`, `-empty` and the rest narrow nothing
  * here; `find . -delete -name x` deletes everything before the test. Anything
@@ -12922,9 +12897,9 @@ interface FindNamePattern {
 /**
  * {@link findDeleteNarrowed}'s reading: the name tests that narrow, every one
  * of which a file must match to be deleted, or `null` when the line is not
- * narrowed by its text. Lead ruling L62511 (S-C): the text is not the whole
- * proof; the parents rule then reads what the guarded folders below the
- * start path hold ({@link organParentClass}).
+ * narrowed by its text. The text is not the whole proof; the parents rule
+ * then reads what the guarded folders below the start path hold
+ * ({@link organParentClass}).
  */
 function findNarrowPatterns(
   args: readonly string[],
@@ -12966,23 +12941,22 @@ function findNarrowPatterns(
 }
 
 /**
- * Extensions a guarded folder ordinarily holds (lead ruling L62511, S-C):
- * where no listing shows what the folders hold (every caller but the hook),
- * a `find … -name '*.<ext>' -delete` with one of these is not narrowed.
+ * Extensions a guarded folder ordinarily holds: where no listing shows what
+ * the folders hold (every caller but the hook), a `find … -name '*.<ext>'
+ * -delete` with one of these is not narrowed.
  */
 const FIND_GUARDED_EXTENSIONS: ReadonlySet<string> = new Set([
   "js", "mjs", "cjs", "ts", "py", "sh", "bash", "zsh", "json", "jsonc", "yml", "yaml", "toml", "md", "mdc", "txt", "lock", "env", "ini", "cfg", "conf", "xml",
 ]);
 
-/** git's own extensions, added to {@link FIND_GUARDED_EXTENSIONS} for a `.git` folder (lead ruling L62511, S-C). */
+/** git's own extensions, added to {@link FIND_GUARDED_EXTENSIONS} for a `.git` folder. */
 const FIND_GIT_EXTENSIONS: ReadonlySet<string> = new Set(["pack", "idx", "rev", "bitmap", "keep", "mtimes", "promisor", "lock", "sample", "graph", "orig"]);
 
 /**
- * The names git's object store holds, by shape (lead ruling L62511, S-C): the
- * hook does not walk `.git/objects`, so a find name reaches it where it may
- * match one of these. `H` is one lower-case hex digit, `A` one letter or
- * digit (git's temporary names, mkstemp's `XXXXXX`), every other character
- * itself.
+ * The names git's object store holds, by shape: the hook does not walk
+ * `.git/objects`, so a find name reaches it where it may match one of these.
+ * `H` is one lower-case hex digit, `A` one letter or digit (git's temporary
+ * names, mkstemp's `XXXXXX`), every other character itself.
  */
 const GIT_OBJECT_SHAPES: readonly string[] = (() => {
   const hex = (count: number): string => "H".repeat(count);
@@ -13045,9 +13019,9 @@ function findPatternsReachGitObjects(patterns: readonly FindNamePattern[]): bool
 }
 
 /**
- * Operating-system junk names (lead ruling L62546): a `find … -name` of one
- * is read as the ruled `*.<ext>` form is, wherever no listing (or a cut walk)
- * shows what a guarded folder holds. Spelled exactly (`-iname`: in any case);
+ * Operating-system junk names: a `find … -name` of one is read as the ruled
+ * `*.<ext>` form is, wherever no listing (or a cut walk) shows what a guarded
+ * folder holds. Spelled exactly (`-iname`: in any case);
  * `._*` (AppleDouble) only as that literal pattern.
  */
 const FIND_JUNK_NAMES: readonly string[] = [".DS_Store", "Thumbs.db", "desktop.ini"];
@@ -13059,10 +13033,10 @@ function findJunkPattern({ pattern, caseless }: FindNamePattern): boolean {
 }
 
 /**
- * Without a listing (lead ruling L62511, S-C): narrowed only by the ruled form
- * `*.<ext>` with an extension no guarded folder ordinarily holds
- * ({@link FIND_GUARDED_EXTENSIONS}), or by a junk name (L62546,
- * {@link findJunkPattern}); any other plain name, `x.*` or other pattern is
+ * Without a listing: narrowed only by the ruled form `*.<ext>` with an
+ * extension no guarded folder ordinarily holds
+ * ({@link FIND_GUARDED_EXTENSIONS}), or by a junk name
+ * ({@link findJunkPattern}); any other plain name, `x.*` or other pattern is
  * not.
  */
 function findPatternsNarrowWithoutListing(patterns: readonly FindNamePattern[], git = false): boolean {
@@ -13076,9 +13050,9 @@ function findPatternsNarrowWithoutListing(patterns: readonly FindNamePattern[], 
 }
 
 /**
- * May find's name tests all match `name` (lead ruling L62511, S-C)? Read with
- * the classifier's matcher as {@link findNameMissesGuarded} reads them; a spent
- * budget matches (fail closed).
+ * May find's name tests all match `name`? Read with the classifier's matcher
+ * as {@link findNameMissesGuarded} reads them; a spent budget matches (fail
+ * closed).
  */
 function findPatternsMatch(patterns: readonly FindNamePattern[], name: string, budget: { left: number }): boolean {
   return patterns.every(({ pattern, caseless }) => {
@@ -13102,7 +13076,7 @@ function findPatternsMatch(patterns: readonly FindNamePattern[], name: string, b
  * `.github`, `workflows` and `ci.yml`), matched with the classifier's own
  * reader and matcher ({@link globSegmentTokens}, {@link globTokensMatch},
  * folded in the folded reading; `-iname` in every case). Every pattern but
- * one of exactly `*.<letters or digits>` (the lead's ruling L62435 puts
+ * one of exactly `*.<letters or digits>` (the rule that puts
  * `find . -name '*.tmp' -delete` back at main's class) is also matched
  * against each {@link GLOB_GUARD_PREFIXES} entry followed by any suffix
  * (`set*`, `.env*`, `*env*`, `*rc`, `*.t?p`). A backslash or a
@@ -13123,11 +13097,11 @@ function findNameMissesGuarded(pattern: string, caseless: boolean, protectedPath
     for (const name of names) {
       for (const each of variants(name)) if (globTokensMatch(tokens, each, false, budget) !== false) return false;
     }
-    // The one exception (lead ruling L62433/L62435: `find . -name '*.tmp'
-    // -delete` keeps main's class): a pattern of exactly `*.<letters or
-    // digits>` that matched no guarded name above is not matched against the
-    // prefixes, though `*.tmp` could name `<guarded prefix>….tmp` (equal on
-    // main). Every other pattern is (security review of the fold, 9).
+    // The one exception (`find . -name '*.tmp' -delete` keeps main's
+    // class): a pattern of exactly `*.<letters or digits>` that matched no
+    // guarded name above is not matched against the prefixes, though `*.tmp`
+    // could name `<guarded prefix>….tmp` (equal on main). Every other pattern
+    // is (security review of the fold, 9).
     if (/^\*\.[A-Za-z0-9]+$/u.test(spelling)) continue;
     for (const prefix of GLOB_GUARD_PREFIXES) {
       for (const each of variants(prefix)) if (globTokensMatch(tokens, each, true, budget) !== false) return false;
@@ -13174,13 +13148,13 @@ const ORGAN_PARENT_CHAIN_CAP = 8;
 const PARENT_VARIABLES = new Set(["PWD", "OLDPWD", "HOME", "CLAUDE_PROJECT_DIR", "INIT_CWD"]);
 
 /**
- * Is `part` unreadable only through ordinary variables (lead ruling L62435,
- * S6 and S7; security review of the fold, 23)? Exactly one plain reference
- * (`$X`, `${X}`, `$1`, `$@`), or plain references with a literal affix that
- * holds a character other than `.` (`build-$ID`, `$NAME.log`, `v$A.$B`). Not:
- * a part whose affix is only dots (`.$X`, `$X.`, `..$X`), two references
- * with nothing between (`$X$Y`), any `${…}` with an operator (`${X:-..}`,
- * `${PWD%/*}`), a substitution, a backtick, `~user`, `~+`, `~-`, or
+ * Is `part` unreadable only through ordinary variables (security review of
+ * the fold, 23)? Exactly one plain reference (`$X`, `${X}`, `$1`, `$@`), or
+ * plain references with a literal affix that holds a character other than
+ * `.` (`build-$ID`, `$NAME.log`, `v$A.$B`). Not: a part whose affix is only
+ * dots (`.$X`, `$X.`, `..$X`), two references with nothing between
+ * (`$X$Y`), any `${…}` with an operator (`${X:-..}`, `${PWD%/*}`), a
+ * substitution, a backtick, `~user`, `~+`, `~-`, or
  * `$PWD`, `$OLDPWD`, `$HOME`, `$CLAUDE_PROJECT_DIR`, `$INIT_CWD`: those stay
  * read as a parent may be.
  */
@@ -13204,11 +13178,11 @@ function ordinaryVariablePart(part: string, positionalsSet = false, nameref = fa
 }
 
 /**
- * The directories a relative word may start from (lead ruling L62435, S7):
- * the working directory where the caller is sure it is the shell's; with a
- * session directory the hook's envelope names that differs from the hook's
- * own (`sessionCwds`), both, on a line that does not change directory; else
- * none (the word cannot be placed).
+ * The directories a relative word may start from: the working directory
+ * where the caller is sure it is the shell's; with a session directory the
+ * hook's envelope names that differs from the hook's own (`sessionCwds`),
+ * both, on a line that does not change directory; else none (the word cannot
+ * be placed).
  */
 function parentStarts(disk: GlobDisk): string[] {
   if (disk.relativeOk !== false) return disk.cwd.startsWith("/") ? [disk.cwd] : [];
@@ -13229,17 +13203,17 @@ function canonicalOnDisk(disk: GlobDisk, path: string): string | null {
 }
 
 /**
- * A word whose last part the text cannot read through ordinary variables
- * (lead ruling L62435, S6 and S7): is its READABLE part (`prefix`, the parts
- * before the first unreadable or glob part) proven to be a strict ancestor of
- * the working directory or the home, so the unreadable part may make the word
- * the workspace or an ancestor of it? `../$X`, `~/$X`, `/$X`, `$PWD/../$X`
- * are; `$X`, `"$OUT"`, `./$X`, `scripts/$NAME` (below the working directory)
- * and `/tmp/$name` (an absolute path that holds neither) are not, and keep
- * main's class. A readable part with names after the `..`s (`../../dev/$X`,
- * `~/dev/$X`, `/Users/$X`) is placed by the caller's disk, with symlinks and
- * letter case resolved as for a parent spelled in full; without the disk only
- * a `..` the names do not climb back from counts.
+ * A word whose last part the text cannot read through ordinary variables:
+ * is its READABLE part (`prefix`, the parts before the first unreadable or
+ * glob part) proven to be a strict ancestor of the working directory or the
+ * home, so the unreadable part may make the word the workspace or an
+ * ancestor of it? `../$X`, `~/$X`, `/$X`, `$PWD/../$X` are; `$X`, `"$OUT"`,
+ * `./$X`, `scripts/$NAME` (below the working directory) and `/tmp/$name` (an
+ * absolute path that holds neither) are not, and keep main's class. A
+ * readable part with names after the `..`s (`../../dev/$X`, `~/dev/$X`,
+ * `/Users/$X`) is placed by the caller's disk, with symlinks and letter case
+ * resolved as for a parent spelled in full; without the disk only a `..` the
+ * names do not climb back from counts.
  */
 function unreadableBelowParent(base: "cwd" | "home" | "root", prefix: readonly string[], disk: GlobDisk | undefined): boolean {
   let ups = 0;
@@ -13324,16 +13298,16 @@ function organParentDirs(
   if (firstUnread >= 0) {
     const last = stack[stack.length - 1] as string;
     if (!unreadable(last) && !stack.slice(firstUnread + 1).some(globbed)) return null;
-    // Lead ruling L62511 (S-D, the S6 lean): a recursive chmod reads a word
-    // it cannot read as a parent may be (`chmod -R 000 $X`, `chmod -R 755
-    // "$OUT"`); a plain chmod keeps main's class (`chmod u+x $1`).
+    // A recursive chmod reads a word it cannot read as a parent may be
+    // (`chmod -R 000 $X`, `chmod -R 755 "$OUT"`); a plain chmod keeps main's
+    // class (`chmod u+x $1`).
     if (lineFlags.strictUnreadable === true) return "unplaced";
-    // Lead ruling L62435 (S6, S7; it reverses part of security review 4): a
-    // word whose unreadable parts are ordinary variables places as a parent
-    // only when its readable part proves it may be one
-    // ({@link unreadableBelowParent}). `$PWD`-, `$HOME`- and `$(pwd)`-led
-    // words are read above; any other unreadable part (a substitution,
-    // `${X%/*}`, `$OLDPWD`, `~user`) fails closed, as before.
+    // A word whose unreadable parts are ordinary variables places as a
+    // parent only when its readable part proves it may be one
+    // ({@link unreadableBelowParent}; this reverses part of security review
+    // 4). `$PWD`-, `$HOME`- and `$(pwd)`-led words are read above; any other
+    // unreadable part (a substitution, `${X%/*}`, `$OLDPWD`, `~user`) fails
+    // closed, as before.
     if (!stack.every((part) => !unreadable(part) || ordinaryVariablePart(part, lineFlags.positionalsSet === true, lineFlags.nameref === true))) return "unplaced";
     // After a `cd` to a parent (the narrow cd rule), a word below the shell's
     // directory names something in that parent (security review, 23).
@@ -13353,17 +13327,17 @@ function organParentDirs(
   // ancestors and `/` are parents of an organ directory the text cannot rule
   // out, and so is a path with a `..` after a name (security review, 7); any
   // other absolute path is not judged here.
-  // Lead ruling L62435 (S2, narrow): after a `cd` to a parent spelling
+  // The narrow cd rule: after a `cd` to a parent spelling
   // (`cd .. && rm -rf proj`), a plain relative name may be the workspace.
   if (!poppedName && base !== "root" && ups === 0 && names.length > 0) return cdParent && base === "cwd" ? "unplaced" : null;
   if (disk === undefined) return !poppedName && base === "root" && stack.length > 0 ? null : "unplaced";
   const under = (dir: string, top: string): boolean => dir === top || top === "/" || dir.startsWith(`${top}/`);
   // Paths compare by the shared fold too (#688: one fold): folded in the
-  // folded reading, exactly as spelled in the other (review-b A686-FOLD5 M1).
+  // folded reading, exactly as spelled in the other.
   const fold = (path: string): string => foldNameExact(path);
-  // Lead ruling L62435 (S7): where the hook's envelope names a session
-  // directory other than the hook's own, a word is placed from both, and is
-  // a parent if it is one from either ({@link parentStarts}).
+  // Where the hook's envelope names a session directory other than the
+  // hook's own, a word is placed from both, and is a parent if it is one from
+  // either ({@link parentStarts}).
   const relative = parentStarts(disk);
   const sides = parentSides(disk);
   const placeable = relative.length > 0 && disk.homeOk !== false;
@@ -13472,9 +13446,9 @@ function guardedEntryClass(
   dir = "",
 ): { protectedClass: string | null; classes: string[]; git: boolean } {
   // Every guarded spelling that is this name in the current reading (security
-  // review, 3; #688; review-b A686-FOLD5 M1): folded, `.Claude` and
-  // `.mu<U+017F>e` are the guarded names, as APFS opens them; as spelled they
-  // are other names, so the segment's own class answers there too.
+  // review, 3; #688): folded, `.Claude` and `.mu<U+017F>e` are the guarded
+  // names, as APFS opens them; as spelled they are other names, so the
+  // segment's own class answers there too.
   const spellings = [name, ...(guardedSpellingsByFold().get(foldFileName(name)) ?? []).filter((spelling) => sameGuardedName(spelling, name))];
   let best: string | null = null;
   const classes: string[] = [];
@@ -13485,9 +13459,9 @@ function guardedEntryClass(
   };
   for (const spelling of spellings) {
     const organ = Object.hasOwn(ORGAN_DIRECTORIES, spelling) ? (ORGAN_DIRECTORIES[spelling] as string) : null;
-    // The name's own class, then (lead ruling L62013, S1) the class of every
-    // guarded path inside the folder it names, routed ones included: a parent
-    // takes the classes of the folders it holds, each by that rule.
+    // The name's own class, then the class of every guarded path inside the
+    // folder it names, routed ones included: a parent takes the classes of
+    // the folders it holds, each by that rule.
     // The name's own claims (main's tier 3 may give several, #690).
     const own = protectedClaimsOfWord(spelling, protectedPaths);
     add(organ);
@@ -13510,11 +13484,11 @@ interface OrganParentFlags {
   positionalsSet?: boolean;
   nameref?: boolean;
   /**
-   * Lead ruling L62511 (S-D): a recursive `chmod` (`-R`, `--recursive`, a
-   * bundled `-Rv`) reads a word it cannot read as a parent may be.
+   * A recursive `chmod` (`-R`, `--recursive`, a bundled `-Rv`) reads a word
+   * it cannot read as a parent may be.
    */
   strictUnreadable?: boolean;
-  /** Lead ruling L62511 (S-C): the name tests of a `find … -delete` its text narrows. */
+  /** The name tests of a `find … -delete` its text narrows. */
   findPatterns?: readonly FindNamePattern[];
 }
 
@@ -13529,31 +13503,31 @@ function organParentClass(
 ): { named: { surface: string; path: string } | null; git: Set<string> } {
   let named: { surface: string; path: string } | null = null;
   const git = new Set<string>();
-  // Lead ruling L62511 (S-C): a `find … -delete` its name tests narrow by
-  // text. With no listing, only the ruled `*.<ext>` form stays narrowed; any
-  // other is read as the delete of everything below its start paths.
+  // A `find … -delete` its name tests narrow by text. With no listing, only
+  // the ruled `*.<ext>` form stays narrowed; any other is read as the delete
+  // of everything below its start paths.
   let findPatterns = lineFlags.findPatterns;
   if (findPatterns !== undefined && disk === undefined) {
     if (findPatternsNarrowWithoutListing(findPatterns)) return { named: null, git };
     findPatterns = undefined;
   }
-  // Every class a held folder gives (lead ruling L62013, S1): the classifier
-  // cannot rank routed classes, so each is a claim and the gate judges all.
+  // Every class a held folder gives: the classifier cannot rank routed
+  // classes, so each is a claim and the gate judges all.
   const claims: string[] = [];
   const offer = (surface: string, path: string): void => {
     if (!claims.includes(surface)) claims.push(surface);
     if (named === null || protectedRank(surface) < protectedRank(named.surface)) named = { surface, path };
   };
   // `$(pwd)`, `$(pwd -P)`, `$(builtin pwd)`, `$(command pwd -L)` (security
-  // review, 4), found once for the segment (review N3: once per operand was
-  // operands x words).
+  // review, 4), found once for the segment (once per operand was operands x
+  // words).
   const pwdWords = new Set(
     words
       .filter((word) => word.substitutions.length === 1 && /^(?:(?:builtin|command)\s+)?pwd(?:\s+-[LP]+)*$/u.test(word.substitutions[0]?.trim() ?? ""))
       .map((word) => word.text),
   );
-  // What each listed directory gives, read once (review N3: a repeated
-  // parent was operands x entries). The same classes in the same order.
+  // What each listed directory gives, read once (a repeated parent was
+  // operands x entries). The same classes in the same order.
   const held = new Map<string, { classes: string[]; git: boolean }>();
   const readDir = (dir: string): { classes: string[]; git: boolean } | undefined => {
     if (disk === undefined) return undefined;
@@ -13577,9 +13551,8 @@ function organParentClass(
   for (const operand of operands) {
     if (seen.has(operand)) continue;
     seen.add(operand);
-    // Lead ruling L62435 (S1): each word a brace makes is judged
-    // (`{../proj,x}` is `../proj` and `x`); past the cap, a word that spells
-    // any part of a parent is strict.
+    // Each word a brace makes is judged (`{../proj,x}` is `../proj` and
+    // `x`); past the cap, a word that spells any part of a parent is strict.
     const braced = braceReadings(operand);
     if (braced === null) {
       offer("policy.core", operand);
@@ -13601,9 +13574,9 @@ function organParentClass(
       continue;
     }
     for (const reading of readings) {
-      // Lead ruling L62511 (S-A): a reading the line's own assignment gives
-      // that NAMES a guarded target takes that target's class, as the word
-      // spelled so would (`D=.claude; rm -rf $D` is `rm -rf .claude`).
+      // A reading the line's own assignment gives that NAMES a guarded
+      // target takes that target's class, as the word spelled so would
+      // (`D=.claude; rm -rf $D` is `rm -rf .claude`).
       if (assignedOnes.has(reading)) {
         for (const cls of assignedTargetClaims(reading, protectedPaths)) offer(cls, operand);
         if (lastNameIsGit(reading)) {
@@ -13615,10 +13588,10 @@ function organParentClass(
       if (dirs === null) continue;
       if (dirs === "unplaced" || disk === undefined) {
         offer("policy.core", operand);
-        // Lead ruling L62483 (true class): a word that cannot be placed may
-        // be the working directory or the home, so the classes of what they
-        // hold ride beside policy.core (`mv "$PWD" /tmp/x` on a line that
-        // moves, `cd .. && rm -rf proj`), never only the first one found.
+        // True class: a word that cannot be placed may be the working
+        // directory or the home, so the classes of what they hold ride beside
+        // policy.core (`mv "$PWD" /tmp/x` on a line that moves,
+        // `cd .. && rm -rf proj`), never only the first one found.
         if (disk !== undefined) {
           const home = disk.homeOk === false || disk.home === null ? [] : [disk.home];
           for (const dir of [disk.cwd, ...(disk.sessionCwds ?? []), ...home].filter((at) => at.startsWith("/"))) {
@@ -13632,11 +13605,11 @@ function organParentClass(
       }
       for (const dir of dirs) {
         if (findPatterns !== undefined) {
-          // Lead ruling L62511 (S-C): a narrowed find deletes what its names
-          // match INSIDE the guarded folders below its start, so each folder
-          // whose contents (walked by the hook) a match may reach gives its
-          // classes; one the hook did not walk, could not read or walk to the
-          // end, or a routed folder it does not walk, fails closed.
+          // A narrowed find deletes what its names match INSIDE the guarded
+          // folders below its start, so each folder whose contents (walked by
+          // the hook) a match may reach gives its classes; one the hook did not
+          // walk, could not read or walk to the end, or a routed folder it does
+          // not walk, fails closed.
           disk.collect?.add(dir);
           const listing = diskListing(disk, dir, true);
           if (listing === undefined) {
@@ -13669,9 +13642,9 @@ function organParentClass(
       }
     }
   }
-  // Lead ruling L62483 (true class): `.git` beside an organ directory is
-  // claimed too (vcs.history.rewrite), not left to the git-dir rule the
-  // protected class answers before.
+  // True class: `.git` beside an organ directory is claimed too
+  // (vcs.history.rewrite), not left to the git-dir rule the protected class
+  // answers before.
   if (git.size > 0 && claims.length > 0 && !claims.includes("vcs.history.rewrite")) claims.push("vcs.history.rewrite");
   const strictest = named as { surface: string; path: string } | null;
   if (strictest === null || claims.length <= 1) return { named: strictest, git };
@@ -13681,11 +13654,11 @@ function organParentClass(
 
 /**
  * Does a narrowed find reach inside a guarded folder, by what the hook's walk
- * of it shows (lead ruling L62511, S-C)? Not walked or unreadable: yes. Gone:
- * no. Cut short by a limit: a name read before the cut that matches, or the
- * rule used with no listing ({@link findPatternsNarrowWithoutListing}, git's
- * own extensions too for `.git`). A `.git` whose `objects` the walk lists
- * (it does not walk it): also where a name may match git's object store
+ * of it shows? Not walked or unreadable: yes. Gone: no. Cut short by a limit:
+ * a name read before the cut that matches, or the rule used with no listing
+ * ({@link findPatternsNarrowWithoutListing}, git's own extensions too for
+ * `.git`). A `.git` whose `objects` the walk lists (it does not walk it):
+ * also where a name may match git's object store
  * ({@link findPatternsReachGitObjects}).
  */
 function findReachesInside(
@@ -13704,10 +13677,10 @@ function findReachesInside(
 }
 
 /**
- * The classes a path a line assigns takes as a write target (lead ruling
- * L62511, S-A): the word's own protected claims and, for an organ folder,
- * those of every guarded path inside it (routed ones too), as the word
- * spelled so takes them ({@link folderContentClaims}).
+ * The classes a path a line assigns takes as a write target: the word's own
+ * protected claims and, for an organ folder, those of every guarded path
+ * inside it (routed ones too), as the word spelled so takes them
+ * ({@link folderContentClaims}).
  */
 function assignedTargetClaims(reading: string, protectedPaths: readonly ProtectedPathEntry[]): string[] {
   const path = reading.length > 1 ? reading.replace(/\/+$/u, "") : reading;
@@ -13724,9 +13697,9 @@ function lastNameIsGit(path: string): boolean {
 
 /**
  * The classes of the policy's routed DIRECTORY entries whose first name is
- * `name` (lead ruling L62511, S-C): the hook walks only the guarded folders
- * it knows, so a routed folder outside them (`design/` routed to
- * `policy.edit.design`) is read as reached.
+ * `name`: the hook walks only the guarded folders it knows, so a routed
+ * folder outside them (`design/` routed to `policy.edit.design`) is read as
+ * reached.
  */
 function routedFolderClasses(name: string, protectedPaths: readonly ProtectedPathEntry[]): string[] {
   const out: string[] = [];
@@ -13743,9 +13716,9 @@ function routedFolderClasses(name: string, protectedPaths: readonly ProtectedPat
 }
 
 /**
- * Does `segment` move the shell to a parent spelling (lead ruling L62435, S2,
- * narrow)? A `cd`, `chdir` or `pushd` (bare: the home) whose target is `..`
- * (any number), `/`, `~`, `$HOME`, `"$PWD/.."`, or, by the caller's disk, an
+ * Does `segment` move the shell to a parent spelling (the narrow cd rule)? A
+ * `cd`, `chdir` or `pushd` (bare: the home) whose target is `..` (any
+ * number), `/`, `~`, `$HOME`, `"$PWD/.."`, or, by the caller's disk, an
  * absolute directory above the working directory (or the home itself). A
  * target the text cannot read (`"$DIR"`, `-`), or a name below the working
  * directory (`build`, `src`), is not proven a parent: main's class after it.
@@ -13808,10 +13781,10 @@ function segmentCdsToParent(segment: LexSegment, disk: GlobDisk | undefined, cdp
 const PARENT_BRACE_CAP = 64;
 
 /**
- * The words brace expansion makes of `operand` (lead ruling L62435, S1), or
- * the operand alone when it has none. Past {@link PARENT_BRACE_CAP}: `null`
- * (strict) when the word holds a `.`, `~`, `/`, `$` or backtick, else (only
- * literal names) the operand alone (main's class, as before).
+ * The words brace expansion makes of `operand`, or the operand alone when it
+ * has none. Past {@link PARENT_BRACE_CAP}: `null` (strict) when the word
+ * holds a `.`, `~`, `/`, `$` or backtick, else (only literal names) the
+ * operand alone (main's class, as before).
  */
 function braceReadings(operand: string): string[] | null {
   if (!operand.includes("{")) return [operand];
@@ -13827,14 +13800,13 @@ function braceReadings(operand: string): string[] | null {
 const ASSIGNED_READINGS_CAP = 16;
 
 /**
- * The operand read through the line's own assignments (lead ruling L62435,
- * S7; security review of the fold, 22 and 24): the word as written, and the
- * word with each variable the line assigns replaced by each value it is
- * given, again and again to a fixpoint (`A=..; B=$A; rm -rf $B` is also
- * `rm -rf ..`); a substituted reading is kept once it names no variable the
- * line assigns. `null` (the strict answer)
- * when a value is one the text cannot read (a substitution, a backtick, a
- * binding {@link UNREAD_BINDING}), an assigned variable is read with an
+ * The operand read through the line's own assignments (security review of
+ * the fold, 22 and 24): the word as written, and the word with each variable
+ * the line assigns replaced by each value it is given, again and again to a
+ * fixpoint (`A=..; B=$A; rm -rf $B` is also `rm -rf ..`); a substituted
+ * reading is kept once it names no variable the line assigns. `null` (the
+ * strict answer) when a value is one the text cannot read (a substitution, a
+ * backtick, a binding {@link UNREAD_BINDING}), an assigned variable is read with an
  * operator (`${X:-…}`), the readings never stop naming one (`A=$A/..`, a
  * cycle), or they pass {@link ASSIGNED_READINGS_CAP}. A variable the line
  * never assigns is left as written (main's class alone, as ruled).
@@ -13940,9 +13912,9 @@ function lineAssignments(segments: readonly LexSegment[], outer: ReadonlyMap<str
     else values.push(value);
   };
   const named = /^([A-Za-z_][A-Za-z0-9_]*)(?:\+?=([\s\S]*))?$/u;
-  // Lead ruling L62511 (S-B): `${X:=word}` and `${X=word}` in any word of the
-  // line bind X to `word` (`echo ${X:=..}; rm -rf $X` is `rm -rf ..`); a
-  // word the text cannot read binds X unreadably, read strictly.
+  // `${X:=word}` and `${X=word}` in any word of the line bind X to `word`
+  // (`echo ${X:=..}; rm -rf $X` is `rm -rf ..`); a word the text cannot read
+  // binds X unreadably, read strictly.
   const assigning = /\$\{([A-Za-z_][A-Za-z0-9_]*):?=([^}]*)\}/gu;
   for (const segment of segments) {
     for (const word of segment.words) {
@@ -14214,7 +14186,7 @@ function parseCopyArgv(args: readonly string[], table: CopyOptionTable): CopyArg
  * A contents copy or extraction into an ORDINARY directory, or into an
  * ancestor of a guarded one (`tar -xf a.tar`, `cp -r src/. .`), keeps main's
  * class here: its names come from its source, which is the follow-up's
- * question (lead ruling on the #686 split, CLAIMS L61320).
+ * question (the ruling on the #686 split).
  *
  * An option a tool's table does not know makes every operand each of these.
  * `null` for a command that is none of these tools.
@@ -14237,8 +14209,8 @@ interface CopyPlan {
   operands: string[];
   /**
    * Where `unknown` is set, the `-t`/`--target-directory` values (they are
-   * also among `dests`, with every operand): the destinations the argv names
-   * as such (review-b's M2 on #714).
+   * also among `dests`, with every operand): the destinations the argv names as
+   * such.
    */
   targets?: string[];
 }
@@ -14249,8 +14221,8 @@ interface CopyPlan {
  * (`--target-directory=V`, `--log-file=V`, a unique prefix such as
  * `--target=V`, `-tV`), as {@link parseCopyArgv} reads that value. Behind a
  * wrapper a target the shell builds is matched to the plan's written words
- * by these (review-b's M1 on #714: `nice cp .approval/env
- * --target-directory=${X:-.approval/log}` writes the value).
+ * by these (`nice cp .approval/env --target-directory=${X:-.approval/log}`
+ * writes the value).
  */
 function copyWordReadings(text: string, table: CopyOptionTable | undefined): string[] {
   if (table === undefined || !isFlag(text) || text === "--") return [text];
@@ -14303,9 +14275,8 @@ function copyPlan(basename: string, args: readonly string[]): CopyPlan | null {
   const implicit = basename === "ln" && targets.length === 0 && operands.length === 1;
   const dests = implicit ? ["."] : local(targets.length > 0 ? targets : operands.length >= 2 ? operands.slice(-1) : []);
   const sources = targets.length > 0 || implicit ? [...operands] : operands.slice(0, -1);
-  // Lead ruling on the split (L61320): a copy, move, link or sync INTO a
-  // guarded directory is judged by the directory's name alone, whatever it
-  // copies.
+  // The ruling on the split: a copy, move, link or sync INTO a guarded
+  // directory is judged by the directory's name alone, whatever it copies.
   const has = (...names: string[]): boolean => names.some((name) => parsed.seen.has(name));
   // Review of 4f0169ec (1, 2): rsync's relative mode follows option order
   // (`--no-relative` after `-R` turns it off) and a `/./` matters only with it
@@ -14403,14 +14374,14 @@ function lexicalParts(path: string): { absolute: boolean; parts: string[] } {
 
 /**
  * The files a `cp`, `mv`, `ln` or `install` would create inside a directory
- * destination (lead ruling L61195 (b)): `<dest>/<basename>` for each source,
- * the destination being every `-t` directory, or else the last operand. A
- * source the shell may still glob is expanded from the caller's listing of
- * its own directory where there is one (`plain`), and otherwise judged as a
- * pattern under the destination (`patterns`, read with no listing: the names
- * come from the source, not the destination). `install -d` creates
- * directories only. Lexical: whether the destination IS a directory is not
- * asked; a file destination makes a path that names nothing new.
+ * destination: `<dest>/<basename>` for each source, the destination being
+ * every `-t` directory, or else the last operand. A source the shell may
+ * still glob is expanded from the caller's listing of its own directory where
+ * there is one (`plain`), and otherwise judged as a pattern under the
+ * destination (`patterns`, read with no listing: the names come from the
+ * source, not the destination). `install -d` creates directories only.
+ * Lexical: whether the destination IS a directory is not asked; a file
+ * destination makes a path that names nothing new.
  *
  * Cost: an option a tool's table does not know makes every operand a source
  * AND a destination ({@link copyPlan}), so the landings are the square of the
@@ -14639,8 +14610,8 @@ function inertTail(kept: string, inert: InertLandings): boolean {
 
 /**
  * The names in a source pattern's own directory that its last component
- * matches, from the caller's listing (GLOB-WRITE, L61167), or `null` when
- * there is no listing to read (the pattern is then judged as a pattern).
+ * matches, from the caller's listing (GLOB-WRITE), or `null` when there is no
+ * listing to read (the pattern is then judged as a pattern).
  */
 function listedMatches(source: string, base: string, glob: GlobReading): string[] | null {
   const disk = glob.disk;
@@ -14656,7 +14627,7 @@ function listedMatches(source: string, base: string, glob: GlobReading): string[
   const pattern = globSegmentTokens(base, glob.options);
   const out: string[] = [];
   // Dot-names too: dotglob or globdots may be set where the line cannot show
-  // it (lead ruling, CLAIMS L61492 and L61497). A listing holds no `.` or `..`.
+  // it. A listing holds no `.` or `..`.
   for (const name of listing) {
     const hit = globTokensMatch(pattern, name, false, glob.budget);
     if (hit === null) return null;
@@ -15198,13 +15169,12 @@ function unreadPartsOf(text: string, literalAt?: readonly number[]): { marked: s
 
 /**
  * The strictest protected class a write target with an UNREAD PART spliced
- * into literal text could reach, or `null` (lead ruling CLAIMS L62568, on
- * review-b's FINDING L61530): `echo x > APPROVAL$E.md` writes the policy file
- * when E is empty, and was a workspace write. Each unread part counts as any
- * text, a `/` included, and the word is matched against every guarded path by
- * the write-target pattern reader ({@link globGuardClass}, the `spliced`
- * reading), through the name fold. {@link splicedCredential} is the same
- * reading for a credential read.
+ * into literal text could reach, or `null`: `echo x > APPROVAL$E.md` writes
+ * the policy file when E is empty, and was a workspace write. Each unread
+ * part counts as any text, a `/` included, and the word is matched against
+ * every guarded path by the write-target pattern reader
+ * ({@link globGuardClass}, the `spliced` reading), through the name fold.
+ * {@link splicedCredential} is the same reading for a credential read.
  *
  * The edge: a candidate counts only where the word's literal text takes part
  * in it (see the walk in {@link globGuardClass}). `$D/APPROVAL.md`,
@@ -15241,17 +15211,15 @@ function splicedGuardClass(
 
 /**
  * Could a word with an unread part spliced into literal text be a credential
- * file (lead ruling CLAIMS L62542, "for writes AND reads (the credential read
- * too)", and L62568's `.appro${x}val/env`)? `cat .approval/$F` reads the
- * environment map when F is `env`, as `cat .approval/env` does. The reading
- * of {@link splicedGuardClass}, judged by the credential rows
- * ({@link isCredentialPathPlain}); past the parts bound, or where the matcher
- * runs out, it may be one. Where it is one, main's answer for the line joins
- * (the seam), so a line main refuses stays refused. Remembered per text and
- * reading. A glob
- * character in it is text here, as the credential rows read a glob in a read
- * (the hook judges a glob against the listing): only the unread parts are
- * read as any text.
+ * file (for writes AND reads, the credential read too: `.appro${x}val/env`)?
+ * `cat .approval/$F` reads the environment map when F is `env`, as
+ * `cat .approval/env` does. The reading of {@link splicedGuardClass}, judged
+ * by the credential rows ({@link isCredentialPathPlain}); past the parts
+ * bound, or where the matcher runs out, it may be one. Where it is one,
+ * main's answer for the line joins (the seam), so a line main refuses stays
+ * refused. Remembered per text and reading. A glob character in it is text
+ * here, as the credential rows read a glob in a read (the hook judges a glob
+ * against the listing): only the unread parts are read as any text.
  */
 function splicedCredential(word: string, literalAt?: readonly number[]): boolean {
   if (mainRulesOnly || !word.includes("$")) return false;
@@ -15497,23 +15465,22 @@ function splicedClassOf(
 /**
  * What a write-target pattern this reader cannot finish (past a cap, the step
  * budget, a placeholder) may name: the log and the gate's own organs, each
- * judged (#682's cap rule; review-b N1 and codex's M1 at bcb1be08). A policy
- * may hold `log.mutate` looser than `policy.core` (it is unlisted in
- * `approval init`'s policy), so the log alone is not the strict answer.
+ * judged (#682's cap rule). A policy may hold `log.mutate` looser than
+ * `policy.core` (it is unlisted in `approval init`'s policy), so the log alone
+ * is not the strict answer.
  */
 const GLOB_GUARD_UNKNOWN: readonly string[] = ["log.mutate", "policy.core"];
 
 /**
  * What a write-target pattern this reader cannot finish may name, under one
- * policy's routes (build-1's M2 at 64c43399, lead ruling L62483): the log and
- * the gate's organs ({@link GLOB_GUARD_UNKNOWN}), and the class of every other
- * guarded name such a pattern could match: the instructions and release files
- * (`policy.edit`), each organ folder's contents ({@link FOLDER_CONTENTS}: the
- * workflows, which a policy may route to `policy.edit.ci`; Hermes' scripts,
- * `cron.manage`) and each of the policy's own entries (`SPEC.md` routed to
- * `policy.edit.spec`, `.claude/agents/` to its class). Past a cap no candidate
- * was judged, so every class one could have named is judged. Kept per entry
- * list.
+ * policy's routes: the log and the gate's organs ({@link GLOB_GUARD_UNKNOWN}),
+ * and the class of every other guarded name such a pattern could match: the
+ * instructions and release files (`policy.edit`), each organ folder's
+ * contents ({@link FOLDER_CONTENTS}: the workflows, which a policy may route
+ * to `policy.edit.ci`; Hermes' scripts, `cron.manage`) and each of the
+ * policy's own entries (`SPEC.md` routed to `policy.edit.spec`,
+ * `.claude/agents/` to its class). Past a cap no candidate was judged, so
+ * every class one could have named is judged. Kept per entry list.
  */
 function globGuardUnknown(protectedPaths: readonly ProtectedPathEntry[]): readonly string[] {
   // The answer depends on the reading it is asked in, not on the entries
@@ -15539,8 +15506,8 @@ function globGuardUnknown(protectedPaths: readonly ProtectedPathEntry[]): readon
   // protectedPathClasses joins each path's readings itself (its folded answer
   // holds its as-spelled one), so a name of the list that folds is no reason
   // to read the caller's whole line again as spelled: the list leaves the
-  // caller's reading as it found it, as a memo hit always did (build-1's
-  // VERDICT on A682 queue red 3). A line whose own names diverge still does.
+  // caller's reading as it found it, as a memo hit always did. A line whose
+  // own names diverge still does.
   apartFromCallerReading(() => {
     for (const path of paths) for (const cls of protectedPathClasses(path, protectedPaths)) if (!out.includes(cls)) out.push(cls);
   });
@@ -15553,9 +15520,9 @@ const GLOB_GUARD_UNKNOWN_MEMO = new Map<string, WeakMap<readonly ProtectedPathEn
 
 /**
  * Most candidate paths one word's expansions are walked over together. Each
- * expansion is judged on its own (build-1's M2 at 64c43399: one expansion past
- * a cap no longer ends the word), so this bounds the walk of a word of many
- * expansions; an expansion past it is judged unknown, as one past its own cap.
+ * expansion is judged on its own (one expansion past a cap no longer ends the
+ * word), so this bounds the walk of a word of many expansions; an expansion
+ * past it is judged unknown, as one past its own cap.
  */
 const GLOB_GUARD_WALK_CAP = 16 * GLOB_GUARD_CANDIDATE_CAP;
 
@@ -15582,16 +15549,15 @@ const GLOB_GUARD_WALK_CAP = 16 * GLOB_GUARD_CANDIDATE_CAP;
  *
  * Every combination is a candidate path, judged by {@link protectedPathClass};
  * every class a candidate names is returned, each judged by the policy (#682's
- * reader; review-b N1 at bcb1be08: the classifier's rank is not a policy's
- * order). More combinations than {@link GLOB_GUARD_CANDIDATE_CAP}, more
- * segments than {@link GLOB_GUARD_SEGMENTS_CAP}, more matcher steps than
+ * reader: the classifier's rank is not a policy's order). More combinations
+ * than {@link GLOB_GUARD_CANDIDATE_CAP}, more segments than
+ * {@link GLOB_GUARD_SEGMENTS_CAP}, more matcher steps than
  * {@link GLOB_GUARD_STEP_CAP} (one budget over every reading of a word), a
  * reading that already holds {@link PARAMETER_MARK}, or a placeholder that
  * cannot be restored, adds {@link globGuardUnknown}: a pattern that wide
  * could name the log, the gate's organs or any other guarded name. A cap
  * applies to one brace expansion at a time, and the word's other expansions
- * are still walked (build-1's M2 at 64c43399), {@link GLOB_GUARD_WALK_CAP}
- * candidates over all of them.
+ * are still walked, {@link GLOB_GUARD_WALK_CAP} candidates over all of them.
  */
 function globGuardClasses(
   word: string,
@@ -15601,17 +15567,17 @@ function globGuardClasses(
   disk?: GlobDisk,
 ): readonly string[] {
   // zsh's extendedglob forms (`#`, `^`, the `~` exclusion) and braceccl need an
-  // option; with none possibly set on the line they are literal text (lead
-  // ruling L60846; review-b S2: `rm -f *~` is the files ending in `~`).
+  // option; with none possibly set on the line they are literal text
+  // (`rm -f *~` is the files ending in `~`).
   if (word.includes(PARAMETER_MARK)) return globGuardUnknown(protectedPaths);
   const extraNames = protectedPaths.flatMap((entry) => parseProtectedEntry(entry)?.segments ?? []);
   const names = [...new Set([...GLOB_GUARD_NAMES, ...extraNames])];
   const words = [word];
   if (options) for (let at = 1; at < word.length; at += 1) if (word[at] === "~") words.push(word.slice(0, at));
-  // Every class a candidate names (#682's reader; review-b N1 and codex's M1
-  // at bcb1be08): the classifier's rank is not a policy's order, so a
-  // candidate naming a class below another's is judged too. The walk goes on
-  // past `log.mutate`; the caps and the step budget bound it.
+  // Every class a candidate names (#682's reader): the classifier's rank is
+  // not a policy's order, so a candidate naming a class below another's is
+  // judged too. The walk goes on past `log.mutate`; the caps and the step
+  // budget bound it.
   const found: string[] = [];
   const consider = (surface: string | null): boolean => {
     if (surface !== null && !found.includes(surface)) found.push(surface);
@@ -15620,8 +15586,8 @@ function globGuardClasses(
   // An expansion this reader cannot finish (past a cap, the step budget, a
   // placeholder it cannot restore) adds every class a guarded name it could
   // match carries, and the walk goes on to the word's other expansions
-  // (build-1's M2 at 64c43399: `tee {*/*/*/x,CLAUDE.m?}` writes CLAUDE.md
-  // whatever the first expansion names).
+  // (`tee {*/*/*/x,CLAUDE.m?}` writes CLAUDE.md whatever the first expansion
+  // names).
   const unknown = (): void => {
     for (const cls of globGuardUnknown(protectedPaths)) consider(cls);
   };
@@ -15657,15 +15623,15 @@ function globGuardClasses(
         disk.collect?.add(dir);
         return diskListing(disk, dir, true);
       };
-      // Dot matching (lead ruling, CLAIMS L61492 and L61497): bash's dotglob
-      // and zsh's globdots may be set in the user's own profile, where no
-      // setter on the line shows, so a pattern is read with dot-names matched
-      // as well as hidden, and the stricter reading answers. Matched, a `*`,
-      // `?` or class at a segment's start reaches every dot-name but `.` and
-      // `..`, which no option lets them match; an explicit leading `.` (or a
-      // leading group or `.` class) reaches those too, as does any segment on
-      // a line that may set options (as before). The dot-matched reading
-      // holds every candidate the hidden one does, so it alone is judged.
+      // Dot matching: bash's dotglob and zsh's globdots may be set in the
+      // user's own profile, where no setter on the line shows, so a pattern is
+      // read with dot-names matched as well as hidden, and the stricter
+      // reading answers. Matched, a `*`, `?` or class at a segment's start
+      // reaches every dot-name but `.` and `..`, which no option lets them
+      // match; an explicit leading `.` (or a leading group or `.` class)
+      // reaches those too, as does any segment on a line that may set options
+      // (as before). The dot-matched reading holds every candidate the hidden
+      // one does, so it alone is judged.
       const notDots = names.filter((name) => name !== "." && name !== "..");
       const spanning = (segment: string, dotted: boolean): string[][] => {
         const pool = dotted ? names : notDots;
@@ -15677,7 +15643,7 @@ function globGuardClasses(
         return out;
       };
       let exhausted = false;
-      // GLOB-WRITE (L61167): the first component holding a construct is matched
+      // GLOB-WRITE: the first component holding a construct is matched
       // against what is THERE when the caller listed its directory.
       let firstGlobSeen = false;
       const choices: string[][][] = segments.map((segment, index) => {
@@ -15756,7 +15722,7 @@ function globGuardClasses(
  * The strictest protected class a write-target pattern could reach, or `null`
  * when no guarded path is within its reach (`out/*.log`). FAIL CLOSED.
  *
- * Merged beside #682's {@link globGuardClasses} (build-5's merge of main
+ * Merged beside #682's {@link globGuardClasses} (the merge of main
  * 2ac58ec5): the write-target pattern reading itself is that reader's, which
  * returns every class and adds {@link globGuardUnknown} past its caps. This
  * one is kept as #709 made it for the SPLICED reading alone
@@ -15798,8 +15764,8 @@ function globGuardClass(
   spliced: false | { unreadDirectory: boolean; judge: (path: string) => string | null; also?: Set<string> | undefined } = false,
 ): string | null {
   // zsh's extendedglob forms (`#`, `^`, the `~` exclusion) and braceccl need an
-  // option; with none possibly set on the line they are literal text (lead
-  // ruling L60846; review-b S2: `rm -f *~` is the files ending in `~`).
+  // option; with none possibly set on the line they are literal text
+  // (`rm -f *~` is the files ending in `~`).
   if (word.includes(PARAMETER_MARK)) return "log.mutate";
   const extraNames = protectedPaths.flatMap((entry) => parseProtectedEntry(entry)?.segments ?? []);
   const names = [...new Set([...GLOB_GUARD_NAMES, ...extraNames])];
@@ -15838,15 +15804,15 @@ function globGuardClass(
         disk.collect?.add(dir);
         return diskListing(disk, dir, true);
       };
-      // Dot matching (lead ruling, CLAIMS L61492 and L61497): bash's dotglob
-      // and zsh's globdots may be set in the user's own profile, where no
-      // setter on the line shows, so a pattern is read with dot-names matched
-      // as well as hidden, and the stricter reading answers. Matched, a `*`,
-      // `?` or class at a segment's start reaches every dot-name but `.` and
-      // `..`, which no option lets them match; an explicit leading `.` (or a
-      // leading group or `.` class) reaches those too, as does any segment on
-      // a line that may set options (as before). The dot-matched reading
-      // holds every candidate the hidden one does, so it alone is judged.
+      // Dot matching: bash's dotglob and zsh's globdots may be set in the
+      // user's own profile, where no setter on the line shows, so a pattern is
+      // read with dot-names matched as well as hidden, and the stricter
+      // reading answers. Matched, a `*`, `?` or class at a segment's start
+      // reaches every dot-name but `.` and `..`, which no option lets them
+      // match; an explicit leading `.` (or a leading group or `.` class)
+      // reaches those too, as does any segment on a line that may set options
+      // (as before). The dot-matched reading holds every candidate the hidden
+      // one does, so it alone is judged.
       const notDots = names.filter((name) => name !== "." && name !== "..");
       const spanning = (segment: string, dotted: boolean): string[][] => {
         const pool = dotted ? names : notDots;
@@ -15858,7 +15824,7 @@ function globGuardClass(
         return out;
       };
       let exhausted = false;
-      // GLOB-WRITE (L61167): the first component holding a construct is matched
+      // GLOB-WRITE: the first component holding a construct is matched
       // against what is THERE when the caller listed its directory.
       let firstGlobSeen = false;
       const choices: string[][][] = segments.map((segment, index) => {
@@ -15944,22 +15910,22 @@ function globGuardClass(
         choices[tail] = spans;
       }
       if (total > GLOB_GUARD_CANDIDATE_CAP) return "log.mutate";
-      // Spliced (lead ruling CLAIMS L62568): a candidate counts only where the
-      // word's LITERAL text takes part in it. The same candidate with every
-      // component that holds literal text replaced by a name no rule guards is
-      // judged too, and when that is as strict, the class came from the
-      // unread parts alone (`$D/notes.md` as `.approval/notes.md`, `out/$F` as
+      // Spliced: a candidate counts only where the word's LITERAL text takes
+      // part in it. The same candidate with every component that holds
+      // literal text replaced by a name no rule guards is judged too, and when
+      // that is as strict, the class came from the unread parts alone
+      // (`$D/notes.md` as `.approval/notes.md`, `out/$F` as
       // `out/APPROVAL.md`), which a word with no literal text would reach as
       // well: main's answer for an unknown word stands there. A component of
       // only `.` or `..` is a step, not literal text; any other `.` is.
       // Where the word's directory is WHOLLY unread (`$D/tail`), the tail is
       // its only literal text, so this same test asks the tail to end a
-      // guarded path by name, as the brief's edge has it (`$D/APPROVAL.md`,
-      // `$D/settings.json` count; `$D/env` as `.approval/env` comes from the
-      // directory the unread part names, not the tail). A directory with
-      // literal text in it (`.github/$W/ci.yml`) is read as any other part.
-      // (A second test of the tail alone was the same path, and is gone: the
-      // second lane's B3, 16,660 probes, no difference.)
+      // guarded path by name (`$D/APPROVAL.md`, `$D/settings.json` count;
+      // `$D/env` as `.approval/env` comes from the directory the unread part
+      // names, not the tail). A directory with literal text in it
+      // (`.github/$W/ci.yml`) is read as any other part.
+      // (A second test of the tail alone was the same path, and is gone:
+      // 16,660 probes, no difference.)
       const judge = spliced === false ? (path: string): string | null => protectedPathClass(path, protectedPaths) : spliced.judge;
       const bearing = segments.map(
         (segment) => spliced !== false && segment !== "." && segment !== ".." && segment.replaceAll(UNREAD_MARK, "").length > 0,
@@ -16326,9 +16292,9 @@ function approvalSandboxWrapper(
  * decision, {@link commandWordProgram}). A wrapper word that is not, such as a
  * workspace `./approval` or `node_modules/.bin/approval`, is no wrapper: the
  * segment is then the script it is, so a workspace file never meets the
- * sandbox requirement (APRV-542, the lead's ruling on #731). With no `named`
- * (the pure classifier, `gitPushSegmentClass`), every word is read by its
- * last path part, as before.
+ * sandbox requirement (APRV-542). With no `named` (the pure classifier,
+ * `gitPushSegmentClass`), every word is read by its last path part, as
+ * before.
  */
 function sandboxWrapper(
   words: readonly string[],
@@ -16402,13 +16368,13 @@ const SYSTEM_BIN_DIRS: readonly string[] = ["/bin/", "/usr/bin/", "/usr/local/bi
  * shape row (APRV-508) does not vouch for it.
  *
  * Only a word whose `text` is the bytes bash runs can be judged by its text
- * (APRV-523 fix round 2, review-b S1-R and N6). A word that is not
- * {@link LexWord.exact} still changes under expansion, and bash may then see a
- * slash this text does not show; a backslash in `text` is a path separator to
- * {@link pathSegments} but a plain character to bash, so the basename read
- * from it is not the program's name. Either is refused here, before the bare
- * name is admitted. Callers holding only a string pass no flag: theirs is
- * already exact ({@link isExecCodeInterpreter} runs on the exact-only shape).
+ * (APRV-523 fix round 2). A word that is not {@link LexWord.exact} still
+ * changes under expansion, and bash may then see a slash this text does not
+ * show; a backslash in `text` is a path separator to {@link pathSegments} but
+ * a plain character to bash, so the basename read from it is not the
+ * program's name. Either is refused here, before the bare name is admitted.
+ * Callers holding only a string pass no flag: theirs is already exact
+ * ({@link isExecCodeInterpreter} runs on the exact-only shape).
  */
 function isSystemBinWord(word: string, exact = true): boolean {
   if (!exact || word.includes("\\")) return false;
@@ -16447,7 +16413,7 @@ function matchRule(
    * (APRV-510.) Computed by `classifySegment`, which holds the words.
    */
   execShaped = false,
-  /** Is `binWord` the bytes bash runs ({@link LexWord.exact})? (APRV-523 fix round 2, review-b N6.) */
+  /** Is `binWord` the bytes bash runs ({@link LexWord.exact})? (APRV-523 fix round 2.) */
   binExact = true,
 ): CommandRule | null {
   for (const rule of COMMAND_RULES) {
@@ -16484,8 +16450,8 @@ type SegmentOutcome =
       sandbox?: SandboxWrapper;
       /**
        * A credential touch the segment ALSO makes, beside a protected class
-       * that outranks it in the classifier's own precedence (APRV-503 recheck,
-       * SHOULD-FIX-R1). Reported as a second classified segment over the same
+       * that outranks it in the classifier's own precedence (APRV-503
+       * recheck). Reported as a second classified segment over the same
        * text, so the command's `classes` carries both and a policy that holds
        * `account.credential` stricter than `policy.core` or `log.mutate` still
        * sees it: the hook refuses when ANY class is human-only.
@@ -16493,15 +16459,15 @@ type SegmentOutcome =
       also?: CredentialOutcome;
       /**
        * The plain (text-only) class of a segment a write-target pattern raised,
-       * where it differs (review-b S1): the raised class answers and this rides
-       * beside it as a second segment, so no class is taken away.
+       * where it differs: the raised class answers and this rides beside it as
+       * a second segment, so no class is taken away.
        */
       patternAlso?: CredentialOutcome;
       /**
-       * The segment's class without the parents rule (lead ruling L61587),
-       * where the rule changed it: it rides beside the parent's class as one
-       * more segment, ordinary classes too, so the rule never takes away the
-       * class main gives the line (review-b A686-FOLD5 M1's bar).
+       * The segment's class without the parents rule, where the rule changed
+       * it: it rides beside the parent's class as one more segment, ordinary
+       * classes too, so the rule never takes away the class main gives the
+       * line.
        */
       parentAlso?: CredentialOutcome;
       /**
@@ -16533,16 +16499,16 @@ type SegmentOutcome =
 /**
  * Ordinary classes this per-segment join leaves to the seam: main's answer
  * for the whole line, these classes included, joins every line a GLOB-WRITE
- * rule fired on ({@link classifyCommandAsRead}, lead ruling L61926).
+ * rule fired on ({@link classifyCommandAsRead}).
  */
 function ordinaryPlainClass(cls: string): boolean {
   return cls === "files.write.workspace" || cls === "files.delete.out_of_scope" || cls.startsWith("read.");
 }
 
 /**
- * The raised outcome with the plain one beside it (review-b S1). A refusal on
- * the plain pass stands (a refusal is the stricter answer under every policy);
- * a plain class that differs and is not an ordinary write or read rides beside
+ * The raised outcome with the plain one beside it. A refusal on the plain
+ * pass stands (a refusal is the stricter answer under every policy); a plain
+ * class that differs and is not an ordinary write or read rides beside
  * the raised class as `patternAlso`, so `.approval/*` is `log.mutate` AND
  * `policy.core`, and `$'\x2e'g?t/config` is `log.mutate` AND
  * `vcs.history.rewrite`. The ordinary ones ride beside through the seam.
@@ -16565,8 +16531,8 @@ function besidePlain(raised: SegmentOutcome, plain: SegmentOutcome): SegmentOutc
 
 /**
  * The outcome with the parents rule, and the class the segment takes without
- * it beside (lead ruling L61587). A refusal without the rule stands; a class
- * that differs rides beside, ordinary classes included.
+ * it beside. A refusal without the rule stands; a class that differs rides
+ * beside, ordinary classes included.
  */
 function besideParent(withRule: SegmentOutcome, without: SegmentOutcome): SegmentOutcome {
   if (!without.ok) return without;
@@ -16590,7 +16556,7 @@ interface ProtectedBeside {
 
 /**
  * The directories a package manager puts its packages' tools in, as spelled
- * (the lead's ruling on node_modules/.bin). ONE constant.
+ * (the ruling on node_modules/.bin). ONE constant.
  */
 const PACKAGE_TOOL_DIRS: readonly (readonly string[])[] = [["node_modules", ".bin"]];
 
@@ -16622,12 +16588,12 @@ function isPackageToolSpelling(bin: string): boolean {
 }
 
 /**
- * What a segment's command word `bin` runs, for the tables (lead ruling
- * L67606): `"named"` when the tables may read it by its last path part (a bare
- * name, a classifier with no {@link ClassifierContext.programAt}, or an
- * absolute word the hook found to be the system program it is named),
- * `"package-tool"` for a relative word spelled as a package's tool ({@link
- * isPackageToolSpelling}), `"script"` for any other word holding a slash.
+ * What a segment's command word `bin` runs, for the tables: `"named"` when
+ * the tables may read it by its last path part (a bare name, a classifier
+ * with no {@link ClassifierContext.programAt}, or an absolute word the hook
+ * found to be the system program it is named), `"package-tool"` for a
+ * relative word spelled as a package's tool ({@link isPackageToolSpelling}),
+ * `"script"` for any other word holding a slash.
  * ONE place, so a further kind of command word is added here and nowhere else.
  */
 function commandWordProgram(word: LexWord | undefined, bin: string, context: ClassifierContext): "named" | "script" | "package-tool" {
@@ -16646,7 +16612,7 @@ function commandWordProgram(word: LexWord | undefined, bin: string, context: Cla
 
 /**
  * The runner a package's tool answers through: `node_modules/.bin/cat`
- * answers as `npx cat` does (the lead's ruling on node_modules/.bin).
+ * answers as `npx cat` does (the ruling on node_modules/.bin).
  */
 const PACKAGE_TOOL_RUNNER = "npx";
 
@@ -16654,8 +16620,8 @@ const PACKAGE_TOOL_RUNNER = "npx";
 const PACKAGE_TOOL_ROW = "workspace-tool";
 
 /**
- * Does a package's tool of this name keep the answer main gives it (the lead's
- * bar: the workspace-tool row's names, `tsc`, `eslint`, `vitest`, `oxlint`,
+ * Does a package's tool of this name keep the answer main gives it (the bar:
+ * the workspace-tool row's names, `tsc`, `eslint`, `vitest`, `oxlint`,
  * `tsx` and kin, answer line for line as on main)? Every other name a list
  * holds (a reader, a writer, git) answers through {@link PACKAGE_TOOL_RUNNER}.
  */
@@ -16665,8 +16631,8 @@ function packageToolKeepsItsRow(name: string): boolean {
 
 /**
  * A package tool's answer when its name is not the workspace-tool row's (the
- * lead's ruling on node_modules/.bin): the segment as `npx <name> …`, the
- * same words around it, with the class the bare name gives on main beside it.
+ * ruling on node_modules/.bin): the segment as `npx <name> …`, the same words
+ * around it, with the class the bare name gives on main beside it.
  * A refusal from either stands; a class the runner's answer lacks rides beside
  * it as one more classified segment over the same text. So
  * `node_modules/.bin/cat f` is `npx cat f`'s class with read.shell beside it,
@@ -16815,8 +16781,8 @@ function classifySegmentWithVerb(
   const assigned = cursor > 0;
   // APRV-508: the same words, for a `shape` row that admits some.
   const assignments = words.slice(0, cursor);
-  // APRV-521 (review-b M1): the word after the assignments, before a sandbox
-  // wrapper moves the cursor. Judged below the protected-redirect answer.
+  // APRV-521: the word after the assignments, before a sandbox wrapper moves
+  // the cursor. Judged below the protected-redirect answer.
   const afterAssignments = words[cursor];
 
   // APRV-193. A sandbox wrapper is not a command: it is a room, and what
@@ -16913,7 +16879,7 @@ function classifySegmentWithVerb(
   const inexact = containedInAny(inexactWords);
   // Only an UNQUOTED glob character, or an unquoted `$` whose value or `${…}`
   // default the shell may still glob, makes a word a pattern: `"exit-$?.txt"`
-  // and `'a*'` are their text (the #683 gate M3 spellings in double quotes).
+  // and `'a*'` are their text.
   // zsh's `#`, `^` and `~` count only where the line may set options.
   const liveWords = [...segment.words, ...segment.redirects.map((redirect) => redirect.target)]
     .filter((word) => word.splits || word.expands || (lineOptions && word.zshGlob !== false))
@@ -16942,7 +16908,7 @@ function classifySegmentWithVerb(
   );
   const bin = words[cursor];
   if (redirected !== null) {
-    // APRV-503 recheck (SHOULD-FIX-R1): a segment that writes a protected path
+    // APRV-503 recheck: a segment that writes a protected path
     // AND reads credential material (`cat .approval/env > APPROVAL.md`, `cat <
     // ~/.hermes/.env > APPROVAL.md`) carries both classes. The protected class
     // still answers the segment; the credential touch rides beside it.
@@ -17000,9 +16966,9 @@ function classifySegmentWithVerb(
   const readTargets = redirects.filter((redirect) => redirect.op === "<").map((redirect) => redirect.target.text);
   const readLiterals = redirects.filter((redirect) => redirect.op === "<").map((redirect) => wordFacts(redirect.target));
   const redirectTargets = redirects.map((redirect) => redirect.target.text);
-  // APRV-521 (review-b M1). Every spelling of bash's assignment word is read
-  // past by the cursor above ({@link ASSIGNMENT}), and only the plain one is
-  // judged by the rules below. An append (`NAME+=v`) or a subscripted write
+  // APRV-521. Every spelling of bash's assignment word is read past by the
+  // cursor above ({@link ASSIGNMENT}), and only the plain one is judged by the
+  // rules below. An append (`NAME+=v`) or a subscripted write
   // (`NAME[i]=v`) leaves the segment `unclassified`, in front of git or any
   // other program and on its own: its text does not say what value the
   // command inherits. So does a command word that opens like a subscripted
@@ -17095,15 +17061,15 @@ function classifySegmentWithVerb(
     return { ok: true, class: "read.shell", rule: "assignment" };
   }
 
-  // Lead ruling L67606: a command word holding a slash is the listed program
-  // its last path part names only when the hook finds that program there (a
-  // system program directory, by real path); otherwise it is the script it is,
-  // and the spelled path, which no table holds, stands as its name, so the
-  // segment answers as `./foo` does. A word the shell may still change
+  // A command word holding a slash is the listed program its last path part
+  // names only when the hook finds that program there (a system program
+  // directory, by real path); otherwise it is the script it is, and the
+  // spelled path, which no table holds, stands as its name, so the segment
+  // answers as `./foo` does. A word the shell may still change
   // (`"$PWD/cat"`, `~/bin/cat`) is never looked up: it is a script.
   const spelledName = pathSegments(bin).slice(-1)[0] ?? bin;
   let program = commandWordProgram(segment.words[cursor], bin, context);
-  // The lead's bar on node_modules/.bin: a tool the workspace-tool row names
+  // The bar on node_modules/.bin: a tool the workspace-tool row names
   // (tsc, eslint, vitest, …) answers as main answers it; any other listed
   // name answers through its runner ({@link packageToolOutcome}), or, where
   // the bare name's answer carries what the merge cannot, as the script.
@@ -17140,7 +17106,7 @@ function classifySegmentWithVerb(
   // `NODE_OPTIONS`), a substitution anywhere in the segment, a heredoc, any
   // redirection other than a write to a discard device (stdin is a second
   // program, a write target is a second effect), a segment inside a subshell
-  // (a redirection after its `)` feeds the program's stdin; refuter rS2), an
+  // (a redirection after its `)` feeds the program's stdin), an
   // interpreter spelled by a relative path, or a source word the shell would
   // still change.
   const execWords = segment.words.slice(cursor + 1);
@@ -17166,8 +17132,8 @@ function classifySegmentWithVerb(
   const positionals = args.filter((arg) => !isFlag(arg));
   // Each positional's literal `$` (its lexed word's own, by index).
   const positionalLiterals = args.flatMap((arg, index) => (isFlag(arg) ? [] : [wordLiterals[cursor + 1 + index]]));
-  // Lead ruling L62013 (S2), fail closed: the organ-directory rule holds for
-  // every command but the release list (redirects above were judged with it).
+  // Fail closed: the organ-directory rule holds for every command but the
+  // release list (redirects above were judged with it).
   organVerbs = !releasedFromOrganRule(segment);
 
   // APRV-520: a git global option that takes a value, or one this table does
@@ -17296,8 +17262,8 @@ function classifySegmentWithVerb(
         : argCredential;
   const redirectCredential = redirectCredentialTouch(readTargets, redirectTargets, readLiterals);
   // The copy table's reading of the argv and the copy family's unknown-word
-  // test, made once for the credential tier and the walk (build-1's S5 on
-  // #706: the credential copy read the argv a second time).
+  // test, made once for the credential tier and the walk (the credential copy
+  // read the argv a second time).
   let planMemo: { value: CopyPlan | null } | undefined;
   const argsPlan = (): CopyPlan | null => (planMemo ??= { value: copyPlan(basename, args) }).value;
   let unknownMemo: { value: string | null } | undefined;
@@ -17306,11 +17272,10 @@ function classifySegmentWithVerb(
   // reading only, as the rest of this tier's additions (as spelled, main's).
   // Behind a wrapper the classifier has no rule for (`nice cp README.md
   // .approval/env`), the copy program's own table reads the words after it
-  // ({@link wrappedProgram}; build-1's S1 on #706): the write's class is
-  // added to main's answer as for plain `cp`. Only a copy program is read
-  // so: behind a wrapper, a reader or a program with no table is left as main
-  // answers it (`nice cat .approval/env`, `nice frobnicate README.md
-  // .approval/env`).
+  // ({@link wrappedProgram}): the write's class is added to main's answer as
+  // for plain `cp`. Only a copy program is read so: behind a wrapper, a
+  // reader or a program with no table is left as main answers it
+  // (`nice cat .approval/env`, `nice frobnicate README.md .approval/env`).
   const wrapped = credential === null && redirectCredential === null ? null : wrappedProgram(basename, args);
   const peeled = wrapped !== null && wrapped.kind === "copy" && wrapped.at !== -1 ? wrapped : null;
   // The copy program's table reading of the words after it, made once.
@@ -17327,10 +17292,10 @@ function classifySegmentWithVerb(
             const innerFlags = argFlags.slice(peeled.at + 1);
             let innerUnknownMemo: { value: string | null } | undefined;
             const innerUnknown = (): string | null => (innerUnknownMemo ??= { value: copyArgvUnknown(innerArgs, innerFlags) }).value;
-            // Cost (review-b's N1 on #714): where the table cannot read the
-            // argv, {@link credentialWrites} reads EVERY word for a credential
-            // path (`possible`), and behind a wrapper only the last slot's is
-            // kept (below). So here only the last slot is read: the same
+            // Cost: where the table cannot read the argv,
+            // {@link credentialWrites} reads EVERY word for a credential path
+            // (`possible`), and behind a wrapper only the last slot's is kept
+            // (below). So here only the last slot is read: the same
             // answer, without a spliced reading of every other word (`command
             // cp .approval/env -t $A1-$B1 …` read each `$Ai-$Bi` here and
             // again in the side scan, and past the spliced memo's size each
@@ -17357,9 +17322,9 @@ function classifySegmentWithVerb(
             // path in the copy's last slot is taken as written (`command cp
             // '$X' .approval/env`, `command cp --frob README.md .approval/env`);
             // any other credential path behind a wrapper is the read, as on
-            // main (build-1's S2 on #701, the seat's ruling): `command cp
-            // .approval/env '$X'`, `command cp --in=.approval/env notes.txt`,
-            // and a lone operand (`command cp .approval/env -oX`).
+            // main: `command cp .approval/env '$X'`,
+            // `command cp --in=.approval/env notes.txt`, and a lone operand
+            // (`command cp .approval/env -oX`).
             const operands = innerArgs.filter((arg) => !isFlag(arg));
             const last = operands.length < 2 ? undefined : operands[operands.length - 1];
             const possible = read.possible.filter((word) => word === last);
@@ -17409,12 +17374,11 @@ function classifySegmentWithVerb(
   // `of=.github/workflows/ci.yml`) is a word of such a program too, so it is
   // read with them; a credential file there is the read.
   //
-  // Two more (build-1's S2 on #701, the lead's ruling CLAIMS L62362), after
-  // those, one entry per class. The values attached to a short option
-  // (`-o.github/workflows/ci.yml`, `-xo.github/workflows/ci.yml`) are read
-  // as words the same way, every tail ({@link attachedOptionValues}: a tail
-  // that names nothing protected adds nothing, so `-rf` adds nothing), the
-  // credential reads among them left out. An `=` value or an attached value
+  // Two more, after those, one entry per class. The values attached to a
+  // short option (`-o.github/workflows/ci.yml`, `-xo.github/workflows/ci.yml`)
+  // are read as words the same way, every tail ({@link attachedOptionValues}:
+  // a tail that names nothing protected adds nothing, so `-rf` adds nothing),
+  // the credential reads among them left out. An `=` value or an attached value
   // that OUTRANKS the credential class (`-oAPPROVAL.md`, `--out=APPROVAL.md`,
   // `-t.approval/log`) leaves the line refused, as the same path as its own
   // word does (`frobnicate .approval/env APPROVAL.md` defers the credential
@@ -17487,9 +17451,9 @@ function classifySegmentWithVerb(
       const named = [sideScan?.found ?? null, optionHit, attachedHit];
       const unknown: ProtectedBeside[] =
         built === undefined ? [] : [{ class: "policy.core", rule: "copy-target-unknown", path: built.text }];
-      // build-1's S2 on #706: behind a wrapper, a target the shell builds
-      // that the copy program writes is read as GLOB-WRITE reads plain
-      // `cp`'s ({@link strictestProtectedWrite}: the `${X:-…}` default, every
+      // Behind a wrapper, a target the shell builds that the copy program
+      // writes is read as GLOB-WRITE reads plain `cp`'s
+      // ({@link strictestProtectedWrite}: the `${X:-…}` default, every
       // guarded path a pattern may match), and each class a reading names
       // rides beside, after the unknown target (`command cp .approval/env
       // .gith*/workflows/ci.yml` names the workflow, as plain `cp` does). The
@@ -17505,9 +17469,9 @@ function classifySegmentWithVerb(
       // The words the copy writes. Beside its operands, the files an option
       // writes and the directories an option names (`rsync --log-file=V`,
       // `--write-batch=V`, `--backup-dir=V`, `--temp-dir=V`; the plan's
-      // `files` and `anyName`), as plain `rsync`'s walk reads them
-      // (review-b's M1 on #714): the same value as its own word (`--log-file
-      // V`) was already read, as an operand.
+      // `files` and `anyName`), as plain `rsync`'s walk reads them: the same
+      // value as its own word (`--log-file V`) was already read, as an
+      // operand.
       const written = ((): ReadonlySet<string> | null => {
         if (copying === null) return null;
         if (plan === null || !["cp", "ln", "install"].includes(copying.basename)) {
@@ -17523,14 +17487,13 @@ function classifySegmentWithVerb(
       // automated security review of #714: a union, never one reading in
       // place of the other). The destination is the plan's when its argv
       // reads (`-t` included), else the last operand, as an unreadable argv's
-      // credential path is read (S1 of #706), with the `-t` values such an
-      // argv still names as destinations (review-b's M2 on #714: `nice cp
-      // --frob -t $A-$B .approval/env`). Elsewhere (an `rsync` or `scp`
-      // source, which `writtenOperands` counts as written) it stays the read,
-      // as plain `cp`'s scans leave it, so a read through a wrapper takes no
-      // write class (the read-only bar). A program that writes every path it
-      // names keeps them all, as plain `mv` does ({@link credentialSideScan}'s
-      // rule).
+      // credential path is read, with the `-t` values such an argv still
+      // names as destinations (`nice cp --frob -t $A-$B .approval/env`).
+      // Elsewhere (an `rsync` or `scp` source, which `writtenOperands` counts
+      // as written) it stays the read, as plain `cp`'s scans leave it, so a
+      // read through a wrapper takes no write class (the read-only bar). A
+      // program that writes every path it names keeps them all, as plain `mv`
+      // does ({@link credentialSideScan}'s rule).
       const lastOperand = copyPositionals.length >= 2 ? copyPositionals.slice(-1) : [];
       const destination = new Set(
         plan !== null && plan.unknown === null && plan.dests.length > 0 && plan.implicitDest !== true
@@ -17539,9 +17502,9 @@ function classifySegmentWithVerb(
       );
       const writesOnly = copying !== null && (credentialWritesOnly(copying.basename, copyArgs) || credentialProtectedScanKeeps(copying.basename));
       // Each built word is matched by its text and, for an option, by the
-      // value it carries ({@link copyWordReadings}; review-b's M1 on #714):
-      // `--target-directory=${X:-.approval/log}` writes its value, as the
-      // same value as a word of its own does.
+      // value it carries ({@link copyWordReadings}):
+      // `--target-directory=${X:-.approval/log}` writes its value, as the same
+      // value as a word of its own does.
       const table = copying === null ? undefined : COPY_OPTION_TABLES[copying.basename];
       const builtWritten =
         written === null
@@ -17584,22 +17547,21 @@ function classifySegmentWithVerb(
   return addNamed(addWritten(addPossible(restOfWalk())));
 
   /**
-   * #729's name rule (lead ruling L67634; the coordinator's read of the first
-   * build): the classes a guarded name in a sed or git-output segment's words
-   * takes ({@link guardedNameWrite}: the protected list and the credential
-   * rows; and a `.git`, read as main reads a sed name, literally
-   * ({@link sedLiteralGitWrite}) and, where the shell may glob the word, as
-   * its pattern ({@link gitWriteRefinement}), from the line's own cd), ADDED beside the
-   * answer the walk gives, never in its place: every class the walk reports
-   * stays. A rule main has not: main's pass joins the line where it adds. A
-   * refusal stays.
+   * #729's name rule: the classes a guarded name in a sed or git-output
+   * segment's words takes ({@link guardedNameWrite}: the protected list and
+   * the credential rows; and a `.git`, read as main reads a sed name,
+   * literally ({@link sedLiteralGitWrite}) and, where the shell may glob the
+   * word, as its pattern ({@link gitWriteRefinement}), from the line's own
+   * cd), ADDED beside the answer the walk gives, never in its place: every
+   * class the walk reports stays. A rule main has not: main's pass joins the
+   * line where it adds. A refusal stays.
    */
   function addNamed(outcome: SegmentOutcome): SegmentOutcome {
     if (!outcome.ok || mainRulesOnly || outcome.class === GATE_SELF_CLASS) return outcome;
     // A piece is a pattern only inside a word with an UNQUOTED glob or brace
     // character (the lexer's `expands`; zsh's where the line may set options):
     // a quoted `.*` beside an unquoted `$V` is text. A `$` or a substitution
-    // is never read as a name (a computed name stays open, N6).
+    // is never read as a name (a computed name stays open).
     const globWord = containedInAny(
       segment.words.filter((word) => word.expands || (lineOptions && word.zshGlob !== false)).map((word) => word.text),
     );
@@ -17628,8 +17590,8 @@ function classifySegmentWithVerb(
         return false;
       });
     // Placed from the line's `cd` and read through main's S3 rule: only the
-    // paths of a word that may name a file (review-a's B and D at 10459164:
-    // `sed -n "$V p"`, `sed -E 's#\.git$##'` after `cd $V` name none).
+    // paths of a word that may name a file (`sed -n "$V p"`,
+    // `sed -E 's#\.git$##'` after `cd $V` name none).
     const fileGitPaths = gitPaths.length === 0 ? [] : guardedNameScan(basename, args, [".git"], false, guardedNameFileWords(basename, args)).paths;
     const git =
       gitPaths.length === 0
@@ -17641,10 +17603,10 @@ function classifySegmentWithVerb(
             context.lineNamesGit === true,
           ) ??
           (globbed.length === 0 ? null : gitWriteRefinement([], globbed, context.shellDir, true, context.lineNamesGit === true)));
-    // M3 (the coordinator's bar: an in-place spelling carries every class its
-    // `-i` twin carries): where main reads the line as a read (`-Ei`, `-I`, a
-    // `--in-place` prefix), its words are judged as main's `-i` operand scan
-    // judges them, beside the walk's answer (main's credential read stays).
+    // An in-place spelling carries every class its `-i` twin carries: where
+    // main reads the line as a read (`-Ei`, `-I`, a `--in-place` prefix), its
+    // words are judged as main's `-i` operand scan judges them, beside the
+    // walk's answer (main's credential read stays).
     const mainInPlace = hasFlag(args, ["--in-place"]) || args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--"));
     const twin =
       basename === "sed" && !mainInPlace && sedEditsInPlace(args)
@@ -17674,11 +17636,10 @@ function classifySegmentWithVerb(
   /**
    * The answer main gives a copy that writes a credential path ({@link
    * credentialWrites}: a credential destination word, or a source landing as
-   * one), with the class each written path takes ADDED (build-1's M1 on #706,
-   * the lead's ruling CLAIMS L62686: a union, never a swap). The line is
-   * walked as main walks it, so every class main reports stays, in main's
-   * order (`rsync -a --log-file=.approval/log/events.jsonl README.md
-   * .approval/env` keeps `log.mutate`). Where main answered with the
+   * one), with the class each written path takes ADDED (a union, never a
+   * swap). The line is walked as main walks it, so every class main reports
+   * stays, in main's order (`rsync -a --log-file=.approval/log/events.jsonl
+   * README.md .approval/env` keeps `log.mutate`). Where main answered with the
    * credential class itself (`cp README.md .approval/env`), the write's class
    * answers first and the credential touch rides beside it, as for any path
    * that outranks the credential (`cp .approval/env APPROVAL.md`); elsewhere
@@ -17796,19 +17757,19 @@ function classifySegmentWithVerb(
       strictestProtected([...lexWords.map((word) => word.text), ...resolvedWords], protectedPaths) !== null ||
       lexWords.some((word) => isCredentialPathAsRead(word.text, wordFacts(word))) ||
       resolvedWords.some((word) => isCredentialPathAsRead(word)) ||
-      // F-12 fold (review-b N2): APFS and the default macOS volume are case-
-      // insensitive, so `>> approval.md` is the policy file. Fail closed: a bare
-      // word that names a protected file or a credential in ANY case refuses.
+      // F-12 fold: APFS and the default macOS volume are case-insensitive, so
+      // `>> approval.md` is the policy file. Fail closed: a bare word that
+      // names a protected file or a credential in ANY case refuses.
       lexWords.some((word) => protectedNameFolded(word.text, protectedPaths) || isCredentialPathAsRead(foldNameLower(word.text))) ||
-      // F-12 fold (review-b M1, laundering): a known command behind a word the
-      // table does not know (`uv run npm publish`, `caffeinate -i npm publish`,
+      // F-12 fold (laundering): a known command behind a word the table does
+      // not know (`uv run npm publish`, `caffeinate -i npm publish`,
       // `su x -c 'npm publish'`) is not a no-rule segment. Last, so it runs
       // only for a segment every other guard let through.
       // F-12 fold (SEC-4): a binary the rule table KNOWS, with a subcommand no
       // row lists (`npm pub`, a git or gh alias, `make <target>`), is a miss on
       // a known program, not a no-rule segment: today's deny.
       knownRuleBin(basename) ||
-      // F-12 fold round 2 (review-b CS2): a harness name or an alias of one
+      // F-12 fold round 2: a harness name or an alias of one
       // (`claude-bountify`, `claude-b1`, `claude-edge`, `claude-crash`) is
       // never a no-rule segment: today's deny.
       harnessNamed(basename) ||
@@ -17822,7 +17783,7 @@ function classifySegmentWithVerb(
       ok: false,
       code: "unclassified",
       // SEC-4: only a binary no row names is a plain no-rule miss for the tail check
-      // (CS2: nor is a harness name, so `frobnicate claude-b1 -p hi` keeps the deny).
+      // (nor is a harness name, so `frobnicate claude-b1 -p hi` keeps the deny).
       ...(knownRuleBin(basename) || harnessNamed(basename) ? {} : { ruleless: true as const }),
       ...(guarded ? {} : { noRule: true as const }),
       detail:
@@ -17895,11 +17856,11 @@ function classifySegmentWithVerb(
     }
   }
 
-  // APRV-511 refuter S1: a download's output file is a write target, whatever
+  // APRV-511: a download's output file is a write target, whatever
   // class the fetch earned (`curl -o ~/.hermes/plugins/x/__init__.py URL` is
   // `read.web` by its method). A protected output answers with its class, as a
   // redirection onto it would.
-  // Refuter S3: the destination directory a copy, move, link or install names
+  // The destination directory a copy, move, link or install names
   // in a flag (`-t<dir>`, `--target-directory=<dir>`) is a write target too;
   // `-t <dir>` already reaches the positional scan below.
   const copyFamily = ["cp", "mv", "ln", "install"].includes(basename);
@@ -17908,9 +17869,9 @@ function classifySegmentWithVerb(
   // Review of 039b840a (finding 2): a copy tool's argv read by its option
   // table, so an option's value is never taken for the destination.
   const plan = argsPlan();
-  // Lead ruling L61587: a recursive delete, move or chmod of a PARENT of an
-  // organ directory (`rm -rf .`, `mv "$PWD" ../x`, `chmod -R 000 ~`), decided
-  // by the hook's listing of it ({@link organParentClass}).
+  // A recursive delete, move or chmod of a PARENT of an organ directory
+  // (`rm -rf .`, `mv "$PWD" ../x`, `chmod -R 000 ~`), decided by the hook's
+  // listing of it ({@link organParentClass}).
   // Review of e6b7bf97 (1): with no destination read, or an implied one,
   // every positional is judged, as main judged them.
   const writtenOperands =
@@ -17921,15 +17882,15 @@ function classifySegmentWithVerb(
           ? [...positionals, ...plan.dests]
           : plan.dests
       : globWriteOperands(basename, positionals);
-  // Lead ruling L62013 (S2): the parents rule reads the operands of the
-  // commands that remove, move or change access to everything below them
-  // ({@link organParentOperands}); a released plain `mkdir` or `touch` has none.
+  // The parents rule reads the operands of the commands that remove, move or
+  // change access to everything below them ({@link organParentOperands}); a
+  // released plain `mkdir` or `touch` has none.
   // Not every command's: an operand the text cannot place is `policy.core`
   // here, fail closed, so reading every command's operands would make
   // `git push origin $BRANCH` and `rm ../sibling/file` policy.core.
-  // Lead ruling L62511 (S-C): a `find … -delete` its name tests narrow by
-  // text is still read from its start paths, by what the guarded folders
-  // below them hold ({@link organParentClass}).
+  // A `find … -delete` its name tests narrow by text is still read from its
+  // start paths, by what the guarded folders below them hold
+  // ({@link organParentClass}).
   const findNarrowed =
     organVerbs && basename === "find" && args.includes("-delete") && !args.some((arg) => ["-exec", "-execdir", "-ok", "-okdir"].includes(arg))
       ? findNarrowPatterns(args, protectedPaths, segment.words.slice(cursor + 1))
@@ -17949,17 +17910,17 @@ function classifySegmentWithVerb(
           nameref: context.organNameref === true,
         });
   // A `.git` the parents rule found below an operand, as a hit of its own
-  // where nothing else names it (lead ruling L62511, S-E part 2: `mv "$PWD"
-  // /tmp/zz` in a workspace holding only `.git`).
+  // where nothing else names it (`mv "$PWD" /tmp/zz` in a workspace holding
+  // only `.git`).
   const organParentGit: { surface: string; path: string } | null =
     organParent.git.size > 0 ? { surface: "vcs.history.rewrite", path: [...organParent.git][0] as string } : null;
   if (organParent.named !== null || organParent.git.size > 0) {
-    // A GLOB-WRITE-family rule (main has none): the main pass joins the line
-    // (lead ruling L61926), as it does for #686's rules.
+    // A GLOB-WRITE-family rule (main has none): the main pass joins the line,
+    // as it does for #686's rules.
     markGlobWriteFired();
     if (glob.tracker !== undefined) glob.tracker.parent = true;
   }
-  // A set, not a scan per word (review A686-FOLD2, M2): the same answer.
+  // A set, not a scan per word: the same answer.
   const writtenSet = new Set(writtenOperands);
   const writtenInexact = (text: string): boolean => writtenSet.has(text) && inexact(text);
   const targetDirectories = copyFamily ? copyTargetDirectories(args) : [];
@@ -18061,8 +18022,8 @@ function classifySegmentWithVerb(
         class: named.surface,
         rule: "protected-path",
         path: named.path,
-        // Lead ruling L62483 (true class): the parents rule's classes ride
-        // beside, `.git` alone below the parent too (L62511, S-E part 2).
+        // True class: the parents rule's classes ride beside, `.git` alone
+        // below the parent too.
         ...besideProtected(named.surface, [named, organParent.named, organParentGit]),
       };
     }
@@ -18080,13 +18041,12 @@ function classifySegmentWithVerb(
   // or through git's (`git log --output=F`; {@link gitWriteTargets}) writes
   // that file, so a protected one, spelled plainly, by a pattern or by a
   // `${…}` default, takes its class as a redirection onto it would. Whatever
-  // the segment's class (build-2, review-a's M2 and M3 on #721): `sed -i`
-  // is a workspace write and `git stash show` a commit, and each still
-  // writes the file it names. A read answers with it here; any other class
-  // takes it beside its own protected scan below.
-  // A sed script's `w` files are read as main reads them, wherever main
-  // reads the line as a read (lead ruling L67634): a read, and an in-place
-  // spelling main took for one (`-Ei`, `-I`: M1's twins keep main's reading).
+  // the segment's class: `sed -i` is a workspace write and `git stash show` a
+  // commit, and each still writes the file it names. A read answers with it
+  // here; any other class takes it beside its own protected scan below.
+  // A sed script's `w` files are read as main reads them, wherever main reads
+  // the line as a read: a read, and an in-place spelling main took for one
+  // (`-Ei`, `-I` keep main's reading).
   // A guarded name on a sed line, or on a git line with an output option, is
   // {@link guardedNameWrite}'s, added beside the walk's answer ({@link addNamed}).
   const mainReadsSed = basename === "sed" && !(hasFlag(args, ["--in-place"]) || args.some((arg) => arg.startsWith("-i") && !arg.startsWith("--")));
@@ -18102,8 +18062,8 @@ function classifySegmentWithVerb(
   if (outputWritten !== null && cls.startsWith("read.")) {
     // This answer comes before main's `.git` reading of git's own words
     // (below), which main reaches for a git read: its class rides beside
-    // (review-a's N1 on #729: `git log --output .approval/log/*` kept
-    // `vcs.history.rewrite`, from a glob that may name `.git`).
+    // (`git log --output .approval/log/*` kept `vcs.history.rewrite`, from a
+    // glob that may name `.git`).
     const gitDir =
       basename === "git"
         ? gitWriteRefinement(writeTargets, gitWriteTargets(args), context.shellDir, true, context.lineNamesGit === true, (word) =>
@@ -18158,7 +18118,7 @@ function classifySegmentWithVerb(
     // which is the strictest protected path among the words that are not the
     // credential read itself: the segment's answer without that word.
     //
-    // The credential touch is NOT dropped (APRV-503 recheck, SHOULD-FIX-R1): it
+    // The credential touch is NOT dropped (APRV-503 recheck): it
     // rides beside the protected class as a second class of the command, so
     // the precedence above decides what the segment is called and never what a
     // policy gets to see. A policy holding `account.credential` stricter than
@@ -18166,9 +18126,9 @@ function classifySegmentWithVerb(
     // §7's "a copy is classified `account.credential` in either direction"
     // holds as written.
     if (deferredCredential !== null && outranking !== null) {
-      // GLOB-WRITE here too (#682; codex's HOLD at d24f98ab): a word the
-      // command writes that the shell may still glob is judged by every
-      // guarded path it could name, as the operand scan below judges it.
+      // GLOB-WRITE here too (#682): a word the command writes that the shell
+      // may still glob is judged by every guarded path it could name, as the
+      // operand scan below judges it.
       // `rm -rf .approval/* < .approval/env` deletes `.approval/log`, so
       // `log.mutate` answers, `policy.core` and the credential read beside
       // it. Only a raise changes the answer: with none it is `outranking`.
@@ -18196,13 +18156,13 @@ function classifySegmentWithVerb(
       besideRead === null
         ? strictestProtectedWrite(judged, protectedPaths, writtenInexact, true, glob, strictestProtected(judged, protectedPaths, true), positionalLiterals)
         : strictestProtectedWrite(besideRead.positionals, protectedPaths, writtenInexact, true, glob, besideRead.named);
-    // Lead ruling L61195 (b): a copy, move, link or install into a DIRECTORY
-    // writes `<dir>/<basename of each source>`, so that file is judged too
+    // A copy, move, link or install into a DIRECTORY writes
+    // `<dir>/<basename of each source>`, so that file is judged too
     // (`cp evil/settings.json .claude/` is `.claude/settings.json`).
     const landed = landingPlan === null ? null : copyLandings(landingPlan, inexact, glob, protectedPaths);
     // Review of b402adec (M2): a destination any name may land in that is a
     // guarded directory or under one, and a source landing AS one
-    // (`cp -r evil/.claude .`). The ancestor rule is the follow-up's (L61320).
+    // (`cp -r evil/.claude .`). The ancestor rule is the follow-up's.
     const organDest = [
       // A destination is a path by construction, whitespace and all (review of 8e1e84ae, 4).
       ...(landingPlan?.anyName ?? []).map((dest) => organDestination(dest, inexact, glob)),
@@ -18337,7 +18297,7 @@ function classifySegmentWithVerb(
           : [...positionals, ...flagValues, ...attached, ...operandValues];
     const gitWrite =
       gitWriteRefinement(writeTargets, named, context.shellDir, true, context.lineNamesGit === true, (word) =>
-        // Lead ruling L61587: a parent whose listing holds `.git`.
+        // A parent whose listing holds `.git`.
         organParent.git.has(word) || dotGlobNamesGit(word, inexact, glob) || splicedNamesGit(word, inexact, glob),
       ) ??
       (sedLiteral
@@ -18440,8 +18400,8 @@ function noRuleWordRefused(text: string): boolean {
 
 /**
  * The command words that change the shell's directory: bash's three and zsh's
- * `chdir` (F-12 fold, review-b M2b: Claude Code runs Bash commands in $SHELL,
- * zsh on macOS). No other bash, zsh, dash or ksh builtin changes it; an alias,
+ * `chdir` (F-12 fold: Claude Code runs Bash commands in $SHELL, zsh on
+ * macOS). No other bash, zsh, dash or ksh builtin changes it; an alias,
  * a function or `AUTO_CD` can (Known limits).
  */
 const DIRECTORY_VERBS: ReadonlySet<string> = new Set(["cd", "pushd", "popd", "chdir"]);
@@ -18463,7 +18423,7 @@ function knownRuleBin(basename: string): boolean {
 
 /**
  * A command word that names an agent harness or an alias of one (F-12 fold
- * round 2, review-b CS2): `claude`, `codex`, `hermes`, `cursor`, `muse`,
+ * round 2): `claude`, `codex`, `hermes`, `cursor`, `muse`,
  * `grok`, alone or followed by `-` or `_` and anything (`claude-bountify`,
  * `claude-b1`, `claude-edge`, `claude-crash`, `cursor-agent`). Claude Code's
  * Bash tool keeps the user's shell aliases, and a text classifier cannot see
@@ -18481,7 +18441,7 @@ const NO_RULE_TAIL_DEPTH = 3;
 
 /**
  * Does a no-rule segment hand any of its later words to a command the rule
- * table knows (F-12 fold, review-b M1: laundering)? Every tail `words[i..]`
+ * table knows (F-12 fold: laundering)? Every tail `words[i..]`
  * (i >= `from`) is classified as a segment of its own with the stand-in OFF;
  * any answer other than the plain no-rule miss (a class, an opaque or any
  * other refusal) answers yes. This is also where `command` and `builtin` are
@@ -18522,7 +18482,7 @@ function tailReachesRule(
 /**
  * SEC-1: a quoted script stands in only as ONE plain segment that passes the
  * no-rule guard itself; anything else is today's deny. Defence in depth (F-12
- * fold round 2, review-b CN1): through {@link classifyCommand} every word that
+ * fold round 2): through {@link classifyCommand} every word that
  * carries a space or a quote is refused first by the SEC-3 allowlist, so this
  * check is reached today only by its unit test (tests/cli-hook-abstain.test.ts
  * (z7)). It stays so that a later widening of the allowlist cannot open it.
@@ -18571,7 +18531,7 @@ function innerPartRefused(part: LexSegment, protectedPaths: readonly ProtectedPa
 
 /**
  * Does `text`, compared without case, name a protected file by its basename
- * (F-12 fold, review-b N2)? The built-in names and the policy's own entries.
+ * (F-12 fold)? The built-in names and the policy's own entries.
  * Read only by the no-rule guard, where rule (1) has already refused any word
  * with a `/` or a leading `.`, so a bare name is the whole question.
  */
@@ -18716,8 +18676,8 @@ function classifyCommandAsReadBeside(
   context: ClassifierContext,
 ): CommandClassification {
   if (mainRulesOnly) return classifyCommandAsReadWithRules(command, protectedPaths, context);
-  // THE SEAM (lead ruling L61926): where a GLOB-WRITE rule fired, main's
-  // answer for the line joins this one; a refusal in it refuses.
+  // THE SEAM: where a GLOB-WRITE rule fired, main's answer for the line joins
+  // this one; a refusal in it refuses.
   const outer = globWriteFired;
   globWriteFired = false;
   try {
@@ -18727,11 +18687,11 @@ function classifyCommandAsReadBeside(
     mainClobberRefused = false;
     try {
       let main = withMainRules(() => classifyCommandAsReadWithRules(command, protectedPaths, context));
-      // Lead ruling L62319: main refused a zsh clobber redirect that this
-      // reading read at the word zsh writes (a form it does not read refused
-      // `result` above). Main's pass runs again reading the form as bash
-      // does, and that answer joins, so the file bash writes rides beside and
-      // any other refusal main has still refuses the line.
+      // Main refused a zsh clobber redirect that this reading read at the
+      // word zsh writes (a form it does not read refused `result` above).
+      // Main's pass runs again reading the form as bash does, and that answer
+      // joins, so the file bash writes rides beside and any other refusal
+      // main has still refuses the line.
       if (!main.ok && result.ok && mainClobberRefused) main = withClobberAsBash(() => withMainRules(() => classifyCommandAsReadWithRules(command, protectedPaths, context)));
       return unionNameReadings([result, main]);
     } finally {
@@ -18790,12 +18750,11 @@ function classifyCommandAsReadWithRules(
   const lineNamesGit =
     context.lineNamesGit === true || (context.bodyAlreadyRead !== true && lineSpellsGitIndirectly(lexed.segments));
   const spelledSegments = new WeakSet<LexSegment>(lexed.segments);
-  // GLOB-WRITE (lead ruling L60846): an option this line (or a script inside
-  // it) may set is read. Dot matching set earlier or in a profile is read on
-  // every line (L61492, L61497).
+  // GLOB-WRITE: an option this line (or a script inside it) may set is read.
+  // Dot matching set earlier or in a profile is read on every line.
   const lineSetsDotglob = context.lineSetsDotglob === true || lineMaySetDotglob(command);
-  // GLOB-WRITE (L61167): a relative pattern is placed by the caller's cwd only
-  // on a line that cannot move the shell first.
+  // GLOB-WRITE: a relative pattern is placed by the caller's cwd only on a
+  // line that cannot move the shell first.
   // Review of 6e3cbc9e: listings are used only on a line where nothing else
   // can create, move, link or extract a file before or beside the pattern
   // (M2), and a `~` prefix only on a line that names no `HOME` (M3).
@@ -18813,14 +18772,14 @@ function classifyCommandAsReadWithRules(
         };
   const diskField = {
     ...(globDisk === undefined ? {} : { globDisk }),
-    // Review-b M1: ONE matcher budget for the whole line and every script read inside it.
+    // ONE matcher budget for the whole line and every script read inside it.
     globBudget: context.globBudget ?? { left: GLOB_GUARD_STEP_CAP },
   };
   const lineAssigned = lineAssignments(lexed.segments, context.lineAssigned);
   const homesField = homesAssignedBare(lexed.segments, context.lineAssignedHomes);
   context = { ...context, lineNamesGit, lineSetsDotglob, ...diskField, spelledSegments, bodyAlreadyRead: false, lineAssigned, ...homesField };
   execContext = { ...execContext, lineNamesGit, lineSetsDotglob, ...diskField, spelledSegments, bodyAlreadyRead: false, lineAssigned, ...homesField };
-  // Lead ruling L62435 (S2, narrow): a `cd` to a parent spelling earlier on the line.
+  // The narrow cd rule: a `cd` to a parent spelling earlier on the line.
   let cdParent = context.organCdParent === true;
   // Security review of the fold, 15, 19 and 20: the token `CDPATH` anywhere
   // on the line, in the raw text or in a word after the shell's quoting
@@ -18879,11 +18838,11 @@ function classifyCommandAsReadWithRules(
       // APRV-510: and with `exec.code` closed. `bash -c` and `sh -c` stay out of
       // the class's scope, so a program inside an unwrapped shell script keeps
       // the refusal it had before the class existed.
-      // F-12 fold (review-b M2a): the inner script runs in the directory the
-      // OUTER command moved to, which the inner scan cannot see, so after an
-      // outer cd/pushd/popd/chdir no inner segment stands in.
-      // Lead ruling L62319: a script bash or sh runs reads `>!` as bash
-      // does, so there the zsh clobber forms keep main's refusal.
+      // F-12 fold: the inner script runs in the directory the OUTER command
+      // moved to, which the inner scan cannot see, so after an outer
+      // cd/pushd/popd/chdir no inner segment stands in.
+      // A script bash or sh runs reads `>!` as bash does, so there the zsh
+      // clobber forms keep main's refusal.
       const savedShell = clobberShellNotZsh;
       clobberShellNotZsh = loginShellName(segment) !== "zsh";
       let inner: CommandClassification;
@@ -18913,18 +18872,18 @@ function classifyCommandAsReadWithRules(
       }
       continue;
     }
-    // Review-b S1: a pattern reading never takes a class AWAY. Where it raised
-    // the segment, the plain (text-only) answer is classified too, and a
-    // different one rides beside the raised class (`patternAlso`), so a policy
-    // that prices the plain class stricter than the raised one still sees it.
+    // A pattern reading never takes a class AWAY. Where it raised the
+    // segment, the plain (text-only) answer is classified too, and a different
+    // one rides beside the raised class (`patternAlso`), so a policy that
+    // prices the plain class stricter than the raised one still sees it.
     const tracker: { raised: boolean; parent?: boolean } = { raised: false };
     const raisedOutcome = classifySegment(segment, protectedPaths, { ...execContext, globTracker: tracker });
     const patterned = tracker.raised
       ? besidePlain(raisedOutcome, classifySegment(segment, protectedPaths, { ...execContext, globPatternsOff: true }))
       : raisedOutcome;
-    // Lead ruling L61587: the parents rule adds its class and never takes one
-    // away. Where it fired, the segment is classified without it too, and that
-    // class (an ordinary write included) rides beside: under a policy that
+    // The parents rule adds its class and never takes one away. Where it
+    // fired, the segment is classified without it too, and that class (an
+    // ordinary write included) rides beside: under a policy that
     // holds files.write.workspace stricter than policy.edit, `chmod -R 000 .`
     // in a tree holding `.github` keeps main's answer.
     const outcome = tracker.parent === true ? besideParent(patterned, classifySegment(segment, protectedPaths, { ...execContext, organParentsOff: true })) : patterned;
@@ -19082,7 +19041,7 @@ export interface CommandSegmentShape {
   subshell: boolean;
   /** The and-or operator this segment follows, or `|` in a pipeline ({@link LexSegment.listOp}; cd-guarded-write). */
   listOp: "&&" | "||" | "|" | null;
-  /** Which outermost subshell group this segment is in, 0 for none ({@link LexSegment.subshellGroup}; review-b's S3). */
+  /** Which outermost subshell group this segment is in, 0 for none ({@link LexSegment.subshellGroup}). */
   subshellGroup: number;
   /**
    * The inner text of every `$(…)` this segment expands: in its words, its
@@ -19132,11 +19091,11 @@ export function commandSegmentShapes(command: string): CommandSegmentShape[] | n
  * {@link commandSegmentShapes} of ONE classified segment's text, which ends
  * where its line ends and so leaves out the body of a heredoc it opens:
  * `cat > .git/c* <<'EOF'` is read as the segment it is, where lexing it as a
- * whole command refuses it as a heredoc never terminated (review-b's M2 at
- * 3774fdd4: the git-directory pass skipped every heredoc segment, so
- * `cat > .git/c* <<'EOF' … EOF` lost the `vcs.history.rewrite` that
- * `echo x > .git/c*` kept). The body is data, or a substitution the
- * classifier read from the whole line; nothing here reads it.
+ * whole command refuses it as a heredoc never terminated (the git-directory
+ * pass skipped every heredoc segment, so `cat > .git/c* <<'EOF' … EOF` lost
+ * the `vcs.history.rewrite` that `echo x > .git/c*` kept). The body is data,
+ * or a substitution the classifier read from the whole line; nothing here
+ * reads it.
  */
 export function classifiedSegmentShapes(text: string): CommandSegmentShape[] | null {
   return shapesOf(lex(text, true));

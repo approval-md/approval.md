@@ -1,6 +1,6 @@
 /**
  * A relative write after a `cd` into a guarded folder is judged where it
- * lands (build-6, cd-guarded-write).
+ * lands (cd-guarded-write).
  *
  * `cd .claude && echo x > settings.json` was allowed as
  * `read.shell, files.write.workspace` where `echo x > .claude/settings.json`
@@ -40,8 +40,7 @@ delete process.env["APPROVAL_HERMES_HOME"];
 delete process.env["CLAUDE_CONFIG_DIR"];
 delete process.env["CLAUDE_PROJECT_DIR"];
 // The checkout sits under the fixture HOME: a temp folder under another user's
-// home (TMPDIR below /Users/<name>) would otherwise be judged as that home
-// (review-b's N7 on #714).
+// home (TMPDIR below /Users/<name>) would otherwise be judged as that home.
 const ws = join(base, "home", "ws");
 mkdirSync(ws, { recursive: true });
 spawnSync("git", ["init", "-q"], { cwd: ws });
@@ -297,8 +296,8 @@ test("a delete or a move's source after a cd this hook cannot follow is guarded,
   assert.deepEqual(hook("cd docs && rm -f notes.md"), ALLOWED);
 });
 
-// The faults no row pinned (review-b's read of #715): each test below fails
-// with one of its planted faults (R2, R4, R5, R6, C16) and passes here.
+// The faults no row pinned: each test below fails with one of its planted
+// faults (R2, R4, R5, R6, C16) and passes here.
 
 test("a write word through a variable the line sets is spelled again where the cd lands it", () => {
   holds("F=settings.json; cd .claude && echo x > $F", "policy.core");

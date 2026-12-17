@@ -355,7 +355,7 @@ export interface PushRepoRefinement {
  *
  * `cwd` is the directory the command runs in, the same one every other impure
  * pass of {@link classifyForHook} reads, or every directory it may run in
- * (build-2, shell-cwd: the hook's and the event's), each one's facts read.
+ * (shell-cwd: the hook's and the event's), each one's facts read.
  */
 export function refinePushRepo(result: CommandClassification, cwd: string | readonly string[], command = ""): PushRepoRefinement {
   if (!result.ok) return { result, notes: [] };

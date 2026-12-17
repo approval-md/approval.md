@@ -244,8 +244,7 @@ export function withNamesAsSpelled<T>(run: () => T): T {
  * before stays. So the caller is not read again as spelled for a value that
  * has no other reading to add. The caller's own compares still mark its
  * reading as before. #682's unknown-pattern classes: on a fresh entry list
- * every line that reached them was classified a second time, as spelled
- * (build-1's VERDICT on A682 queue red 3).
+ * every line that reached them was classified a second time, as spelled.
  */
 export function apartFromCallerReading<T>(run: () => T): T {
   const before = readingsDiverged;
@@ -428,8 +427,8 @@ export function equalClaims<T>(claims: readonly T[]): readonly T[] {
  * caller reports both answers: the as-spelled one is exactly the answer the
  * guards gave before the rule existed. Call it only where the rule would
  * otherwise apply, so a line it never reaches pays for one reading. Used for
- * the `.claude-<suffix>` settings rule (S2: a spelling keeps the class main
- * gave it, as 7bff5543 did for folded names).
+ * the `.claude-<suffix>` settings rule (a spelling keeps the class main gave
+ * it, as 7bff5543 did for folded names).
  */
 export function inFoldedReadingOnly(): boolean {
   if (spelledReading) return false;

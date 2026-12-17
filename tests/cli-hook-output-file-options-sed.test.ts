@@ -1,7 +1,6 @@
 /**
  * sed's in-place spellings, a script word before `-e`, the real backup
- * suffix, and main's `.git` class beside a git output (build-2, the fold of
- * review-a's read of #729 at 1b30ba4a).
+ * suffix, and main's `.git` class beside a git output.
  *
  * - M1: `refineSed` took a line for in-place only on an `-i…` word or the
  *   exact `--in-place`. `sed -Ei '' s/a/b/ APPROVAL.md` (BSD and GNU), `-I ''`
@@ -18,14 +17,14 @@
  * - S1: sed keeps only the last `-i` suffix (BSD: checked on this Mac; GNU:
  *   each `-i` replaces the one before). BSD's last is the last before its
  *   options end, GNU's the last on the line; both are read.
- * - S2: review-a's surviving mutants m4 (`-I` in the script reading) and m5
- *   (the hook's sed respell on a path-qualified sed).
+ * - S2: the surviving mutants m4 (`-I` in the script reading) and m5 (the
+ *   hook's sed respell on a path-qualified sed).
  * - N1: a git output's protected class returned before main's `.git` reading
  *   of the same words, so `git log --output .approval/log/*` lost main's
  *   `vcs.history.rewrite`. It rides beside again.
- * - The new shape (lead ruling L67634): no script is parsed. A guarded name in
- *   a word that may be a script, or anywhere on an in-place line, takes its
- *   class beside the line's own; a line naming none answers as main.
+ * - The new shape: no script is parsed. A guarded name in a word that may be
+ *   a script, or anywhere on an in-place line, takes its class beside the
+ *   line's own; a line naming none answers as main.
  *
  * Through the in-process hook chain (classifyForHook), in a scratch checkout
  * under a scratch HOME, beside the temp folder's other files. No line is run.
@@ -211,7 +210,7 @@ function answersAs(table: Readonly<Record<string, string>>): void {
 test("no script is parsed (lead ruling L67634): a line naming no guarded file answers as main, an expansion stays open (N6)", () => {
   // Main defb3f70's answers in this fixture. An unquoted `$V` beside a quoted
   // `.*` is no pattern (only an UNQUOTED glob is), and no value is read as a
-  // name: review-a's S1 on ba3e8b88 stays closed without a parse.
+  // name: that hole stays closed without a parse.
   answersAs({
     "sed -i '' 's#const R = .*#const R = \"'$S'/x\"#' tests/x.js": "files.write.workspace,files.write.guarded",
     "sed -i '' 's|x(|appendFileSync(\"'$V'\", |' f.js": "files.write.workspace,files.write.guarded",

@@ -21,8 +21,7 @@
  * (a class's members sorted once, natively, so each check is a binary
  * search). The compile reads each character once: an unclosed `[` ends it.
  *
- * {@link globPattern} is the hook's reader. Its rule (review-b's FINDING on
- * 8c91e702, and the lead's rulings L60812 and L60846: "negation as the shell
+ * {@link globPattern} is the hook's reader. Its rule ("negation as the shell
  * does, strict where it cannot decide") is that a component matches at least
  * every name bash 3.2, zsh or dash would expand it to, in any locale, so a
  * path is classed as what the shell will open. It is handed the word as the
@@ -141,8 +140,7 @@ const UNDECIDED: ReadonlySet<number> = new Set([0x5c, 0x28, 0x29, 0x7c, 0x3c, 0x
  * Any name: every code point, line terminators too. `^.*$`, which the old
  * expression fell back to, refused a name with a line terminator, but a
  * component read as any name must match every name the old expression
- * matched, and an undecided form such as `[~` + newline + `]` matched one
- * (codex on 83f30bdc).
+ * matched, and an undecided form such as `[~` + newline + `]` matched one.
  */
 const MATCH_ALL: readonly GlobToken[] = [{ run: true, matches: () => true }];
 
@@ -214,10 +212,9 @@ function plainClassRanges(atoms: readonly number[]): number[] | "any" | null {
 }
 
 /**
- * A class as a token whose test is a binary search (codex caveat 2 on #682).
- * The ranges are packed one number each, sorted natively and merged once, at
- * compile time (M1 of review-b's re-gate on 8c91e702: sorting pairs with a
- * comparator was most of a big class's compile).
+ * A class as a token whose test is a binary search. The ranges are packed one
+ * number each, sorted natively and merged once, at compile time (sorting pairs
+ * with a comparator was most of a big class's compile).
  */
 function classToken(ranges: readonly number[]): GlobToken {
   const count = ranges.length / 2;
@@ -300,7 +297,7 @@ function compile(component: string): readonly GlobToken[] {
       // A reversed range, in the members as the shells read them or as the
       // old expression read them (the `!` or `^` a member), is the old
       // expression's error: any name, checked before a negated class widens
-      // to one character (codex on 83f30bdc: `[!z-a]` is not one character).
+      // to one character (`[!z-a]` is not one character).
       const ranges = plainClassRanges(atoms);
       if (ranges === null) return MATCH_ALL;
       if (negated) {
@@ -326,9 +323,8 @@ function compile(component: string): readonly GlobToken[] {
 /**
  * Compiled components, kept so that a caller testing the same component again
  * (the credential pass judges a word once for each place its prefix may land,
- * and once for each combination of its directory patterns) compiles it once
- * (M1 of review-b's re-gate on 8c91e702). Emptied past
- * {@link COMPILED_CHARACTERS_CAP} characters of components.
+ * and once for each combination of its directory patterns) compiles it once.
+ * Emptied past {@link COMPILED_CHARACTERS_CAP} characters of components.
  */
 const compiled = new Map<string, GlobPattern>();
 let compiledCharacters = 0;
@@ -356,18 +352,18 @@ export function globPattern(component: string): GlobPattern {
 /**
  * One path segment as zsh reads it under `extendedglob` and `braceccl`, as a
  * plain glob (`*`, `?`, `[...]`) that matches at least every name zsh would,
- * or `null` for any name (the lead's ruling L61492: either option may be set
- * in the user's own zshrc, so every word is read both ways and the stricter
- * answers). The segment itself when it holds none of the forms.
+ * or `null` for any name (either option may be set in the user's own zshrc,
+ * so every word is read both ways and the stricter answers). The segment
+ * itself when it holds none of the forms.
  *
  * - `{hZ}`, `{a-z}` (braceccl): the class `[hZ]`, `[a-z]`.
  * - `X#` (zero or more X): `*` in X's place, and `X*` where X opens the
- *   segment and `#` ends it (`b#` names `b`, `bb`; no name is empty: review-b's
- *   N1 at 3774fdd4); `X##` (one or more): `X*`.
+ *   segment and `#` ends it (`b#` names `b`, `bb`; no name is empty); `X##`
+ *   (one or more): `X*`.
  * - A `#` or `##` with nothing before it to repeat (`^#`, `x^#`, `d/#b`) is a bad
  *   pattern: zsh runs nothing from that command on, so the segment is read
  *   as written, the plain reading the shell without the option takes
- *   (review-b's N1 at 3774fdd4: `grep -v ^#`).
+ *   (`grep -v ^#`).
  * - `^rest` (negation): any name at the segment's start; after a literal
  *   prefix, the prefix and `*`.
  * - `a~b` (exclusion, not at the start): `a`.

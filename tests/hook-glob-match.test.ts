@@ -11,9 +11,9 @@
  * few thousand seeded random cases, and bound one test of a long pattern.
  * tests/hook-glob-cost.test.ts bounds the hook's passes, through hook.ts only.
  *
- * Where the old expression read a form unlike the shell (review-b's FINDING
- * on 8c91e702: `[!x]` and `[^x]` were literal members, so
- * `cat ~/.hermes/[!x]uth.json` was not a credential read), the reader now
+ * Where the old expression read a form unlike the shell (`[!x]` and `[^x]`
+ * were literal members, so `cat ~/.hermes/[!x]uth.json` was not a credential
+ * read), the reader now
  * matches at least what the shell opens: a negated class is compared with
  * bash, zsh and dash themselves (where installed), and every other changed
  * form matches at least what the old expression matched.
@@ -79,8 +79,8 @@ function oracleFellBack(pattern: string): boolean {
 /**
  * {@link oracleHolds} for one name: a letter now matches either case
  * (nocaseglob, case-insensitive volumes), and a pattern the old expression
- * could not build now matches a name with a line terminator too (codex on
- * 83f30bdc), so either makes an `"equal"` pattern `"wider"` for that name.
+ * could not build now matches a name with a line terminator too, so either
+ * makes an `"equal"` pattern `"wider"` for that name.
  */
 function holdsFor(pattern: string, name: string): "negated" | "equal" | "wider" {
   const holds = oracleHolds(pattern);
@@ -212,12 +212,11 @@ test("equivalence: globPattern answers as the old expression on seeded random ca
 });
 
 /**
- * Bracket shapes (codex S1 and caveat 2 on #682): malformed and POSIX
- * brackets, `[]...]`, `[!...]`, `[^...]` and reversed ranges, each joined
- * with stars and with one another. Patterns are one to four fragments drawn
- * with a fixed seed; each is tested against a fixed list of names and against
- * two names spelled from the pattern itself, so a literal `[` or `]` is
- * matched as often as it is missed.
+ * Bracket shapes: malformed and POSIX brackets, `[]...]`, `[!...]`, `[^...]`
+ * and reversed ranges, each joined with stars and with one another. Patterns
+ * are one to four fragments drawn with a fixed seed; each is tested against a
+ * fixed list of names and against two names spelled from the pattern itself,
+ * so a literal `[` or `]` is matched as often as it is missed.
  */
 const BRACKET_FRAGMENTS = [
   "*", "**", "?", "[", "[[", "]", "[]", "[]a]", "[]]", "[!a]", "[^a]", "[!]", "[^]]", "[!]a]", "[a-c]", "[c-a]",
@@ -508,8 +507,8 @@ test("codex on 83f30bdc: a reversed range is the old fallback, negated or not, a
 });
 
 test("negation: the forms the shells read apart, or this reader does not model, match any name", () => {
-  // The lead's ruling (L60812): strict where it cannot decide. Each of these
-  // can open auth.json in some shell, locale or option set.
+  // Strict where it cannot decide. Each of these can open auth.json in some
+  // shell, locale or option set.
   for (const pattern of [
     "[![:foo:]]uth.json", // an unknown class: zsh matches every character
     "[!A-c]uth.json", // across groups: bash 3.2 under en_US.UTF-8 opens auth.json

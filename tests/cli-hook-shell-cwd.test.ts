@@ -1,7 +1,6 @@
 /**
  * A relative path is judged where the SHELL stands: the envelope's `cwd`
- * (build-2, shell-cwd; the lead's ruling L67527 on the URL-named downloads
- * read, form H).
+ * (shell-cwd; form H).
  *
  * Claude Code sends no per-call directory: its event's top-level `cwd` is the
  * session's shell directory, which a `cd` in an earlier Bash call moves. Main
@@ -9,16 +8,15 @@
  * `cwd` only in the credential and landing passes, and a guarded name is
  * matched by its text, so after an earlier `cd .claude` the call
  * `echo x > settings.json` was `files.write.workspace` and allowed, where
- * `echo x > .claude/settings.json` from the root is `policy.core` (review-a's
- * reproduction on 0.4.9, CLAIMS L67530).
+ * `echo x > .claude/settings.json` from the root is `policy.core` (reproduced
+ * on 0.4.9).
  *
- * The main rows run the hook as Claude Code starts it (review-a's probe of
- * Claude Code 2.1.332 on #730): its process in the shell's directory, the
- * event's `cwd` the same, the gate root from `--dir`. Others run the spawned
- * built hook (`hook claude-code`) with its process in the gate root and the
- * event's `cwd` in a folder (an Agent SDK host, or any harness whose hook
- * does not follow the shell), and compare the
- * verdict with the same write spelled from the root (its twin) in an event
+ * The main rows run the hook as Claude Code starts it (probed on Claude Code
+ * 2.1.332): its process in the shell's directory, the event's `cwd` the same,
+ * the gate root from `--dir`. Others run the spawned built hook
+ * (`hook claude-code`) with its process in the gate root and the event's
+ * `cwd` in a folder (an Agent SDK host, or any harness whose hook does not
+ * follow the shell), and compare the verdict with the same write spelled from the root (its twin) in an event
  * whose `cwd` is the root: the same decision. The deny names one class, so
  * the classes are read too, through the hook chain in-process with the
  * arguments the hook passes it (the root, the event's `cwd` beside it, the
@@ -80,7 +78,7 @@ spawnSync("git", ["init", "-q"], { cwd: dir, env });
 }
 for (const path of [".approval/QUEUE.md", ".approval/env"]) writeFileSync(join(dir, path), "a\n", "utf8");
 symlinkSync(".claude", join(dir, "lnk"));
-// Above the gate: a link to it, and an empty folder to sync over it (review-a's M1 on #730).
+// Above the gate: a link to it, and an empty folder to sync over it.
 symlinkSync("gate", join(home, "glink"));
 mkdirSync(join(home, "empty"), { recursive: true });
 mkdirSync(join(other, "src"), { recursive: true });
@@ -124,7 +122,7 @@ function verdict(command: string, cwd: string | undefined, gate = dir): string {
 }
 
 /**
- * The hook's verdict as Claude Code runs it (review-a's probe, Claude Code 2.1.332): the hook process starts in the
+ * The hook's verdict as Claude Code runs it (probed on Claude Code 2.1.332): the hook process starts in the
  * shell's directory `shell`, the event's `cwd` is the same, and the gate root comes from `--dir`.
  */
 function verdictLive(command: string, shell: string, gate = dir): string {
@@ -239,7 +237,7 @@ test("the live shape (Claude Code 2.1.332): the hook starts where the shell stan
   assert.match(verdictLive("echo x > notes.md", dir), /^allow:/u);
 });
 
-/** The classes deleting or moving the whole gate takes: its policy and its log (review-a's M1 on #730). */
+/** The classes deleting or moving the whole gate takes: its policy and its log. */
 const GATE_WHOLE = ["log.mutate", "policy.core"];
 
 test("M1: removing, moving or locking the gate root or a folder above it takes the classes of what it holds", () => {
@@ -404,7 +402,7 @@ test("the read and write scopes are judged from where the shell stands", () => {
   assert.match(verdict("echo x > out.txt", scoped, scoped), /^allow:/u);
 });
 
-// M2 (review-a on #730): the history-rewrite and push passes read the checkout the shell stands in.
+// M2: the history-rewrite and push passes read the checkout the shell stands in.
 const rgate = join(home, "rgate");
 const repoB = join(home, "repoB");
 {
@@ -581,15 +579,15 @@ test("a copy or move into a target directory, however its flag is spelled, answe
 });
 
 /**
- * The test's own TMPDIR for the case rows' hooks, inside its own HOME by real path (COMMON-DELTA section 28), so
- * their answers do not depend on the runner's TMPDIR (plan's S1 on 851a1723).
+ * The test's own TMPDIR for the case rows' hooks, inside its own HOME by real path, so their answers do not depend
+ * on the runner's TMPDIR.
  */
 const caseTmp = join(home, "tmp");
 mkdirSync(caseTmp, { recursive: true });
 
 /**
  * The hook's verdict with the three directories apart: the process in `proc`, the event's `cwd`, and `--dir`
- * (plan's VERDICT L67762 on #730: each spelled in either letter case, or either Unicode form).
+ * (each spelled in either letter case, or either Unicode form).
  */
 function verdictAt(command: string, proc: string, cwd: string, gate: string): string {
   calls += 1;
@@ -625,9 +623,8 @@ function makeGate(root: string): void {
 }
 
 test("M1 (plan's L67762): --dir, the process cwd and the event cwd in either letter case or Unicode form answer as one gate where the volume folds them", (t) => {
-  // The gates sit inside the test's own HOME, by real path (COMMON-DELTA section 28): a gate under a user's
-  // home but outside HOME reads as another user's home, and every write there is guarded (plan's S1 on
-  // 851a1723: 13 of 14 under a TMPDIR inside /Users).
+  // The gates sit inside the test's own HOME, by real path: a gate under a user's home but outside HOME reads
+  // as another user's home, and every write there is guarded (13 of 14 under a TMPDIR inside /Users).
   const caseGate = join(home, "Case", "Gate");
   makeGate(caseGate);
   const nfc = join(home, "Uni", "gâte");

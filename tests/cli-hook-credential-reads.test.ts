@@ -466,7 +466,7 @@ test("fix S-1: the Claude Code arm also judges from the envelope's cwd", () => {
 });
 
 // ===========================================================================
-// Fix round 2 (CLAIMS L10626): the M-B rule narrowed, still fail closed, and
+// Fix round 2: the M-B rule narrowed, still fail closed, and
 // the path-parser differentials the round's review named, closed fail-closed.
 // ===========================================================================
 

@@ -1,7 +1,7 @@
 /**
  * Which command lines set a shell option, so that every glob in them is read
- * as any name (lead's ruling L60846 on #682; security review of d0288514:
- * an attached value and a long option were missed).
+ * as any name (#682; security review of d0288514: an attached value and a
+ * long option were missed).
  *
  * Today the classifier refuses each of these lines on its own account (`set`
  * with an unknown option has no rule, and a shell started on a script is
@@ -31,7 +31,7 @@ test("an option word after set or a shell's name, its value attached or not, or 
     "shopt -s nocaseglob",
     "setopt extendedglob",
     "emulate ksh",
-    // Quoted or escaped, as the shell reads them after quote removal (codex on 83f30bdc).
+    // Quoted or escaped, as the shell reads them after quote removal.
     'set "-o" extendedglob; cat x',
     "s'et' -o extendedglob; cat x",
     "set -'o' extendedglob; cat x",

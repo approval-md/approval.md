@@ -561,7 +561,7 @@ test("fix round 2 through the hook: single-collapse braces, every download outpu
       // The brace word takes seconds to read, and a full CI shard has read it
       // in about sixteen. Past the hook's own deadline the answer is that deadline:
       // a refusal in bounded time, which is what the row is for. It is
-      // accepted on two conditions (review of 259711a6, S5; lead L61951).
+      // accepted on two conditions.
       assert.ok(braceWord, `${label}: only the brace word may meet the deadline: ${verdict.message}`);
       // 1. The runner is measured slow enough to explain it. Within a factor
       //    of two: the load moves between the measurement and the read.
@@ -1037,7 +1037,7 @@ test("cred-asymmetry round 2: a single-file read of an unresolved word that name
 });
 
 // ---------------------------------------------------------------------------
-// cred-asymmetry round 3 (review-b r2 read at 05eb9720): M1(a), M1(b), S1, S2, N2
+// cred-asymmetry round 3: M1(a), M1(b), S1, S2, N2
 // ---------------------------------------------------------------------------
 
 /**
@@ -1246,19 +1246,19 @@ test("cred-asymmetry round 3 N2: a recursive reader that names its path, or read
 });
 
 /**
- * Fix round 4 (review-b r3), one deny row and one control per item, through
+ * Fix round 4, one deny row and one control per item, through
  * `approval hook hermes` with HOME in the scratch lab:
  *
- * - S1 (review-b's M): a round trip through an unknown directory back to a
+ * - S1: a round trip through an unknown directory back to a
  *   home's `profiles/`, then a literal profile name, then a span, is judged
  *   in the reading where the `..` cancels the span, which is what the helper's
  *   one-segment model says. The control is the same shape ending in an
  *   ordinary file name.
- * - S2 (review-b's S1): ripgrep's one-letter maximum-depth option takes the
+ * - S2: ripgrep's one-letter maximum-depth option takes the
  *   next word, so an rg with it and no path walks the working directory; a
  *   short letter the table does not know may take the next word too. The
  *   control runs the same search from an ordinary directory.
- * - S3 (review-b's S2): a pattern in the install's DIRECTORY component under
+ * - S3: a pattern in the install's DIRECTORY component under
  *   a home, before its env file, is a credential read. The control is the
  *   same pattern before the runtime's source file.
  */
@@ -1311,7 +1311,7 @@ test("fix round 4 S3: a directory-component pattern under an unreadable home", (
 });
 
 /**
- * Fix round 5 (review-b r4 M1): the read test for a pattern in a DIRECTORY
+ * Fix round 5: the read test for a pattern in a DIRECTORY
  * component is a loop over its choices with a cap, not a recursion. Round 4
  * called itself once per replacement with no cap, so the work grew
  * factorially in the count of such components, and a hook its harness stops

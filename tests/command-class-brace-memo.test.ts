@@ -1,11 +1,10 @@
 /**
- * The brace-expansion memo (build-6 round two, for lead bar L62670's node 20
- * cost): `braceCandidates` remembers its answers by word for ONE outermost
- * classification call. Pure, so no answer moves; bounded, so no line grows
- * memory past it: at most BRACE_CANDIDATES_MEMO_CHARS characters (each word
- * and every word it expands to), at most BRACE_CANDIDATES_MEMO_ENTRIES
- * entries, no entry over 4,000,000 characters, and nothing left when the
- * call returns.
+ * The brace-expansion memo (for the node 20 cost bar): `braceCandidates`
+ * remembers its answers by word for ONE outermost classification call. Pure,
+ * so no answer moves; bounded, so no line grows memory past it: at most
+ * BRACE_CANDIDATES_MEMO_CHARS characters (each word and every word it expands
+ * to), at most BRACE_CANDIDATES_MEMO_ENTRIES entries, no entry over 4,000,000
+ * characters, and nothing left when the call returns.
  */
 
 import assert from "node:assert/strict";
@@ -38,8 +37,8 @@ test("a word with a stray `}` alone is expanded as before: the brace reader stri
   // other readings answer, as they did before the memo (ed2e354a).
   // With #682's reader (merge of #682 and #709) the pattern reading of the
   // word with its variable masked is unknown, and names every class a guarded
-  // name it could match carries (review-b N1 at bcb1be08), policy.core and
-  // cron.manage among them, beside the spliced reading's.
+  // name it could match carries, policy.core and cron.manage among them,
+  // beside the spliced reading's.
   assert.deepEqual(classesOf("echo x > APPROVAL}$E.md"), ["log.mutate", "policy.core", "policy.edit", "cron.manage", "files.write.workspace"]);
 });
 

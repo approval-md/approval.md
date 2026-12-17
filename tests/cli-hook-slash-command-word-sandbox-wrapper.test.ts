@@ -1,5 +1,5 @@
 /**
- * A sandbox wrapper spelled with a slash (APRV-542, the lead's ruling on #731).
+ * A sandbox wrapper spelled with a slash (APRV-542).
  *
  * The classifier unwraps `approval sandbox -- <argv>`, `sandbox-exec -f <p>
  * <argv>` and `node <the gate's entry point> sandbox -- <argv>` and classifies

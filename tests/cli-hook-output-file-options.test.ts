@@ -1,8 +1,8 @@
 /**
  * An output file a reader or a writer names in an option is judged as a
- * write, with the true class of the path (build-2, output-file-options).
+ * write, with the true class of the path (output-file-options).
  *
- * Review-a's read of #721 found two lines that write the policy file and were
+ * A read of #721 found two lines that write the policy file and were
  * not classed as a guarded write, on main and in the released 0.4.9:
  * - M2: `sed -i "" "w APPROVAL.md" README.md` was `files.write.workspace`.
  *   Without `-i` the same `w` took `policy.core`: the reader's own outputs
@@ -12,13 +12,13 @@
  * - M3: `git log --output=APPROVAL.md` was `read.shell`: git's own write words
  *   (`gitWriteTargets`, which reads `--output` for every verb) fed only the
  *   `.git` rule, never the protected-path classes.
- * The sweep the lead asked for found the same shape in other programs the
+ * The sweep found the same shape in other programs the
  * classifier lists: a value joined by `=` that the positional scan never
  * reads (`tar --create --file=F`, `base64 --output=F`, a writer tool's
  * `--output-file=F`), the file a decompression lands in (`gunzip F.gz`
  * writes `F`) and the directory `gh run download -D` fills. A file a URL
  * names (`curl -O`, `wget` with no `-O`) is not named by an option and
- * answers as on main (the coordinator's cut, after nine reads of that model).
+ * answers as on main.
  *
  * Each row compares the line with its redirection twin (`echo x > F`): the
  * line carries every protected class the twin carries. A file the text cannot
@@ -310,7 +310,7 @@ test("everyday lines answer exactly as on main defb3f70", () => {
     "tsc --outDir=dist": "files.write.workspace",
     "gh run download -D out 1": "read.vcs.remote",
     "gh run download 1": "read.vcs.remote",
-    // A file a URL names (curl -O, wget with no -O) is not named by an option: as main (the coordinator's cut).
+    // A file a URL names (curl -O, wget with no -O) is not named by an option: as main.
     "curl -O https://x.invalid/APPROVAL.md": "read.web",
     "wget https://x.invalid/APPROVAL.md": "read.web",
     "wget --spider https://x.invalid/APPROVAL.md": "read.web",

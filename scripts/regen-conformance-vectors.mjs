@@ -2365,7 +2365,7 @@ const commandClassVectors = [
       "a file whose name only contains a guarded name stays a workspace write (guarded names fold case control)",
     input: { command: "echo x > approval-notes.md" },
   },
-  // --- Claude Code config folders (S2, lead CLAIMS L62289) --------------------
+  // --- Claude Code config folders ------------------------------------------
   // Every account run with `CLAUDE_CONFIG_DIR=~/.claude-<name>` reads its
   // settings from that folder, so a `.claude-<suffix>` segment (one or more
   // characters after the dash, through the fold) followed by `settings*` is
@@ -2985,9 +2985,8 @@ const commandClassVectors = [
     control: true,
   },
   // --- zsh's clobber redirections: read at zsh's target, or refused ----------
-  // Lead ruling L62319 (keeping L61206): a form read at the word zsh writes is
-  // read there, and the file bash writes rides beside; a form zsh reads
-  // otherwise keeps main's refusal (#700).
+  // A form read at the word zsh writes is read there, and the file bash writes
+  // rides beside; a form zsh reads otherwise keeps main's refusal (#700).
   {
     id: "zsh-clobber-redirect-is-read-at-its-target",
     description:
@@ -3017,10 +3016,10 @@ const commandClassVectors = [
     input: { command: "echo x >| APPROVAL.md" },
   },
   // --- dollar-quoted words: the text the shell makes of them ----------------
-  // Lead ruling CLAIMS L62542: `$'…'` is decoded where bash and zsh decode it
-  // alike and `$"…"` is a double-quoted string; what the shells read
-  // differently is unknown, the way `$X` is. Where a dollar quote was read,
-  // the answer with dollar quotes kept as before rides beside.
+  // `$'…'` is decoded where bash and zsh decode it alike and `$"…"` is a
+  // double-quoted string; what the shells read differently is unknown, the
+  // way `$X` is. Where a dollar quote was read, the answer with dollar quotes
+  // kept as before rides beside.
   {
     id: "dollar-quote-ansi-c-names-the-policy-file",
     description:
@@ -3056,10 +3055,10 @@ const commandClassVectors = [
     control: true,
   },
   // --- an unread part spliced into a guarded name ----------------------------
-  // Lead ruling CLAIMS L62568: each unread part counts as any text, a `/`
-  // included, and the word is matched against every guarded path; a match
-  // counts where the word's literal text takes part in it, and a word opening
-  // with an unread directory asks where a guarded path ends in its tail.
+  // Each unread part counts as any text, a `/` included, and the word is
+  // matched against every guarded path; a match counts where the word's
+  // literal text takes part in it, and a word opening with an unread directory
+  // asks where a guarded path ends in its tail.
   {
     id: "spliced-parameter-in-the-policy-file-name",
     description: "with E empty the shell writes APPROVAL.md: the policy file's class, every other guarded class the word may reach (E holding a `/`), and the earlier workspace answer beside it",
@@ -5559,8 +5558,8 @@ const SUITES = [
     // lane's major merges first, the collision rule above applies and this
     // takes the next major on regeneration.
     //
-    // 32.0.0 (#693, the hook's own deadline; set at the 0.4.9 release cut,
-    // lead ruling L62887): `hook_deny_codes` gains `hook-deadline`, after
+    // 32.0.0 (#693, the hook's own deadline; set at the 0.4.9 release cut):
+    // `hook_deny_codes` gains `hook-deadline`, after
     // `hook-harness-cap-too-short`: the refusal of a call the hook could not
     // read within its own deadline, given instead of letting the call run
     // ungated when the harness stops listening. Major for the same reason as
@@ -5624,10 +5623,10 @@ const SUITES = [
     // The block's relationship checks (exact class keys, the max_autonomy pin)
     // fail as `schema-invalid` and win over the reservation.
     // 5.1.0 (#695, `files.write.guarded` and `write_scope`; set at the 0.4.9
-    // release cut, lead ruling L62887): a MINOR bump. Six new vectors, no
-    // existing expectation moved, and the `algorithm` line is unchanged: the
-    // guarded class's built-in minimum of `manual` clamping a `files.*`
-    // wildcard row, an irreversible action and the default; a `human-only`
+    // release cut): a MINOR bump. Six new vectors, no existing expectation
+    // moved, and the `algorithm` line is unchanged: the guarded class's
+    // built-in minimum of `manual` clamping a `files.*` wildcard row, an
+    // irreversible action and the default; a `human-only`
     // `files.write.guarded` row standing; `files.write.out_of_scope`
     // resolving by its own row; and a control, a `files.write.guarded` row
     // below the minimum, which fails the whole policy closed as
@@ -6225,53 +6224,50 @@ const SUITES = [
     // number was bumped once, at the 0.4.9 release cut, for every change it
     // carries.
     // zsh's clobber redirections: five more in the same unreleased 1.12.0,
-    // `>!` and `1>>!` read at zsh's target (lead ruling L62319), `bash -c`
-    // and a two-digit descriptor refused (controls), and `>|`, which reads as
-    // it did.
-    // Claude Code config folders (S2): five more vectors in the same
+    // `>!` and `1>>!` read at zsh's target, `bash -c` and a two-digit
+    // descriptor refused (controls), and `>|`, which reads as it did.
+    // Claude Code config folders: five more vectors in the same
     // unreleased 1.12.0, and no expectation moved: a `.claude-<suffix>`
     // folder's settings, settings.local.json and a case spelling are
     // policy.core folded and keep their workspace class as spelled (both
     // reported); a bare `.claude-` folder and a file beside the settings
     // stay workspace writes.
     //
-    // 2.0.0 (the 0.4.9 release cut, lead ruling L62887): a MAJOR bump,
-    // because three expectations 0.4.8 released under 1.9.0 moved in #686
-    // (GLOB-WRITE), each to the stricter answer:
-    // `prose-opening-with-a-protected-path-under-cp` (a `cp` destination
-    // under `.github` is now `policy.edit`), `cp-dot-slash-glob-is-unmoved`
-    // (`cp ./*.md docs/` is now `policy.core`: the landing `docs/*.md` may be
-    // `docs/APPROVAL.md`) and `a-deeper-match-than-the-head-is-unmoved` (the
-    // `APPROVAL.md` destination also names `policy.edit` on the landing
-    // `.../APPROVAL.md/a.md`). Against 0.4.8's 354 vectors the file has 432,
-    // seventy-eight new and none removed: sixteen from #676, five from #677
-    // and seven from #680 (the 1.10.0 to 1.12.0 minors), then, with 1.12.0
-    // standing, ten from #688, three from #690, three from #700, four from
-    // #686, four from #701 and five from #695, and one from #706 and
-    // twenty-two from #709, merged into the release branch with 2.0.0
-    // standing (the release sets the number once). #686 also replaced #700's
-    // two refused `zsh-clobber-*` vectors and moved #688's
-    // `guarded-name-fold-approval-home-case`, and #709 moved #680's
-    // `git-dir-write-split-across-substitution` and
-    // `git-dir-write-ansi-c-quoting`, none of them released. If
-    // another lane's number merges first, the collision rule (1.4.0, the
-    // number is claimed at merge) applies on regeneration.
-    // 2.1.0 (finding readers-run-code, lane:claude-build-2@edge2): a MINOR
-    // bump, sixteen new vectors and no expectation moved. Eleven readers that
-    // run a program they name refuse as `opaque` (`sort --compress-program`,
-    // `rg --pre` / `--hostname-bin` / `RIPGREP_CONFIG_PATH`, `git grep -O`,
-    // `git ls-remote` / `fetch --upload-pack`, `openssl dgst -engine`); five
-    // companions keep their read. Regenerating over 2.0.0 leaves all 432
-    // byte-identical. If another lane's number merges first, the collision
-    // rule applies on regeneration.
-    // 2.2.0 (APRV-540, lane:claude-build-2@edge2): a MINOR bump, sixteen new
-    // vectors and no expectation moved. Twelve assignments in front of a
-    // reader that are off the admitted list refuse as `unclassified` (PATH,
-    // LD_PRELOAD, DYLD_INSERT_LIBRARIES, IFS, GH_PAGER, BROWSER, NODE_OPTIONS,
-    // TAR_OPTIONS, an unknown name, a proxy, one bad word among good ones, a
-    // bare steering assignment earlier on the line); four companions keep
-    // their read. Regenerating over 2.1.0 leaves all 448 byte-identical. If
-    // another lane's number merges first, the collision rule applies.
+    // 2.0.0 (the 0.4.9 release cut): a MAJOR bump, because three expectations
+    // 0.4.8 released under 1.9.0 moved in #686 (GLOB-WRITE), each to the
+    // stricter answer: `prose-opening-with-a-protected-path-under-cp` (a `cp`
+    // destination under `.github` is now `policy.edit`),
+    // `cp-dot-slash-glob-is-unmoved` (`cp ./*.md docs/` is now `policy.core`:
+    // the landing `docs/*.md` may be `docs/APPROVAL.md`) and
+    // `a-deeper-match-than-the-head-is-unmoved` (the `APPROVAL.md` destination
+    // also names `policy.edit` on the landing `.../APPROVAL.md/a.md`). Against
+    // 0.4.8's 354 vectors the file has 432, seventy-eight new and none
+    // removed: sixteen from #676, five from #677 and seven from #680 (the
+    // 1.10.0 to 1.12.0 minors), then, with 1.12.0 standing, ten from #688,
+    // three from #690, three from #700, four from #686, four from #701 and
+    // five from #695, and one from #706 and twenty-two from #709, merged into
+    // the release branch with 2.0.0 standing (the release sets the number
+    // once). #686 also replaced #700's two refused `zsh-clobber-*` vectors and
+    // moved #688's `guarded-name-fold-approval-home-case`, and #709 moved
+    // #680's `git-dir-write-split-across-substitution` and
+    // `git-dir-write-ansi-c-quoting`, none of them released. If another lane's
+    // number merges first, the collision rule (1.4.0, the number is claimed at
+    // merge) applies on regeneration.
+    // 2.1.0 (finding readers-run-code): a MINOR bump, sixteen new vectors and
+    // no expectation moved. Eleven readers that run a program they name refuse
+    // as `opaque` (`sort --compress-program`, `rg --pre` / `--hostname-bin` /
+    // `RIPGREP_CONFIG_PATH`, `git grep -O`, `git ls-remote` / `fetch
+    // --upload-pack`, `openssl dgst -engine`); five companions keep their read.
+    // Regenerating over 2.0.0 leaves all 432 byte-identical. If another lane's
+    // number merges first, the collision rule applies on regeneration.
+    // 2.2.0 (APRV-540): a MINOR bump, sixteen new vectors and no expectation
+    // moved. Twelve assignments in front of a reader that are off the admitted
+    // list refuse as `unclassified` (PATH, LD_PRELOAD, DYLD_INSERT_LIBRARIES,
+    // IFS, GH_PAGER, BROWSER, NODE_OPTIONS, TAR_OPTIONS, an unknown name, a
+    // proxy, one bad word among good ones, a bare steering assignment earlier
+    // on the line); four companions keep their read. Regenerating over 2.1.0
+    // leaves all 448 byte-identical. If another lane's number merges first,
+    // the collision rule applies.
     vectors_version: "2.2.0",
     algorithm:
       "SPEC.md §7 command classification: the shell's own command boundary, then the class of each segment",

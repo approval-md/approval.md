@@ -104,7 +104,7 @@ const ROUNDS_LARGE_HOOK = 3;
  * - `cp --zzz ./w0 ./w1 …` and `cp --parents --zzz d0/./f0.txt …`: a `.`
  *   component, which every scan of a landing drops, made every operand a
  *   destination that was not inert, and the landings the square of the
- *   words again (review-a's lane on #732). A laptop, node 26, 16 KiB: `./w`
+ *   words again. A laptop, node 26, 16 KiB: `./w`
  *   0.05 and 0.49 (classifyCommand, hook) with the fix, 10.4 and 11.0 on
  *   main 710d7966; `--parents d/./f` 0.04 and 0.31 with the fix, 3.07 and
  *   3.23 on main. The `--parents` hook bound is under main's figure by

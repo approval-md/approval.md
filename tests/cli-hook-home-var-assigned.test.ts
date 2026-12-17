@@ -48,7 +48,7 @@ delete process.env["HERMES_HOME"];
 delete process.env["APPROVAL_HERMES_HOME"];
 delete process.env["CLAUDE_CONFIG_DIR"];
 delete process.env["CLAUDE_PROJECT_DIR"];
-// The checkout sits under the fixture HOME (review-b's N7 on #714): wherever
+// The checkout sits under the fixture HOME: wherever
 // the temp folder is (a TMPDIR under /Users/<name>, outside this HOME, is
 // another user's home to the hook, which then guards every write in it), a
 // write in the checkout is the user's own.

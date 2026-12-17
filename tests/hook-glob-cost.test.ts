@@ -179,9 +179,9 @@ const BOUND_MS = 50;
 /**
  * The ratio the 2,000-character `[` lines of test 3 were held to, the median
  * of the pairs' ratios ({@link pairedCost}), set on a laptop at 168a73c1
- * (11.0 to 16.2 there). Printed beside each line since the lead's ANSWER,
- * CLAIMS L67079 (c), and not asserted: CI read the cell at up to 0.82 of it
- * (14.69 of 18), and the walk it was written for (bfa73710's, every `[`
+ * (11.0 to 16.2 there). Printed beside each line and not asserted: CI read
+ * the cell at up to 0.82 of it (14.69 of 18), and the walk it was written
+ * for (bfa73710's, every `[`
  * scanned to the end) reads only 26.9 to 29.2 there. The same walk reads 567
  * to 618 against 19 on this test's 20,000-character line
  * ({@link LONG_RATIO_BOUND}), which holds it with room.
@@ -309,7 +309,7 @@ test("cost: a run of unclosed `[` and a class of many members, through the whole
         21,
         5,
       );
-      // Print-only (the lead's ANSWER, CLAIMS L67079 (c)): the median call
+      // Print-only: the median call
       // (its fixed 100 CPU ms), the ratio (its 18) and the control (its own
       // bound) are printed and nothing is asserted on this cell. It read up to
       // 0.82 of its 18 on CI, and the walk it was written for reads only 26.9
@@ -359,9 +359,9 @@ test("cost: a run of unclosed `[` and a class of many members, through the whole
 
 /**
  * Test 4's one 20,000-character line printed and not held to the 100 ms bound
- * until the argv-line split (the owed row of L63574): the single call of
- * `cp ~/.hermes/<run> out.txt`, 80.3 CPU ms on the merge queue's runner (run
- * 45745887200, node 22) and about 96 on node 20, the lead's by CLAIMS L63680.
+ * until the argv-line split: the single call of `cp ~/.hermes/<run> out.txt`,
+ * 80.3 CPU ms on the merge queue's runner (run 45745887200, node 22) and
+ * about 96 on node 20.
  * Its cost is the copy's argv of every entry, judged in each name reading; it
  * returns to the assert with that split. The eight 2,000-character lines are
  * held another way: see {@link COPY_RATIO_BOUND}.
@@ -376,10 +376,10 @@ const PRINT_ONLY: readonly string[] = [];
 
 /**
  * The most a 2,000-character `cp` or `mv` line of test 4 may cost over its
- * control, the median of the pairs' ratios (lead ruling, CLAIMS L66128).
+ * control, the median of the pairs' ratios.
  *
- * Until that ruling six of these eight lines held a fixed 100 CPU ms (the two
- * plain `cp` lines were printed only, CLAIMS L63667). The full gate draws two
+ * Until this bound six of these eight lines held a fixed 100 CPU ms (the two
+ * plain `cp` lines were printed only). The full gate draws two
  * kinds of runner, and on the slower kind every line of this test reads 1.4
  * to 1.6 times dearer, its controls included: `mv README.md <run>` 118.1 CPU
  * ms beside a control of 8.1 on one attempt of a job, and 61.7 beside 4.3 on
@@ -392,7 +392,7 @@ const PRINT_ONLY: readonly string[] = [];
  * A ratio to the control does not move with the runner: 11.7 to 37.0 across
  * ten full-gate runs on both kinds, 17 to 50 on main by test 4's own note. A
  * walk that has become quadratic is in the hundreds. The fixed 100 ms returns
- * with the argv-line split (owed: PRIORITIES), which brings these ratios
+ * with the argv-line split, which brings these ratios
  * under test 3's {@link RUN_RATIO_BOUND}; until then it is printed beside
  * each line.
  */
@@ -408,10 +408,10 @@ const COPY_RATIO_BOUND = 60;
  * {@link LEAST_CONTROL_MOST} times its figure here, stretched by the runner's
  * factor as the other cost files stretch theirs ({@link scaledBound}).
  *
- * These figures follow a change of measure, not a raise (review-a's S1 on
- * #720): #718 set the figures (3.0 to 7.2) and {@link CONTROL_MOST} two on
- * cached reads, when a repeated call of the same control was served the glob
- * components the first call compiled. Since #720 every call ends in its own
+ * These figures follow a change of measure, not a raise: #718 set the
+ * figures (3.0 to 7.2) and {@link CONTROL_MOST} two on cached reads, when a
+ * repeated call of the same control was served the glob components the first
+ * call compiled. Since #720 every call ends in its own
  * three letters ({@link nextTag}), so every call compiles afresh, and the
  * same controls read more: before the tags (1ec10e10, run 46145131980, the
  * larger of attempts 1 and 2) 4.8, 2.9, 4.8, 2.5, 4.7, 2.7, 4.3 and 2.3; with
@@ -439,7 +439,7 @@ const COPY_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "~/.hermes/ mv, source": 4.4,
 };
 
-/** Two times test 3's 2,000-character control figure, printed as that control's own bound, not asserted (#718's two; print-only since the lead's ANSWER L67079). */
+/** Two times test 3's 2,000-character control figure, printed as that control's own bound, not asserted (#718's two; now print-only). */
 const CONTROL_MOST = 2;
 
 /*
@@ -500,7 +500,7 @@ const STAR_CONTROL_CI_MS: Readonly<Record<string, number>> = {
  * (46129727550, 46122809349, 46120820750, 46123343466, 46140003817 attempt
  * 1): 4.6 (46123343466, node 20) and 3.1 (46123343466, node 22).
  * {@link CONTROL_MOST} times it is printed as the control's own bound, not
- * asserted (the lead's ANSWER, CLAIMS L67079 (c): the cell is print-only).
+ * asserted (the cell is print-only).
  */
 const RUN_CONTROL_CI_MS: Readonly<Record<string, number>> = {
   "": 4.6,
@@ -542,7 +542,7 @@ const LONG_CONTROL_CI_MS: Readonly<Record<string, number>> = {
 
 /**
  * Test 4's 20,000-character lines: the most a line may cost over its control
- * (the same line with a plain name of 20,000 characters; the seat's choice).
+ * (the same line with a plain name of 20,000 characters).
  * CI's largest: 4.17, `mv <run> out.txt` (46137342920: least 47.1 beside
  * 11.3); the rest 0.7 to 3.1, `~/.hermes/ cp, source` (PRINT_ONLY's line)
  * 2.55; attempt 2 read 2.94 at most. The walk the test guards against, a run
@@ -639,7 +639,7 @@ test("cost: the lines that held a fixed bound are held by their ratio and their 
     }
   }
   // Each table names every line it holds; test 3's 2,000-character figures
-  // name both prefixes, though that cell is printed only (L67079).
+  // name both prefixes, though that cell is printed only.
   assert.deepEqual(Object.keys(STAR_CONTROL_CI_MS).sort(), STAR_SHAPES.map(([name]) => name).sort());
   assert.deepEqual(Object.keys(RUN_CONTROL_CI_MS).sort(), ["", "~/.hermes/"]);
   assert.deepEqual(Object.keys(LONG_CONTROL_CI_MS).sort(), [
@@ -675,8 +675,8 @@ test("cost: cp and mv with a run of unclosed `[` as an operand, through the whol
     // argv is written out with every entry and judged as a synthetic line in
     // each name reading, every entry is landed as a write (a copy or move
     // writes a tree), and a copy's source is read, so the credential pass
-    // lands every entry too. build-1 measured 148 and 127 CPU ms on node 20
-    // at #682's head, one call each, over the 100 test 3 holds `echo x >` to.
+    // lands every entry too. 148 and 127 CPU ms were measured on node 20 at
+    // #682's head, one call each, over the 100 test 3 holds `echo x >` to.
     // One call is not a reading (test 3), so each is timed as test 3 times its
     // lines: 21 pairs against the same line with the run replaced by a plain
     // name of the same length (the workspace's), the median call under 100
@@ -684,15 +684,14 @@ test("cost: cp and mv with a run of unclosed `[` as an operand, through the whol
     // (node 20: 34 to 65) and first calls up to 108 (node 20, `cp` to the
     // run).
     //
-    // Not test 3's ratio bound yet (lead ruling, CLAIMS L63574): the copy's
-    // or move's argv of every entry is one synthetic line, judged again in
-    // each name reading (three for these lines), where `echo x >`'s plain
-    // names are judged once for the call (test 3's split, which does not
-    // carry over to an argv: there a name's place decides what it is). So
-    // these lines read 17 to 50 times their control on main, against test 3's
-    // 18, and hold {@link COPY_RATIO_BOUND} in its place; the fixed 100 ms is
-    // printed with each line and returns with the argv-line split (owed:
-    // PRIORITIES, the argv-line split).
+    // Not test 3's ratio bound yet: the copy's or move's argv of every entry
+    // is one synthetic line, judged again in each name reading (three for
+    // these lines), where `echo x >`'s plain names are judged once for the
+    // call (test 3's split, which does not carry over to an argv: there a
+    // name's place decides what it is). So these lines read 17 to 50 times
+    // their control on main, against test 3's 18, and hold
+    // {@link COPY_RATIO_BOUND} in its place; the fixed 100 ms is printed with
+    // each line and returns with the argv-line split.
     const run = "[".repeat(2_000);
     const plain = "a".repeat(2_000);
     /** Each line over its bound, named with its figures, asserted at the end. */
@@ -777,15 +776,15 @@ test("cost: cp and mv with a run of unclosed `[` as an operand, through the whol
 
 test("cost: test 4 prints no line only: the 20,000-character line the lead ruled off the assert (CLAIMS L63680) is held by its ratio (#720); the 2,000-character lines hold a ratio (L66128)", () => {
   // The list cannot grow unseen: a line taken off the assert is a ruling. The
-  // one CLAIMS L63680 took off (`~/.hermes/ cp, source`, 20,000 characters)
-  // holds COPY_20K_RATIO_BOUND now, as all eight do; the two plain `cp` lines
-  // of 2,000 characters that CLAIMS L63667 had here hold COPY_RATIO_BOUND.
+  // one taken off (`~/.hermes/ cp, source`, 20,000 characters) holds
+  // COPY_20K_RATIO_BOUND now, as all eight do; the two plain `cp` lines of
+  // 2,000 characters once printed only here hold COPY_RATIO_BOUND.
   assert.deepEqual([...PRINT_ONLY], []);
   assert.equal(COPY_RATIO_BOUND, 60);
   // #718's two is now only printed, beside test 3's 2,000-character control:
-  // that cell is print-only, its 18 and its control's bound not asserted (the
-  // lead's ANSWER, CLAIMS L67079). Test 4's 2,000-character controls read
-  // uncached since #720 and are held at three times their CI figure (S1).
+  // that cell is print-only, its 18 and its control's bound not asserted.
+  // Test 4's 2,000-character controls read uncached since #720 and are held at
+  // three times their CI figure.
   assert.equal(CONTROL_MOST, 2);
   assert.equal(RUN_RATIO_BOUND, 18);
   assert.equal(judged(1, 1, 1, 1).controlBound, LEAST_CONTROL_MOST);
@@ -895,7 +894,7 @@ test("a guarded name among many plain ones under an unclosed `[` run keeps its t
       // `notes-plain` is routed: the plain names earn a class, and every match is judged together.
       [`echo x > ${run}`, routed, `${guarded}${resolved("policy.core", "policy.edit", "policy.edit.spec", "log.mutate", "policy.edit.agents", "policy.edit.ci")}`],
       // The plain names alone earn `policy.edit.notes`: a plain line that earns a
-      // class is not set aside for the other names' line (build-1's S3 on 3f70feb7).
+      // class is not set aside for the other names' line.
       [`echo x > ${run}`, notesOnly, `${guarded}${resolved("policy.core", "policy.edit", "policy.edit.notes", "log.mutate")}`],
       // .approval/env, .git/config (also through a link), .claude/settings.json, .github/workflows/ci.yml.
       [`echo x > .approval/${run}`, [], `policy.core/redirect-protected ; ${guarded}`],

@@ -1,6 +1,6 @@
 /**
- * Review-b's N6 on #680: a word of unclosed `${a:-` made the path readers
- * slow. `collapseBracedVariables` read `\$\{NAME[^}]*\}` over the whole word,
+ * A word of unclosed `${a:-` made the path readers slow.
+ * `collapseBracedVariables` read `\$\{NAME[^}]*\}` over the whole word,
  * so from every `${` with no `}` after it the scan ran to the word's end: the
  * square of its length. Through the hook a 1 MB redirect target took 105 CPU
  * seconds, and the same word as a read took longer still in the hook's own two
@@ -99,9 +99,9 @@ const BRACED_HELD: Readonly<Record<string, RatioRule>> = {
  * The line kept on {@link BOUND} with under five times headroom on CI. The
  * bound is unchanged; since #720 the reading is the least of three calls,
  * because one cold call read up to three times a warm one and reddened
- * unchanged code on slow runners. Each call reads a spelling of its own
- * (review-a's N2 on #720): k = 0 the line as written, each further k the
- * letter in the run changed, the same shape and length. So a cost paid only
+ * unchanged code on slow runners. Each call reads a spelling of its own:
+ * k = 0 the line as written, each further k the letter in the run changed,
+ * the same shape and length. So a cost paid only
  * on the first classification of an input is paid by every call.
  */
 const BRACED_LEAST_OF_THREE: Readonly<Record<string, { size: number; make: (size: number, k: number) => string }>> = {

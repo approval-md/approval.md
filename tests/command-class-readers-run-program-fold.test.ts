@@ -1,7 +1,6 @@
 /**
- * The fold of review-a's verdict on #721 (L67451, RULED L67453), with the sed
- * script reader taken out (RULED L67565: it becomes its own PR; sed answers as
- * main here).
+ * The fold of the verdict on #721, with the sed script reader taken out (it
+ * becomes its own PR; sed answers as main here).
  *
  * M1: `git ls-remote --exec=<prog>` is git's hidden alias of `--upload-pack`
  * for ls-remote (git 2.50.1 ran a marker through `--exec=P`, `--exec P` and
@@ -12,7 +11,7 @@
  * write the configuration npm takes those programs from (`editor`,
  * `script-shell`, `browser`), read as `read.shell` too. Each is opaque now.
  *
- * S2: `-provider-path` alone loads a module (review-a's m08). N5: the reason a
+ * S2: `-provider-path` alone loads a module. N5: the reason a
  * line is refused for, pinned where the verdict alone did not tell the
  * branches apart.
  *
@@ -74,7 +73,7 @@ const RUNS: readonly string[] = [
   "npm help --viewer=browser install",
   "npm help --browser=./x --viewer=browser install",
   "npm help --viewer browser install",
-  // S2 (review-a's m08): -provider-path alone loads a module.
+  // S2: -provider-path alone loads a module.
   "openssl dgst -provider-path ./d README.md",
 ];
 

@@ -1,5 +1,5 @@
 /**
- * APRV-518, review of the substitution fold, M1: a line built to make the
+ * APRV-518, review of the substitution fold: a line built to make the
  * classifier slow. A hook that runs past its timeout lets the call proceed,
  * so the cost of reading a line must stay bounded whatever the line holds.
  *
@@ -76,7 +76,7 @@ function notAlreadyOver(label: string): void {
 
 /**
  * The bound of ONE line, "many command words, n=400000", in CPU seconds, not
- * stretched by the runner's factor (lead, CLAIMS L61975; review of e30fab93).
+ * stretched by the runner's factor.
  *
  * The calibration does not track this line: CI's node 22 runner reads it 4.4
  * to 4.9 times slower than a laptop does, and the calibration only 1.55
@@ -97,13 +97,12 @@ const MANY_COMMAND_WORDS_BOUND = 1.5 * 7.35;
 /**
  * The line's RATIO rule (#720's list), or null where no control qualified
  * and the line keeps {@link MANY_COMMAND_WORDS_BOUND}. The control is a plain
- * word of the line's length (the seat's ruling: the eighth of the words does
- * not qualify). CI read the line at 3.72 times it at most (run 46145131980,
- * attempts 1 and 2, node 22), so R is 12; the control's figure is 1.09 CPU s
- * there. The walk ef0531c0
- * removed (shifts, at b085cd91) read 10.5 CPU s under node 24 here, 48.7
- * times this code's plain word (90 times b085cd91's own): half is 24.4, over
- * 12. Against the eighth it read 36.7, under the 26 that eighth would need.
+ * word of the line's length (the eighth of the words does not qualify). CI read
+ * the line at 3.72 times it at most (run 46145131980, attempts 1 and 2, node
+ * 22), so R is 12; the control's figure is 1.09 CPU s there. The walk ef0531c0
+ * removed (shifts, at b085cd91) read 10.5 CPU s under node 24 here, 48.7 times
+ * this code's plain word (90 times b085cd91's own): half is 24.4, over 12.
+ * Against the eighth it read 36.7, under the 26 that eighth would need.
  */
 // Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold):
 // R 12 -> 15 (3 x 4.76, 46176883329 a1); the walk 48.7, half 24.4. Control unchanged.
@@ -184,9 +183,9 @@ function bounded(command: string, label: string, own?: number): string[] {
  * groups and one-alternative ranges beside outputs, pure and through the
  * hook (R 728 and 282, 1,950 and 823; walks 645 and 296, 600 and 310 times),
  * nested defaults at n=2000 (R 543; walk 384), nested expansions (R 54; walk
- * 35) and many printf -v segments (no walk was measured). Since the lead's
- * L67079 the hook's brace groups are held against themselves at a
- * thirty-second ({@link SUB_SELF_HELD}).
+ * 35) and many printf -v segments (no walk was measured). The hook's brace
+ * groups are now held against themselves at a thirty-second
+ * ({@link SUB_SELF_HELD}).
  */
 /*
  * Retaken from the six CI attempts with the rules in place: runs 46152103873, 46166848833 and 46176883329, attempts 1 and 2, node 22 (#720's fold; only raised, each R still under half
@@ -216,9 +215,8 @@ const SUB_HELD: Readonly<Record<string, RatioRule>> = {
  * The bound is unchanged; since #720 the reading is the least of three calls,
  * because one cold call read up to three times a warm one and reddened
  * unchanged code on slow runners. Each call reads a spelling of its own
- * ({@link SUB_SPELLED}; review-a's N2 on #720), so a cost paid only on the
- * first classification of an input is paid by every call and is not hidden
- * by the least.
+ * ({@link SUB_SPELLED}), so a cost paid only on the first classification of an
+ * input is paid by every call and is not hidden by the least.
  */
 const SUB_LEAST_OF_THREE: ReadonlySet<string> = new Set([
   "brace groups and outputs, one word, 100 KB",
@@ -229,7 +227,7 @@ const SUB_LEAST_OF_THREE: ReadonlySet<string> = new Set([
   "hook, one-alternative ranges beside outputs",
 ]);
 
-/** The prefix of review-b's and codex's shapes: a push the hook must not let through. */
+/** The prefix of the reviewed shapes: a push the hook must not let through. */
 const PUSH_AND = "git push --force && ";
 
 /**
@@ -263,25 +261,23 @@ function spelledSub(label: string, command: string): (k: number) => string {
 }
 
 /**
- * The hook's brace groups and outputs at 100 KB, held by the RATIO rule
- * against itself at a thirty-second of its size (the lead's ANSWER, CLAIMS
- * L67079; #720's fold of review-a's S2): the line read three times beside
- * three readings of the same line of 281 groups, the control first each
- * round, every call its own spelling ({@link SUB_SPELLED}), the least of each
- * judged. R is three times the larger CI ratio, rounded up: 37.02 (run
- * 46166848833 attempt 2, node 22; attempt 1 read 31.59), so 112. The
- * control's figure is its larger least reading there, 0.169 CPU s (attempt
- * 1). The 8 CPU s it held is printed, not asserted (CI read 6.17 of 8.28 on
- * the least of three).
+ * The hook's brace groups and outputs at 100 KB, held by the RATIO rule against
+ * itself at a thirty-second of its size (#720's fold): the line read three
+ * times beside three readings of the same line of 281 groups, the control first
+ * each round, every call its own spelling ({@link SUB_SPELLED}), the least of
+ * each judged. R is three times the larger CI ratio, rounded up: 37.02 (run
+ * 46166848833 attempt 2, node 22; attempt 1 read 31.59), so 112. The control's
+ * figure is its larger least reading there, 0.169 CPU s (attempt 1). The 8
+ * CPU s it held is printed, not asserted (CI read 6.17 of 8.28 on the least
+ * of three).
  *
  * The walk is by the arithmetic of a square, not measured: a walk by the
  * square of the line's length reads 32 x 32 = 1,024 against this control,
- * and half of it, 512, is over 112. The walk this line was written for
- * (review-b's M2 on 2f4100fc) does not show at this size: on 2f4100fc the
- * line read 1.64 CPU s on a laptop, 21.8 times the same control, against this
- * code's 0.94 to 1.59, so neither this rule nor the old 8 s ever caught it at
- * 100 KB. The 1 MB line of the same review (`nearControl`, 39 CPU s on
- * 2f4100fc against 4.4) holds it.
+ * and half of it, 512, is over 112. The walk this line was written for does not
+ * show at this size: on 2f4100fc the line read 1.64 CPU s on a laptop, 21.8
+ * times the same control, against this code's 0.94 to 1.59, so neither this
+ * rule nor the old 8 s ever caught it at 100 KB. The 1 MB line for the same
+ * walk (`nearControl`, 39 CPU s on 2f4100fc against 4.4) holds it.
  *
  * The control is on the line's own path: the same answer at 1/32, 1/21 and
  * full size, and the word is never landed on the disk at any of them (it
@@ -387,17 +383,16 @@ test("cost: the answers of the bounded walk are the old window reading's", () =>
   const READ_OUT = "$(pwd)";
   // Each is timed too, so a slow build fails here at once, not after hours.
   // Spellings across an output's edge still count, however many outputs.
-  // Lead ruling L62568: past eight unread parts a word could be any path, so
-  // the spliced reading's strictest class rides beside the `.git` write.
-  // (Build-6 round two: past eight unread parts the word may be any path, so
-  // git's own files' class rides beside as well.)
+  // Past eight unread parts a word could be any path, so the spliced reading's
+  // strictest class rides beside the `.git` write. (Past eight unread parts the
+  // word may be any path, so git's own files' class rides beside as well.)
   const GIT_BESIDE = "vcs.history.rewrite redirect-protected";
   assert.deepEqual(bounded(`echo x >> ${READ_OUT.repeat(1000)}.g${READ_OUT}it/config`, "answer 1"), ["log.mutate redirect-protected", DIR_WRITE, GIT_BESIDE]);
   assert.deepEqual(bounded(`echo x >> .g${READ_OUT.repeat(1000)}t/config`, "answer 2"), ["log.mutate redirect-protected", DIR_WRITE, GIT_BESIDE]);
   // GLOB-WRITE (22 Nov 2026): an output beside a glob construct may hold a `/`
   // and name any directory, the approval log's among them.
-  // Every class such a directory may name is judged (#682's reader; review-b N1 at bcb1be08).
-  // (Build-6 round two, L62568: every guarded class the output may reach rides beside.)
+  // Every class such a directory may name is judged (#682's reader).
+  // (Every guarded class the output may reach rides beside.)
   assert.deepEqual(bounded(`echo x >> .${"*".repeat(500)}${READ_OUT}t/config`, "answer 3"), [
     "log.mutate redirect-protected",
     "vcs.history.rewrite git-dir-write",
@@ -407,8 +402,8 @@ test("cost: the answers of the bounded walk are the old window reading's", () =>
     GIT_BESIDE,
   ]);
   // And ordinary words do not, however many outputs, up to the spliced
-  // reading's bound (lead ruling L62568: past eight unread parts a word could
-  // be any path, and asks with the strictest class; main's answer beside).
+  // reading's bound (past eight unread parts a word could be any path, and
+  // asks with the strictest class; main's answer beside).
   assert.deepEqual(bounded(`echo x > out/${`${READ_OUT}-`.repeat(8)}.txt`, "answer 4"), ["files.write.workspace redirect-write"]);
   assert.deepEqual(bounded(`echo x > out/${`${READ_OUT}-`.repeat(1000)}.txt`, "answer 4, past the bound"), ["log.mutate redirect-protected", GIT_BESIDE, "files.write.workspace redirect-write"]);
 });
@@ -493,7 +488,7 @@ test("cost: review-b's shapes on b085cd91 (nested defaults, printf and echo bodi
     bounded(`${P}echo x > "$(echo '${"${".repeat(n)}')"`, `echo of unclosed \${, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf %s '${"${".repeat(n)}')"`, `printf %s of unclosed \${, n=${String(n)}`);
   }
-  // codex on ef0531c0: a long spec and many words, the format read once per word.
+  // A long spec and many words, the format read once per word.
   for (const n of [20000, 200000]) {
     bounded(`${P}echo x > "$(printf '%${"0".repeat(n)}.0s'${" a".repeat(n)})"`, `printf %0..0.0s of many words, n=${String(n)}`);
   }
@@ -546,27 +541,27 @@ test("cost: review-b's M2 on 2f4100fc, brace groups beside outputs to 1 MB, is b
   const word = `${P}echo x > ${unit.repeat(n)}`;
   nearControl(word, noOutputs(word), "brace groups and outputs, one word, 1 MB");
   // A default word's control is a literal wrapper of the same length, so it
-  // skips the default-word reader as well as the outputs (codex on 03eaaae6).
+  // skips the default-word reader as well as the outputs.
   const literalWrap = (body: string): string => `${P}echo x > zzzzz${noOutputs(body)}z`;
   const inDefault = `${P}echo x > \${a:-${unit.repeat(n)}}`;
   nearControl(inDefault, literalWrap(unit.repeat(n)), "the same in a default word, 1 MB");
   const groups = `${P}echo x > \${a:-${"{a,b}".repeat(200000)}}`;
   nearControl(groups, `${P}echo x > zzzzz${"{a,b}".repeat(200000)}z`, "brace groups in a default word, 1 MB");
-  // codex on 1d42d749: groups of one alternative add steps but no words
+  // Groups of one alternative add steps but no words
   // (96 CPU s at 220 KB before the step bound; main 2.5).
   bounded(`${P}echo x > ${"{a..a}$(pwd)".repeat(2000)}`, "one-alternative ranges beside outputs, n=2000");
   const ranges = `${P}echo x > ${"{a..a}$(pwd)".repeat(20000)}`;
   nearControl(ranges, noOutputs(ranges), "one-alternative ranges beside outputs, n=20000");
   const rangesInDefault = `${P}echo x > \${a:-${"{1..1}$(pwd)".repeat(10000)}}`;
   nearControl(rangesInDefault, literalWrap("{1..1}$(pwd)".repeat(10000)), "the same in a default word, n=10000");
-  // review-b's M3 on 689d4f88: a printed glob was read by the unbounded
+  // At 689d4f88 a printed glob was read by the unbounded
   // reader. Spelled with escapes, so main's own body check skips it: 0.11 CPU s
   // at 20,000 groups, 19 unbounded.
   for (const n of [5000, 20000]) {
     bounded(`${P}echo x > "$(printf '${"\\x7ba..a\\x7d".repeat(n)}*')"`, `a printed glob of one-alternative groups, n=${String(n)}`);
   }
-  // (Build-6 round two, L62568: the output may hold a `/`, so the word may
-  // also be `.g…/hooks/…t/config`; that class rides beside the `.git` one.)
+  // (The output may hold a `/`, so the word may also be `.g…/hooks/…t/config`;
+  // that class rides beside the `.git` one.)
   assert.deepEqual(pure("echo x >> .g{i..i}$(pwd)t/config"), ["policy.core redirect-protected", DIR_WRITE, "policy.edit redirect-protected", "vcs.history.rewrite redirect-protected"]);
   // The step bound: 63 groups of one alternative finish, 64 count; in a word
   // an outputs' join reads, and in a word a default rewrites (bash 3.2 reads
@@ -588,8 +583,8 @@ test("cost: the bounded readers answer as before under their bounds", () => {
   assert.deepEqual(pure(nest(32, ".git")), [DIR_WRITE]);
   // Past the depth the GLOB-WRITE reading of a write target's `${…}` defaults
   // (22 Nov 2026) fails closed too, to the unknown answer: `log.mutate`,
-  // `policy.core` and every other guarded name's class, each judged (#682's
-  // cap rule; review-b N1 at bcb1be08; build-1's M2 at 64c43399).
+  // `policy.core` and every other guarded name's class, each judged
+  // (#682's cap rule).
   assert.deepEqual(pure(nest(33, "out")), [
     "log.mutate redirect-protected",
     "vcs.history.rewrite git-dir-write",
@@ -659,12 +654,12 @@ test("cost: the gate follow-up's readers (zsh forms, printf modifiers and words)
     bounded(`${P}echo x > "$(printf %s${" $V".repeat(n)})"`, `many words that may split, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf %.4${"l".repeat(n * 10)}s .gitfoo)"`, `a run of length modifiers, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf %${"0".repeat(n * 10)}${"l".repeat(n * 10)}.)"`, `zeros then length modifiers and no conversion, n=${String(n)}`);
-    // Codex's SOURCE HOLD on 101630f2: four readings of path-named printers,
+    // Four readings of path-named printers,
     // a stray `%` beside many `%%`, and many `\c`.
     bounded(`${P}echo x > "$(${"/usr/bin/printf x; ".repeat(n)}printf it)"`, `many printers named by path, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf '${"%%".repeat(n * 10)}%')"`, `many %% then a stray %, n=${String(n)}`);
     bounded(`${P}echo x > "$(printf %b${" '\\cX'".repeat(n)})"`, `many words with \\c, n=${String(n)}`);
-    // review-b's read of #683: many `printf -v` segments, and printers by other paths.
+    // Many `printf -v` segments, and printers by other paths.
     bounded(`${P}${"printf -v d %s x; ".repeat(n)}echo x > "$d"`, `many printf -v segments, n=${String(n)}`);
     bounded(`${P}echo x > "$(${"/usr/bin//printf x; ".repeat(n)}printf it)"`, `many printers by other paths, n=${String(n)}`);
   }
@@ -675,8 +670,7 @@ test("cost: a word of many glob segments is read in one pass (security review of
   // Copying each prefix per segment took 11 CPU s for the second. #686's
   // reader judges such a word past its caps as unknown: the log, the gate's
   // organs and every other guarded name's class, each judged (#682's cap
-  // rule; review-b N1 at bcb1be08; build-1's M2 at 64c43399), with main's
-  // class for the word beside them.
+  // rule), with main's class for the word beside them.
   const LOG = "log.mutate redirect-protected";
   const CORE = "policy.core redirect-protected";
   const EDIT = "policy.edit redirect-protected";
@@ -691,9 +685,8 @@ test("cost: a word of many glob segments is read in one pass (security review of
 test("cost: a word past either glob cap keeps the stricter class it has on its own (codex on bcb1be08)", () => {
   // An explicit log path stays log.mutate past a cap; at bcb1be08 each was
   // demoted to policy.core. Past a cap a word is unknown: the log, the gate's
-  // organs and every other guarded name's class, each judged beside the
-  // word's own classes (review-b N1 at bcb1be08; build-1's M2 at 64c43399): a
-  // policy may hold log.mutate looser than policy.core.
+  // organs and every other guarded name's class, each judged beside the word's
+  // own classes: a policy may hold log.mutate looser than policy.core.
   const LOG = "log.mutate redirect-protected";
   const CORE = "policy.core redirect-protected";
   const EDIT = "policy.edit redirect-protected";
@@ -704,7 +697,7 @@ test("cost: a word past either glob cap keeps the stricter class it has on its o
   assert.deepEqual(pure(`echo x > .approval/log/${"b*/".repeat(65)}x`), [LOG, CORE, EDIT, CRON]);
   assert.deepEqual(pure("echo x > {.approval/log,build}/*/*"), [LOG, CORE, EDIT, CRON]);
   // A plain path past either cap: the log and the organs, beside main's
-  // workspace write (lead ruling L61926).
+  // workspace write.
   assert.deepEqual(pure(`echo x > build/${"b*/".repeat(65)}x`), [LOG, CORE, EDIT, CRON, WORKSPACE]);
   assert.deepEqual(pure(`echo x > build/${"b*/".repeat(64)}x`), [LOG, CORE, EDIT, CRON, WORKSPACE]);
   // Under the caps every class a candidate names is judged: `build/*/*` may be
@@ -735,12 +728,12 @@ test("cost: a command with a line continuation is classified once, not again as 
 });
 
 test("cost: a word the zsh option reading changes, repeated, is landed on the disk once (review-b's M3 and S1 at 3774fdd4)", () => {
-  // Every command is read as zsh reads it under extendedglob and braceccl
-  // too (the lead's ruling L61492), and each reading landed each word on the
-  // disk again: through the real hook at 3774fdd4, `grep -r ^import` x n took
-  // 107 CPU s at 80 KB (main 6) and `cat ~/.hermes/(#a1)auth.json` x n 82 s at
-  // 320 KB (main 0.3). In process, 40 KB of the first took 14 s there. Now a
-  // landing is kept for the call and a word judged once per segment.
+  // Every command is read as zsh reads it under extendedglob and braceccl too,
+  // and each reading landed each word on the disk again: through the real hook
+  // at 3774fdd4, `grep -r ^import` x n took 107 CPU s at 80 KB (main 6) and
+  // `cat ~/.hermes/(#a1)auth.json` x n 82 s at 320 KB (main 0.3). In process,
+  // 40 KB of the first took 14 s there. Now a landing is kept for the call and
+  // a word judged once per segment.
   const dir = join(scratch, "m3-words");
   mkdirSync(join(dir, "src"), { recursive: true });
   for (let at = 0; at < 40; at += 1) writeFileSync(join(dir, `f${String(at)}.txt`), "x\n");

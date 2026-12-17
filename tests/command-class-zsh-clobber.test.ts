@@ -9,7 +9,7 @@
  * write. Neither reading holds for both shells, so the form is refused
  * `unparseable`, and the refusal names what to write instead.
  *
- * Lead ruling L62319 (GLOB-WRITE, which keeps L61206): where the word after
+ * Under GLOB-WRITE, where the word after
  * the operator is the file zsh writes, the classifier READS it there, and the
  * file bash writes rides beside. The forms zsh reads otherwise keep the
  * refusal: inside a `bash -c` or `sh -c` script, a two-digit descriptor, and
@@ -196,9 +196,9 @@ test("zsh clobber: the hook does not allow the line where a workspace write runs
   // The control: an ordinary workspace write is allowed under this policy.
   assert.equal(verdict(dir, "echo x > notes.txt", "t-control").permission, "allow");
 
-  // Lead ruling L62319: each is read at the policy file zsh writes, so the
-  // line is judged as `policy.core` (manual here; the 1s wait ends in a
-  // deny), and `echo x &>! APPROVAL.md` is refused as main refuses it.
+  // Each is read at the policy file zsh writes, so the line is judged as
+  // `policy.core` (manual here; the 1s wait ends in a deny), and
+  // `echo x &>! APPROVAL.md` is refused as main refuses it.
   let n = 0;
   for (const command of ["echo x >! APPROVAL.md", "echo x >>! APPROVAL.md", "echo x >&! APPROVAL.md", "echo x >!APPROVAL.md", "echo x &>! APPROVAL.md"]) {
     n += 1;
@@ -229,9 +229,9 @@ test(
   { skip: hasZsh && hasBash ? false : "zsh or bash is not installed here, so the premise is not run" },
   () => {
     let n = 0;
-    // Each zsh-only form: the two shells write DIFFERENT files. Lead ruling
-    // L62319: zsh's is read and bash's rides beside (both workspace files
-    // here); `&>! f` is refused as main refuses it.
+    // Each zsh-only form: the two shells write DIFFERENT files; zsh's is read
+    // and bash's rides beside (both workspace files here); `&>! f` is refused
+    // as main refuses it.
     for (const [command, bashFile] of [
       ["echo z >! f", "!"],
       ["echo z >>! f", "!"],

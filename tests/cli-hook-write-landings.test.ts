@@ -64,7 +64,7 @@ after(() => {
 // HOME is a fixture folder: nothing here reads or writes the real one.
 const home = join(base, "home");
 process.env["HOME"] = home;
-// The seats that run this suite set CLAUDE_CONFIG_DIR to a real config folder:
+// Some sessions that run this suite set CLAUDE_CONFIG_DIR to a real config folder:
 // a test that inherited it would judge (and read) the real one. Each case
 // below that needs it sets it, and puts it back (S2).
 delete process.env["CLAUDE_CONFIG_DIR"];
@@ -557,7 +557,7 @@ test("a segment that reports several protected classes keeps them all, and a gua
 });
 
 // ---------------------------------------------------------------------------
-// 5. The snapshot rule (codex, CLAIMS L61466)
+// 5. The snapshot rule
 // ---------------------------------------------------------------------------
 
 test("a landing an earlier segment may change is not read from the disk", () => {
@@ -601,7 +601,7 @@ test("opted in: an out-of-scope write is files.write.out_of_scope, beside its ow
 });
 
 /**
- * Decision A is not built (coordinator, 23 Nov): under EVERY policy, opted in
+ * Decision A is not built: under EVERY policy, opted in
  * or not, each segment main gave stays exactly as main gave it, and a row main
  * already tightens to `files.delete.*` takes no out-of-scope entry beside it.
  * These are the lines the old decision A lightened or was asked to keep: each
@@ -674,7 +674,7 @@ test("opted in: a row main tightens to files.delete.out_of_scope stays exactly a
   // The guarded minimum is still added beside a delete row (point 5).
   assert.ok(see("cp a /etc/hosts", scope).classes.includes(GUARDED));
   assert.ok(see("cp a ~/.zshrc", scope).classes.includes(GUARDED));
-  // `cp a ../x` and `echo x > ../x` therefore still differ: a decision for the lead.
+  // `cp a ../x` and `echo x > ../x` therefore still differ: an open decision.
   assert.ok(!see("cp a ../x", scope).classes.includes(OUT));
   assert.ok(see("echo x > ../x", scope).classes.includes(OUT));
 });
@@ -729,7 +729,7 @@ test("a variable spliced inside a guarded name is read where the line sets it, a
     // `.gi$x/config` with x empty is `.gi/config`, which is no git directory:
     // no guarded entry. The spliced reading does not follow the line's
     // assignments, so `$x` may be `t` and `.git/config`'s class rides beside
-    // the workspace write (lead ruling L62568; stricter, nothing main gave lost).
+    // the workspace write (stricter, nothing main gave lost).
     const plain = see("x=; echo x >> .gi$x/config", scope, repo);
     assert.ok(!plain.classes.includes(GUARDED) && plain.classes.includes("files.write.workspace"), JSON.stringify(plain.segments));
     assert.ok(plain.classes.includes("vcs.history.rewrite"), JSON.stringify(plain.segments));
@@ -1243,7 +1243,7 @@ test("the open window treats files.write.guarded as a manual class: decision E",
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 1: Claude Code's config folders (lead, CLAIMS L62289)
+// S2, part 1: Claude Code's config folders
 // ---------------------------------------------------------------------------
 
 /** Run `body` with CLAUDE_CONFIG_DIR set (or deleted, for `undefined`) in this process, then put it back. */
@@ -1418,7 +1418,7 @@ test("S2.1 through the real hook: Bash and the file tools onto a config folder a
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 2: the hook scripts the live settings name (lead, CLAIMS L62289)
+// S2, part 2: the hook scripts the live settings name
 // ---------------------------------------------------------------------------
 
 /** Run `body` with HOME (and CLAUDE_CONFIG_DIR) set in this process, then put both back. */
@@ -1613,8 +1613,7 @@ test("S2.2 through the real hook: Bash and the file tools onto a named hook scri
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 2 fold: ancestors, the project folders, relative words (seat
-// ruling on the review of e2a76e15)
+// S2, part 2 fold: ancestors, the project folders, relative words
 // ---------------------------------------------------------------------------
 
 /** Run `body` with CLAUDE_PROJECT_DIR set (or deleted) in this process, then put it back. */
@@ -1719,7 +1718,7 @@ test("S2.2 fold through the real hook: CLAUDE_PROJECT_DIR's settings, a relative
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 3: the list gaps (lead, N3)
+// S2, part 3: the list gaps
 // ---------------------------------------------------------------------------
 
 test("S2.3 Bash: npm's config, login files, user services, shims, cargo's bin and .git/config are guarded; main's own class stays", () => {
@@ -1783,10 +1782,10 @@ test("S2.2 fold parity: a move or delete whose word cannot be read, placed or tr
   // The ancestor check only ever ADDS a guarded entry, and only for a word it
   // can place; where it cannot, the answer is what the guarded-list judgement
   // gave before S2 (read with the same settings at bceddb81). The two that
-  // stay unguarded are known gaps for the lead: `rm -rf $X` and a delete
-  // through a link the same line makes. A delete after a cd the hook cannot
-  // follow was the third; since review-b's M4 on #715 its relative word is
-  // guarded as unreadable, as a relative write there is.
+  // stay unguarded are known gaps: `rm -rf $X` and a delete through a link
+  // the same line makes. A delete after a cd the hook cannot follow was the
+  // third; since #715 its relative word is guarded as unreadable, as a
+  // relative write there is.
   const h = freshHome({ "settings.json": JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "python3 ~/tools/hooks/guard.py" }] }] } }) });
   mkdirSync(join(h, "tools", "hooks"), { recursive: true });
   writeFileSync(join(h, "tools", "hooks", "guard.py"), "#\n", "utf8");
@@ -1809,11 +1808,11 @@ test("S2.2 fold parity: a move or delete whose word cannot be read, placed or tr
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 4: zsh's `=name` (lead, N1)
+// S2, part 4: zsh's `=name`
 // ---------------------------------------------------------------------------
 
 test("S2.4 Bash: an unquoted =name redirect or write target is unreadable; '=x', =, == and a=b are not that form", () => {
-  // The seat ruled the form fails closed whatever follows the `=` (lab: zsh -f wrote bin/tool for =tool, ="tool" and =\tool).
+  // The form fails closed whatever follows the `=` (lab: zsh -f wrote bin/tool for =tool, ="tool" and =\tool).
   for (const command of ["echo x > =mytool", "echo x >> =node", "cp a =mytool", "tee =python3 < a", "touch =x.y", "echo x 2> =_t", "echo x > =g++", "echo x > =my-tool", 'echo x > ="tool"', "echo x > =\\tool", "echo x > =$X", "echo x > ={a,b}", "cp a =-x"]) {
     const seen = see(command);
     assert.equal(seen.ok, true, command);
@@ -1842,7 +1841,7 @@ test("S2.4 through the real hook: echo x > =mytool is denied under a policy that
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 5: `~` in a file tool's path (lead, N2)
+// S2, part 5: `~` in a file tool's path
 // ---------------------------------------------------------------------------
 
 test("S2.5 through the real hook: a file tool's ~/ path is also read with HOME expanded, and the stricter answer stands", () => {
@@ -1890,8 +1889,8 @@ test("S2.2: a quoted word and a word through a symlink name the script as given 
 
 test("zsh clobber: >!, >>!, >&! and 2>! are read at zsh's target (#686), and that target meets the write pass", () => {
   mkdirSync(join(home, ".claude-x"), { recursive: true });
-  // The lead's first read named this hole (S1): `>!` writes the word after
-  // it, and the write pass must judge that word. Main's own classes stay, first.
+  // `>!` writes the word after it, and the write pass must judge that word.
+  // Main's own classes stay, first.
   for (const [command, mainClass] of [
     ["echo x >! ~/.zshrc", WORKSPACE],
     ["echo x >>! ~/.ssh/authorized_keys", WORKSPACE],
@@ -1937,8 +1936,8 @@ test("zsh clobber through the real hook: echo x >! ~/.zshrc is denied where the 
 });
 
 test("main's entries beside a raise (#686) are all kept, and the write pass's entry lands on its own segment", () => {
-  // #686 joins main's class beside every raise (lead ruling L61926), so the
-  // classifier's list holds more entries than the line has segments, and not
+  // #686 joins main's class beside every raise, so the classifier's list
+  // holds more entries than the line has segments, and not
   // in segment order. The write pass places its entries by its own segment
   // positions, so none of the classifier's is lost and its own lands on the
   // segment that writes the guarded place.
@@ -2166,7 +2165,7 @@ test("the call's disk memo answers as the disk does: realpath through links and 
       }
       assert.equal(link, want, `lstat ${path}`);
       // The git-directory pass's reads of the same path, kept with their
-      // error code (build-5, the unclosed-`[` cost line): one lstat answers
+      // error code (the unclosed-`[` cost line): one lstat answers
       // both readers.
       assert.deepEqual(memo.entry(path), readPathEntry(path), `entry ${path} (round ${String(round)})`);
     }
@@ -2205,7 +2204,7 @@ test("the call's memo of where a spelling lands is per spelling: two folders' `k
 });
 
 // ---------------------------------------------------------------------------
-// Lead ruling L62656: a plain chmod changes metadata only
+// A plain chmod changes metadata only
 // ---------------------------------------------------------------------------
 
 /** The landing entries of a line: [class, rule] for each the write pass added. */
@@ -2217,7 +2216,7 @@ test("lead ruling L62656: a plain chmod's unread operand keeps main's class in t
   mkdirSync(join(ws, ".git", "hooks"), { recursive: true });
   mkdirSync(join(ws, ".claude"), { recursive: true });
   mkdirSync(join(home, ".claude", "hooks"), { recursive: true });
-  // Main's test (cli-glob-listing, L62435): each is allowed on main, and the
+  // Main's test (cli-glob-listing): each is allowed on main, and the
   // pass adds nothing to it. Shape (a), one plain parameter; shape (b), a
   // literal prefix judged as a tree and one plain parameter. A folder that is
   // no checkout (a tree at a checkout is guarded, so `./$NAME` there is not
@@ -2292,7 +2291,7 @@ test("lead ruling L62656: a plain chmod's unread operand keeps main's class in t
   }
   // A redirect onto an unread word writes its content: unreadable, as before.
   assert.deepEqual(landingEntries(see("chmod +x $X > $X")), [[GUARDED, "write-unreadable"]]);
-  // A chmod that is or may become recursive stays strict (L62511 S-D): any
+  // A chmod that is or may become recursive stays strict: any
   // spelling of -R, an unknown long option (`--rec`, an abbreviation GNU's
   // getopt takes), and any word before the mode the text cannot read, a
   // variable the line sets to -R included.

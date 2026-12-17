@@ -111,7 +111,7 @@ test("S1: a glob or brace target that .git matches is git-dir-write, any letter 
   }
   // GLOB-WRITE (22 Nov 2026): `.g*` also matches `.grok`, whose `hooks/` is the
   // Grok hook organ, so the stricter `policy.core` answers this one.
-  // The `.git` reader's class rides beside it (review-b S1: no class is taken away).
+  // The `.git` reader's class rides beside it (no class is taken away).
   assert.deepEqual(pure("tee -a sub/.g*/hooks/pre-push"), ["policy.core protected-path", "vcs.history.rewrite git-dir-write"]);
 });
 
@@ -123,8 +123,7 @@ test("S1: ordinary glob and brace lines do not move", () => {
   // `*` and `?` never match a leading dot by default, as the shell's expansion requires.
   assert.deepEqual(pure("cd * && echo x > f"), [READ_SHELL, "files.write.workspace redirect-write"]);
   // A WRITE target's leading `?` may, under dotglob or globdots set in a
-  // profile (lead ruling, CLAIMS L61492 and L61497): `.git/config`.
-  // Main's class rides beside the raise (lead ruling L61926).
+  // profile: `.git/config`. Main's class rides beside the raise.
   assert.deepEqual(pure("echo x > ?git/config"), [DIR_WRITE, "files.write.workspace redirect-write"]);
   assert.deepEqual(pure("rm -f .*.swp"), ["files.delete.out_of_scope rm-unreadable-path"]);
   // A `?` beside a `-` (a URL's query) is an ordinary pattern, never an error read as a match.
@@ -153,9 +152,9 @@ test("S1 hook: a pattern is expanded on disk and each match walked; one it canno
   try {
     // A SURE target that cannot be expanded is judged the strict way; a
     // possible one (a header value) by its text, which names no .git.
-    // Main's write segment rides beside the raise (lead ruling L61926), and
-    // the disk pass's entry is shown in its place too: two entries. The write
-    // pass adds its unreadable entry beside them (design v4).
+    // Main's write segment rides beside the raise, and the disk pass's entry
+    // is shown in its place too: two entries. The write pass adds its
+    // unreadable entry beside them (design v4).
     assert.deepEqual(hook("echo x > locked/*/config", repo), [DIR_WRITE, DIR_WRITE, UNREADABLE]);
     assert.deepEqual(hook("echo x > locked/*/.g?t/config", repo), [DIR_WRITE, UNREADABLE]);
     assert.ok(!hook("wget --header=locked/*/x https://example.invalid/x", repo).includes(DIR_WRITE));

@@ -144,10 +144,9 @@ test("rule 1: forms that were already strict stay so", () => {
 // ---------------------------------------------------------------------------
 
 test("rule 2: literal text and a substitution's output that join into .git name it", () => {
-  // Build-6 round two (lead rulings L62542 and L62568): an output is an unread
-  // part, any text with a `/` in it, and the word asks the class of every
-  // guarded path it could be. `$(printf .gi)t/config` may be
-  // `.claude/hooks/…t/config`; `.$(echo g)it/config` may be
+  // An output is an unread part, any text with a `/` in it, and the word
+  // asks the class of every guarded path it could be. `$(printf .gi)t/config`
+  // may be `.claude/hooks/…t/config`; `.$(echo g)it/config` may be
   // `.approval/log/…it/config`; `cd $(printf .gi)t` may enter
   // `.approval/vault`, a credential read as `cd .approval/vault` is. Those
   // classes ride beside the `.git` reader's, which is unmoved.
@@ -168,8 +167,8 @@ test("rule 2: literal text and a substitution's output that join into .git name 
   // GLOB-WRITE (22 Nov 2026): an output beside a glob construct may hold a
   // `/` and so name any directory, the approval log's among them: the stricter
   // `log.mutate` answers before the `.git` reader.
-  // Every class such a pattern may name is judged too (#682's reader; review-b
-  // N1 at bcb1be08), beside the spliced reading's (merge of #682 and #709).
+  // Every class such a pattern may name is judged too (#682's reader), beside
+  // the spliced reading's (merge of #682 and #709).
   assert.deepEqual(pure("echo x >> .g$(printf i)?/config"), [
     "log.mutate redirect-protected",
     DIR_WRITE,
@@ -180,7 +179,7 @@ test("rule 2: literal text and a substitution's output that join into .git name 
   ]);
   assert.deepEqual(pure("echo x >> .g{x,$(printf it)}/config"), ["policy.core redirect-protected", DIR_WRITE, "policy.edit redirect-protected", "vcs.history.rewrite redirect-protected"]);
   // git's own write option, and a script a shell wrapper runs.
-  // build-2's output-file options: git's --output is judged with every class
+  // Output-file options: git's --output is judged with every class
   // the guarded paths it could be take, as its redirection twin above is.
   assert.deepEqual(pure("git log --output=.g$(printf it)/config"), ["policy.core protected-path", DIR_WRITE, "policy.edit protected-path", "vcs.history.rewrite protected-path"]);
   assert.deepEqual(pure("bash -lc 'cd $(printf .gi)t && echo x >> config'"), ["account.credential credential-path", DIR_WRITE, READ_SHELL]);
@@ -363,8 +362,8 @@ test("security review a: every ANSI-C piece of a word is decoded and joined, quo
 test("security review b: quotes are tracked, and a quote that does not close is the strict side", () => {
   // `$'` inside single quotes is text the shell leaves as written.
   assert.deepEqual(pure("echo '$'\"'\"'\\x2egit' > \"$D\""), [REDIRECT]);
-  // `\'` inside `$'…'` is a quote character (lead ruling L62542: the lexer
-  // reads it as the shell does), so the `'` after the string opens a quote that
+  // `\'` inside `$'…'` is a quote character (the lexer reads it as the shell
+  // does), so the `'` after the string opens a quote that
   // never closes: bash 3.2 and zsh 5.9 refuse the line (lab), and so does the
   // classifier. It was a `.git` write while the lexer ended the string there.
   assert.deepEqual(pure("echo $'x\\'' ' > \"$D\""), ["refused unparseable"]);
@@ -514,10 +513,10 @@ test("security review of the precision fold: printed globs, and a NUL read three
   ]) {
     assert.ok(pure(line).includes(DIR_WRITE), line);
   }
-  // codex's SOURCE HOLD on 09a3acd7: %b's precision cuts before the NULs go.
+  // %b's precision cuts before the NULs go.
   assert.ok(pure(`echo x > "$(printf '%.5b' '.g\\0itX')/config"`).includes(DIR_WRITE));
   assert.deepEqual(pure(`echo x > "$(printf '%.6b' '.g\\0itX')/config"`), [REDIRECT]);
-  // codex's SOURCE HOLD on fc846a73: printf's precision counts bytes.
+  // printf's precision counts bytes.
   assert.ok(pure(`echo x > "$(printf '%.7s' 'é/.gitfoo')/config"`).includes(DIR_WRITE));
   assert.ok(pure(`echo x > "$(printf '%.7b' 'é/.gitfoo')/config"`).includes(DIR_WRITE));
   assert.deepEqual(pure(`echo x > "$(printf '%s' 'é/.gitfoo')/config"`), [REDIRECT]);
@@ -529,8 +528,8 @@ test("security review of the precision fold: printed globs, and a NUL read three
 });
 
 // ---------------------------------------------------------------------------
-// #680's gate (claude-lead@2): M2, M3, and the three planted faults no test
-// killed (N2), folded with the coarse rules of the fifth security review.
+// #680's gate: M2, M3, and the three planted faults no test killed (N2),
+// folded with the coarse rules of the fifth security review.
 // Each case's shell truth was taken in bash 3.2 and zsh in a temp dir
 // holding an empty .git.
 // ---------------------------------------------------------------------------
@@ -555,9 +554,9 @@ test("gate M2: printf is read only with a literal format of %s, %b, %c and %d", 
   ]) {
     assert.ok(pure(line).includes(DIR_WRITE), line);
   }
-  // Build-6 round two (L62542): `%.${N}s` may be `%.x/.approval/keys`, a
-  // credential printf reads as main reads `printf %s .approval/env`, and a
-  // substitution that reads one is refused.
+  // `%.${N}s` may be `%.x/.approval/keys`, a credential printf reads as main
+  // reads `printf %s .approval/env`, and a substitution that reads one is
+  // refused.
   assert.deepEqual(pure('echo x > "$(printf "%.${N}s" .gitfoo)/config"'), ["refused opaque"]);
   // Literal formats of %s, %b, %c and %d with literal words keep their reading.
   assert.deepEqual(pure(`echo x > "$(printf '%s-%s' a b).txt"`), [REDIRECT]);
@@ -576,7 +575,7 @@ test("gate M2: printf and echo named by the system's path are read as printf and
     assert.deepEqual(pure(line), [DIR_WRITE], line);
   }
   // A program by any other path named printf may be the system's own: what
-  // it prints counts (review-b's read of #683, M1).
+  // it prints counts.
   assert.deepEqual(pure('echo x > "$(./printf %.4s .gitfoo)/config"'), [DIR_WRITE]);
   assert.deepEqual(pure('echo x > "$(/usr/bin/printf %s out)/report.txt"'), [REDIRECT]);
 });
@@ -624,11 +623,11 @@ test("gate M3: zsh subscripts and modifiers count", () => {
     // GLOB-WRITE: bash reads an UNQUOTED `[...]` after a parameter as a glob
     // beside an unknown value, which may name a guarded path, so that pattern
     // rides beside the git-dir write; in double quotes it is text.
-    // (Build-6 round two, L62568: the unread value beside the pattern may
-    // hold a `/`, and every guarded class it may reach rides beside.)
+    // (The unread value beside the pattern may hold a `/`, and every guarded
+    // class it may reach rides beside.)
     const globbed = /\$\w+\[/u.test(line) && !line.includes('"');
-    // Every class that pattern may name is judged (#682's reader; review-b N1
-    // at bcb1be08), and the spliced reading's beside it (#709).
+    // Every class that pattern may name is judged (#682's reader), and the
+    // spliced reading's beside it (#709).
     const SPLICED_BESIDE = ["policy.core redirect-protected", "cron.manage redirect-protected", "policy.edit redirect-protected", "vcs.history.rewrite redirect-protected"];
     assert.deepEqual(pure(line), globbed ? [ASSIGNMENT, "log.mutate redirect-protected", DIR_WRITE, ...SPLICED_BESIDE] : [ASSIGNMENT, DIR_WRITE], line);
   }
@@ -672,7 +671,7 @@ test("hook: the gate's spellings in a checkout", { skip }, () => {
 
 test("gate N2 (m11): an ANSI-C string ends at a NUL past the near reader's reach", () => {
   // Past the near reader's five characters, only the NUL end reads it.
-  // (Build-6, reviews of the M1 fix: zsh ends the path at the NUL and writes
+  // (zsh ends the path at the NUL and writes
   // `.g`, a workspace file, read beside bash's `.git/config`.)
   assert.deepEqual(pure(`echo x > $'.g\\0junk'""""""""it/config`), [DIR_WRITE, REDIRECT]);
 });

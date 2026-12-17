@@ -338,7 +338,7 @@ test("(l) a no-rule segment that names a protected path or a credential keeps th
     "railway up APPROVAL.md",
     "railway up --config=.approval/log/events.jsonl",
     "railway up .approval/env",
-    // F-12 fold (review-b N2): APFS is case-insensitive.
+    // F-12 fold: APFS is case-insensitive.
     `${UNCLASSIFIED} >> approval.md`,
     `${UNCLASSIFIED} > Approval.MD`,
     "frobnicate approvals.md",
@@ -384,7 +384,7 @@ test("(n) the abstain is believed only of the bytes attested: an edit between th
   assert.notEqual(back, null);
   // No file at all to read back.
   assert.notEqual(abstainPolicyRefusal(loaded, null, read.records), null);
-  // F-12 fold (review-b S2, mutant attest-skip): bytes that PARSE to the
+  // F-12 fold (mutant attest-skip): bytes that PARSE to the
   // attested policy but are not the attested bytes (a prose-only edit outside
   // the yaml block) still refuse, on the attestation half alone.
   const prose = `${attestedText}\nA prose line nobody attested.\n`;
@@ -414,7 +414,7 @@ test("(o) after a cd (or pushd/popd) the no-rule segment keeps the refusal", () 
     "if cd /tmp; then frobnicate y; fi",
     "while popd; do frobnicate; done",
     "! cd - && frobnicate x",
-    // F-12 fold (review-b M2a): a login-shell script runs where the OUTER cd went.
+    // F-12 fold: a login-shell script runs where the OUTER cd went.
     "cd ~/.ssh && bash -c 'frobnicate id_rsa'",
     "cd ~/.aws && bash -c 'frobnicate credentials'",
     "cd ~/.claude-b1 && bash -c 'frobnicate settings.json'",
@@ -425,7 +425,7 @@ test("(o) after a cd (or pushd/popd) the no-rule segment keeps the refusal", () 
     "cd ~/.ssh || bash -c 'frobnicate id_rsa'",
     "cd ~/.ssh && sh -c 'frobnicate id_ed25519'",
     "pushd sub && zsh -c 'frobnicate x'",
-    // F-12 fold (review-b M2b): zsh's chdir is cd.
+    // F-12 fold: zsh's chdir is cd.
     "chdir Library; frobnicate x",
     "chdir private; frobnicate odin-token",
   ]) {
@@ -539,7 +539,7 @@ test("(w) a cwd inside a dot-directory, a protected path or a credential home ke
 });
 
 /**
- * F-12 fold (review-b M1, laundering): a classified command behind a word the
+ * F-12 fold (laundering): a classified command behind a word the
  * table does not know is not a no-rule segment. Every later word is read as a
  * command (and a quoted word as the script a runner may hand to a shell); any
  * answer other than "no rule" keeps today's deny.

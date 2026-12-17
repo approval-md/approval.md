@@ -2322,13 +2322,13 @@ function resolvedPath(candidate: string): string | null {
 
 /**
  * The path as the volume itself stores it (`realpathSync.native`, the
- * kernel's `realpath(3)`), or `null` where it does not resolve. Plan's VERDICT
- * L67762 on #730, the lead's ruling L67764: the gate test compares paths the
- * way the volume does. The volume is asked, path by path, not guessed from the
- * platform: where it folds letter case or Unicode form (APFS and HFS+ by
- * default) it answers `/Users/carter/private/x` and `/users/CARTER/Private/x`
- * with the one name it holds; where it does not (ext4, a case-sensitive APFS)
- * another spelling is another entry, or none, and nothing is folded.
+ * kernel's `realpath(3)`), or `null` where it does not resolve. The gate test
+ * compares paths the way the volume does. The volume is asked, path by path,
+ * not guessed from the platform: where it folds letter case or Unicode form
+ * (APFS and HFS+ by default) it answers `/Users/carter/private/x` and
+ * `/users/CARTER/Private/x` with the one name it holds; where it does not
+ * (ext4, a case-sensitive APFS) another spelling is another entry, or none,
+ * and nothing is folded.
  */
 function diskPath(candidate: string): string | null {
   try {
@@ -2364,15 +2364,15 @@ function isBelow(candidate: string, root: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// A command word holding a slash (finding L67600, lead ruling L67606)
+// A command word holding a slash
 // ---------------------------------------------------------------------------
 
 /**
  * The directories a command word holding a slash may name a listed program
- * from (lead ruling L67606, and the lead's ruling on the set): main's own
- * system-bin list ({@link SYSTEM_BIN_DIRS} in `core/command-class.ts`: `/bin`,
- * `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`) and Homebrew's
- * `/opt/homebrew/bin`. ONE constant: naming another set is an edit here.
+ * from: main's own system-bin list ({@link SYSTEM_BIN_DIRS} in
+ * `core/command-class.ts`: `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`,
+ * `/usr/local/bin`) and Homebrew's `/opt/homebrew/bin`. ONE constant: naming
+ * another set is an edit here.
  *
  * Homebrew's prefix is writable by the user who installed it on a Mac, so a
  * session running as that user can place a file there; the rule trusts it
@@ -2397,11 +2397,11 @@ const SYSTEM_PROGRAM_CELLARS: readonly string[] = ["/opt/homebrew/Cellar", "/usr
  * Homebrew's keg links, under each prefix {@link SYSTEM_PROGRAM_DIRS} names:
  * `/opt/homebrew/opt/<formula>` is Homebrew's own link to
  * `../Cellar/<formula>/<version>`, so `/opt/homebrew/opt/node/bin/node` is the
- * same file `/opt/homebrew/bin/node` reaches (the lead's ANSWER L67655 (b)). A
- * word spelled exactly `<keg dir>/<formula>/bin/<name>` takes the same
- * real-file test as a word in `/opt/homebrew/bin`: a regular file of the same
- * name (or the alias row) in a Cellar `<formula>/<version>/bin/`, never one
- * under `lib/`, `lib/node_modules` or `share/`. The spelled directory is
+ * same file `/opt/homebrew/bin/node` reaches. A word spelled exactly
+ * `<keg dir>/<formula>/bin/<name>` takes the same real-file test as a word in
+ * `/opt/homebrew/bin`: a regular file of the same name (or the alias row) in a
+ * Cellar `<formula>/<version>/bin/`, never one under `lib/`,
+ * `lib/node_modules` or `share/`. The spelled directory is
  * reached through a link in the user-writable prefix, the same trust as
  * `/opt/homebrew/bin`'s own links.
  */
@@ -2581,8 +2581,8 @@ export interface SystemProgramOptions {
 
 /**
  * Is the command word `word` the system program its last path part names
- * (lead ruling L67606, closed by four security reviews of this branch)? Only
- * when all of these hold:
+ * (closed by four security reviews of this branch)? Only when all of these
+ * hold:
  *
  * 1. It is absolute and already in normal form (`word === resolve(word)`: no
  *    `.` or `..` part, no repeated or trailing slash), so every directory the
@@ -3514,8 +3514,8 @@ function expandGlobPathOnDisk(path: string): string[] | null {
   let current: string[] = [sep];
   for (const component of components) {
     const next: string[] = [];
-    // Compiled once for every base it is listed in (review-b's M1 on
-    // 8c91e702: a big class compiled once per base, up to 256 of them).
+    // Compiled once for every base it is listed in (a big class compiled once
+    // per base, up to 256 of them).
     const pattern = hasGlobChars(component) ? globPattern(component) : null;
     for (const base of current) {
       if (component === "..") {
@@ -3627,7 +3627,7 @@ export function credentialReadLandings(
 ): Array<{ segment: string; path: string }> {
   const found: Array<{ segment: string; path: string }> = [];
   // Whether a path is a credential read, by path and recursion, for this
-  // call: one name reading, one set of shell options (review-b's M3 at 3774fdd4).
+  // call: one name reading, one set of shell options.
   const landed = new Map<string, boolean>();
   // What is recorded, by segment and then by path. A key joining the two built
   // and hashed the segment's whole text for every path recorded: the square of
@@ -3766,9 +3766,9 @@ export function credentialReadLandings(
             (recursive && (holdsCredentials(canonical) || holdsCredentials(path)))
           );
         });
-      // Review-b's M3 at 3774fdd4: a word this segment already judged, with
-      // the same flags, from the same directories, records what it recorded
-      // then, so it is judged once (`grep -r ^import ^import …`).
+      // A word this segment already judged, with the same flags, from the same
+      // directories, records what it recorded then, so it is judged once
+      // (`grep -r ^import ^import …`).
       const judgedHere = new Set<string>();
       // Fix round 2 (the narrowed M-B rule): is a relative word read under a
       // directory a `CDPATH` lookup may have chosen a credential read? Every
@@ -3906,7 +3906,7 @@ export function credentialReadLandings(
         const key = `${recursive ? 1 : 0}${steeredToo ? 1 : 0}${homeSpelled ? 1 : 0}${word}`;
         if (judgedHere.has(key)) return;
         judgedHere.add(key);
-        // APRV-524 (review-b M1): a word holding the substitution sentinel is
+        // APRV-524: a word holding the substitution sentinel is
         // judged a second time with every sentinel removed. That is how the
         // release before APRV-511 read it, its lexer adding nothing for a
         // `$(…)`: the literal text left, landed, its globs expanded on disk,
@@ -4358,7 +4358,7 @@ export interface WriteScopeContext {
   gateRoot?: string | undefined;
   /**
    * Why the directory the SHELL stands in cannot be placed, where the harness
-   * should have said and did not (build-2, shell-cwd): Claude Code's event
+   * should have said and did not (shell-cwd): Claude Code's event
    * `cwd` absent or relative. A relative write then lands
    * where this hook cannot see, so it is the guarded write; an absolute one
    * is placed as before. Absent: the shell's directory is known.
@@ -4366,7 +4366,7 @@ export interface WriteScopeContext {
   shellCwdUnknown?: string | undefined;
   /**
    * The shell's directory is the event's `cwd`, which may lie in a folder of
-   * the gate (build-2, shell-cwd): a relative word is spelled again from
+   * the gate (shell-cwd): a relative word is spelled again from
    * {@link gateRoot}, as an on-line `cd` is. Absent (a harness that names the
    * directory per call, `hook classify`, a direct caller): the directories
    * the pass is given are its starts, as before.
@@ -4406,11 +4406,11 @@ export const WRITE_GUARDED_RULE = "write-guarded";
 export const WRITE_UNREADABLE_RULE = "write-unreadable";
 /** The rule an entry for a write outside every root reports (opt-in). */
 export const WRITE_OUT_OF_SCOPE_RULE = "write-out-of-scope";
-/** The rule an entry for a resolved spelling's own class reports (review-b, CLAIMS L61530). */
+/** The rule an entry for a resolved spelling's own class reports. */
 export const WRITE_RESOLVED_RULE = "write-resolved-landing";
-/** A delete, move or lock of the gate root, or of a folder that holds a guarded path (review-a's M1 on #730). */
+/** A delete, move or lock of the gate root, or of a folder that holds a guarded path. */
 export const WRITE_GATE_ANCESTOR_RULE = "write-gate-ancestor";
-/** A relative path from a shell outside the gate, judged as its absolute spelling too (review-a's S2 on #730). */
+/** A relative path from a shell outside the gate, judged as its absolute spelling too. */
 export const WRITE_OUTSIDE_TWIN_RULE = "write-outside-twin";
 
 /** Every rule this pass writes, so a caller can tell its entries from the classifier's. */
@@ -4424,8 +4424,8 @@ export const WRITE_LANDING_RULES: readonly string[] = [
 /**
  * The names of this hook's own location variables, in ONE place: the home
  * (`currentHomes`), the Claude Code config folder (`currentConfigDirs`) and
- * the project folder (`currentProjectDirs`). Lead ruling L62656 (the seat's
- * sixth review): a chmod operand reading one is never relaxed.
+ * the project folder (`currentProjectDirs`). A chmod operand reading one is
+ * never relaxed.
  */
 const HOME_NAME = "HOME";
 /**
@@ -4467,13 +4467,12 @@ function agentHomes(env: NodeJS.ProcessEnv): string[] {
 
 /**
  * The Claude Code config folder `CLAUDE_CONFIG_DIR` names in this hook's own
- * environment (lead, CLAIMS L62289, S2). Read where `HOME` is read: the
- * operator sets it, and nothing the agent writes reaches this process's
- * environment. Absent or empty: none. A relative value is joined to this
- * hook process's cwd, as Claude Code (started from that directory) would
- * read it; every value has its `..` collapsed lexically, and the folder is
- * taken both that way and through `realpath` (seat ruling on the review of
- * 8cd41612). A leading `~` is not expanded: nothing expands it in an
+ * environment. Read where `HOME` is read: the operator sets it, and nothing
+ * the agent writes reaches this process's environment. Absent or empty: none.
+ * A relative value is joined to this hook process's cwd, as Claude Code
+ * (started from that directory) would read it; every value has its `..`
+ * collapsed lexically, and the folder is taken both that way and through
+ * `realpath`. A leading `~` is not expanded: nothing expands it in an
  * environment variable, so `~/x` is a folder named `~` under the cwd.
  */
 function currentConfigDirs(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string[] {
@@ -4588,9 +4587,9 @@ function agentHomeUnread(form: string, homes: readonly string[], disk: DiskReads
 /**
  * The project folders whose `.claude/settings*.json` are read, and what
  * `$CLAUDE_PROJECT_DIR` (and a relative word) in a hook command is read
- * against (seat ruling on the review of e2a76e15): the gate root, and
- * `CLAUDE_PROJECT_DIR` from this hook's environment when it is set and
- * absolute (Claude Code sets it for hooks). `..` collapsed lexically.
+ * against: the gate root, and `CLAUDE_PROJECT_DIR` from this hook's
+ * environment when it is set and absolute (Claude Code sets it for hooks).
+ * `..` collapsed lexically.
  */
 function currentProjectDirs(env: NodeJS.ProcessEnv, gateRoot: string | undefined): string[] {
   const out: string[] = [];
@@ -4645,12 +4644,11 @@ const namedHookScriptsMemo = new Map<string, ReadonlySet<string>>();
 export const hookSettingsReads = { count: 0 };
 
 /**
- * Every file a settings file names as a hook command (lead, CLAIMS L62289,
- * S2), as folded path keys, as given and as resolved. The settings read are
- * `settings.json` and `settings.local.json` in `~/.claude`, in the folder
- * `CLAUDE_CONFIG_DIR` names, and in `<project>/.claude` for each project
- * folder (the gate root, and `CLAUDE_PROJECT_DIR` when the hook has it
- * absolute). Lazy: called only
+ * Every file a settings file names as a hook command, as folded path keys, as
+ * given and as resolved. The settings read are `settings.json` and
+ * `settings.local.json` in `~/.claude`, in the folder `CLAUDE_CONFIG_DIR`
+ * names, and in `<project>/.claude` for each project folder (the gate root,
+ * and `CLAUDE_PROJECT_DIR` when the hook has it absolute). Lazy: called only
  * when a landing is judged and is not guarded already, and read at most once
  * per hook process for the same folders. A file over
  * {@link HOOK_SETTINGS_MAX_BYTES}, not a regular file, or not JSON is
@@ -4795,10 +4793,10 @@ export function judgeWriteLanding(
         return { kind: "guarded", rule: WRITE_GUARDED_RULE, path: form, why: `a tree written at ${form} can hold ${entry}, which is on the guarded list` };
       }
     }
-    // S2 (seat ruling on the review of e2a76e15): a tree written at a folder
-    // above a named hook script replaces it. Only a real tree writer
-    // (`tree === true`), not rule A's list words: `git add .` at a project
-    // root whose settings name a script under it stays as it was.
+    // S2: a tree written at a folder above a named hook script replaces it.
+    // Only a real tree writer (`tree === true`), not rule A's list words:
+    // `git add .` at a project root whose settings name a script under it
+    // stays as it was.
     if (tree === true) {
       for (const form of distinct) {
         if (hookScriptAtOrUnder(form, scripts)) {
@@ -4883,11 +4881,10 @@ const CHMOD_PLAIN_LONG_OPTIONS: ReadonlySet<string> = new Set(["--changes", "--s
 
 /**
  * Names the shell sets or gives a meaning, and names that locate a guarded
- * place by convention (lead ruling L62656, the seat's fourth and sixth
- * reviews): a chmod operand that reads one is never relaxed. The hook's own
- * location names ({@link HOOK_LOCATION_NAMES}) and the names this pass reads
- * from its environment ({@link STEERING_NAMES}) come from their own lists;
- * every `BASH*`, `ZSH*`, `COMP*`, `XDG_*` and `GIT_*` name too.
+ * place by convention: a chmod operand that reads one is never relaxed. The
+ * hook's own location names ({@link HOOK_LOCATION_NAMES}) and the names this
+ * pass reads from its environment ({@link STEERING_NAMES}) come from their own
+ * lists; every `BASH*`, `ZSH*`, `COMP*`, `XDG_*` and `GIT_*` name too.
  */
 const SHELL_SPECIAL_NAMES: ReadonlySet<string> = new Set([
   "_", "REPLY", "BASH_REMATCH", "PWD", "OLDPWD", "OPTARG", "OPTIND", "IFS", "PATH", "CDPATH",
@@ -4913,9 +4910,9 @@ function plainLiteralWord(word: string): boolean {
 }
 
 /**
- * The two shapes of an unread chmod operand lead ruling L62656 relaxes, read
- * from the text alone, or `null`: (a) the whole word one plain parameter
- * (`$SCRIPT`, `"$f"`, `$1`); (b) a literal prefix with no expansion
+ * The two relaxed shapes of an unread chmod operand, read from the text
+ * alone, or `null`: (a) the whole word one plain parameter (`$SCRIPT`,
+ * `"$f"`, `$1`); (b) a literal prefix with no expansion
  * character (no `~` either), `/`, and a final segment that is one plain
  * parameter (`scripts/$NAME`, `./$NAME`). Whether it is relaxed is decided
  * in {@link refineWriteLandings} (the line must not set the name; the prefix
@@ -4933,8 +4930,8 @@ export function chmodRelaxedShape(word: string): { name: string; prefix: string 
 }
 
 /**
- * May a chmod take the plain path of lead ruling L62656 (it is not, and
- * cannot become, recursive)? Every word before `--` up to and including the
+ * May a chmod take the plain chmod path (it is not, and cannot become,
+ * recursive)? Every word before `--` up to and including the
  * mode is a plain literal (so `chmod $R 755 $D`, `R=-R; chmod $R 755 $D`,
  * `chmod {-R,-v} 755 $D`, `chmod "$@"` and `chmod -$F x` are not); the
  * options are chmod's own (`-[RcfvhHLP]+`, main's `chmodFiles`) without `R`
@@ -4972,11 +4969,11 @@ const LANDING_PACKAGING_RULES: ReadonlySet<string> = new Set([
 const LANDING_PACKAGING_BINS: ReadonlySet<string> = new Set(["tar", "gunzip", "base64", "openssl", "npm"]);
 
 /**
- * The snapshot rule (codex, CLAIMS L61466), in ONE place: which earlier
- * segments make a later write's landing unreadable when their target is a
- * prefix of, or equal to, that write's path. A landing read from the disk is a
- * snapshot taken before the line runs, so it is not trusted once the same line
- * may have changed a component of the path: `ln -s ~/.ssh ws/link; echo x >
+ * The snapshot rule, in ONE place: which earlier segments make a later write's
+ * landing unreadable when their target is a prefix of, or equal to, that
+ * write's path. A landing read from the disk is a snapshot taken before the
+ * line runs, so it is not trusted once the same line may have changed a
+ * component of the path: `ln -s ~/.ssh ws/link; echo x >
  * ws/link/authorized_keys`, `mv a.d b.d && echo x > b.d/y`. Keys are the kinds
  * of change; a kind set to `false` stops counting.
  */
@@ -5271,8 +5268,8 @@ interface IntoDir {
 }
 
 /**
- * THE tar reader (coordinator, review of 90b809fe, rule B): one strict table,
- * used for both questions, what the segment does and where an extract lands.
+ * THE tar reader (rule B): one strict table, used for both questions, what
+ * the segment does and where an extract lands.
  *
  * Modes: `-x` / `--extract` / `--get` (extract), `-c` / `--create` (create),
  * `-t` / `--list` (list); exactly one. Short flags without a value: `v z j J
@@ -5497,7 +5494,7 @@ export function writeLandingJudgements(): number {
 /**
  * Judge every write a command line makes, and attach what it finds.
  *
- * ## No second option parser (coordinator, review of 90b809fe)
+ * ## No second option parser
  *
  * This pass reads a program's flags ONLY where main's classifier already read
  * them to give its class, and never adds a flag table of its own, because a
@@ -5643,10 +5640,10 @@ export function refineWriteLandings(
     return answer;
   };
   const start = cwds.find((each) => isAbsolute(each)) ?? cwds[0] ?? "/";
-  // Build-2, shell-cwd (review-a's read of #730): where the event names the
-  // shell's directory beside the hook's own, `$PWD` is the shell's, not the
-  // hook's, and this resolver holds one value: unread, so a write through it
-  // is the unreadable one (never lighter than reading the hook's directory).
+  // shell-cwd: where the event names the shell's directory beside the hook's
+  // own, `$PWD` is the shell's, not the hook's, and this resolver holds one
+  // value: unread, so a write through it is the unreadable one (never lighter
+  // than reading the hook's directory).
   const pwdUnknown = scope.spellFromGateRoot === true && new Set(cwds.filter((each) => isAbsolute(each))).size > 1;
   const line = { shapes, vars: lineVariables(shapes), cwd: start, env, pwdUnknown };
   /**
@@ -5665,7 +5662,7 @@ export function refineWriteLandings(
   };
 
   let here = [...new Set(cwds.filter((each) => isAbsolute(each)))];
-  // Build-2, shell-cwd: where the harness should have said where the shell
+  // shell-cwd: where the harness should have said where the shell
   // stands and did not, a relative word lands nowhere this pass can name.
   let cwdUnknown = here.length === 0 || scope.shellCwdUnknown !== undefined;
   /** What earlier segments changed: each path and everything under it. */
@@ -5896,8 +5893,8 @@ export function refineWriteLandings(
 
   /**
    * Classes the RESOLVED spellings of a segment's words earn as plain ones
-   * would (review-b, CLAIMS L61530): `x=; echo x >> .appro${x}val/env` writes
-   * `.approval/env`, so it takes the class `echo x >> .approval/env` takes.
+   * would: `x=; echo x >> .appro${x}val/env` writes `.approval/env`, so it
+   * takes the class `echo x >> .approval/env` takes.
    * Every word the resolver reads to a different spelling, not only the write
    * targets (review of bd1bddc6, point 2): a redirect target as `true >> W`, a
    * `<` source as `true < W`, and an argv word in the binary's own argv with
@@ -5966,9 +5963,9 @@ export function refineWriteLandings(
 
   /**
    * Classes the files a PATTERN word matches on the disk earn as plain
-   * spellings (lead, CLAIMS L61914). In a directory that holds `APPROVAL.md`,
-   * `echo x > *.md` writes it and `sed -i s/a/b/ *.md` edits it, so each takes
-   * the class the line takes with the names written out. No table of names
+   * spellings. In a directory that holds `APPROVAL.md`, `echo x > *.md` writes
+   * it and `sed -i s/a/b/ *.md` edits it, so each takes the class the line
+   * takes with the names written out. No table of names
    * here: the directory is listed, and the classifier answers for the argv the
    * shell would build.
    *
@@ -6179,12 +6176,11 @@ export function refineWriteLandings(
   };
 
   /**
-   * Lead ruling L62656, the seat's fourth review: the whole line is exactly
-   * one plain chmod segment (no `;`, `&&`, `||`, pipe, subshell, loop,
-   * function, other segment, env prefix, redirect or substitution), so no
-   * part of the line sets a name the operand reads (`read X`, `for X in`,
-   * `cd` for OLDPWD, `[[ =~ ]]`, `getopts` ... set names with no
-   * assignment, so a list of setters cannot be trusted).
+   * The whole line is exactly one plain chmod segment (no `;`, `&&`, `||`,
+   * pipe, subshell, loop, function, other segment, env prefix, redirect or
+   * substitution), so no part of the line sets a name the operand reads
+   * (`read X`, `for X in`, `cd` for OLDPWD, `[[ =~ ]]`, `getopts` ... set
+   * names with no assignment, so a list of setters cannot be trusted).
    */
   const singlePlainChmod = ((): boolean => {
     if (top.length !== 1 || units.length !== 1) return false;
@@ -6207,11 +6203,11 @@ export function refineWriteLandings(
   })();
 
   /**
-   * Lead ruling L62656 (the seat's whitelist): is this plain chmod operand one
-   * the pass cannot read that keeps main's class? Only on a line that is one
-   * plain chmod segment, and only (a) one plain parameter (`$SCRIPT`,
-   * `"$f"`, `$1`), or (b) a literal prefix with no expansion character, `/`,
-   * and one such parameter (`scripts/$NAME`, `./$NAME`), whose prefix,
+   * Is this plain chmod operand one the pass cannot read that keeps main's
+   * class? Only on a line that is one plain chmod segment, and only (a) one
+   * plain parameter (`$SCRIPT`, `"$f"`, `$1`), or (b) a literal prefix with no
+   * expansion character, `/`, and one such parameter (`scripts/$NAME`,
+   * `./$NAME`), whose prefix,
    * judged as a TREE, is not at, under or above a guarded entry nor a pair's
    * first half (`.git`, `.claude`, a config folder), and is read from the
    * disk. The parameter is a positional or an ordinary name, never one the
@@ -6223,12 +6219,12 @@ export function refineWriteLandings(
     const shape = chmodRelaxedShape(word);
     if (shape === null || shellSpecialName(shape.name)) return false;
     if (shape.prefix !== null && judgeWord(shape.prefix, at, true).kind === "guarded") return false;
-    // The seat's fifth review: a name set in this hook's own environment is
-    // read, as HOME is. Its value split as the shell splits an unquoted word:
-    // more than one word, a word that may be an option (`-R ~/.ssh`), or a
-    // character the shell would still glob (or this pass would expand) keeps
-    // the operand strict; one plain word is judged where it lands, and a
-    // guarded landing keeps it strict too.
+    // A name set in this hook's own environment is read, as HOME is. Its
+    // value split as the shell splits an unquoted word: more than one word, a
+    // word that may be an option (`-R ~/.ssh`), or a character the shell would
+    // still glob (or this pass would expand) keeps the operand strict; one
+    // plain word is judged where it lands, and a guarded landing keeps it
+    // strict too.
     const value = env[shape.name];
     if (value === undefined) return true;
     const words = value.split(/[ \t\n]+/u).filter((each) => each.length > 0);
@@ -6283,9 +6279,9 @@ export function refineWriteLandings(
   const targetsOf = (shape: CommandSegmentShape, segment: ClassifiedSegment | null): {
     writes: string[];
     /**
-     * A plain (not recursive) chmod's operands (lead ruling L62656): judged
-     * as writes when readable; an operand this pass cannot read keeps main's
-     * class only in the shapes {@link chmodRelaxedShape} reads.
+     * A plain (not recursive) chmod's operands: judged as writes when
+     * readable; an operand this pass cannot read keeps main's class only in the
+     * shapes {@link chmodRelaxedShape} reads.
      */
     metadata: string[];
     intoDirs: IntoDir[];
@@ -6342,9 +6338,9 @@ export function refineWriteLandings(
       }
       if (bin === "mv") for (const source of sources) changes.push({ word: source, kind: "move" });
     } else if (bin === "chmod" && chmodPlainArgv(shape.args)) {
-      // Lead ruling L62656: a plain chmod changes metadata only (it makes no
-      // entry and no link), so an operand this pass cannot read keeps main's
-      // class in the two shapes `metadataRelaxed` allows (`chmod +x $SCRIPT`,
+      // A plain chmod changes metadata only (it makes no entry and no link),
+      // so an operand this pass cannot read keeps main's class in the two
+      // shapes `metadataRelaxed` allows (`chmod +x $SCRIPT`,
       // `chmod +x scripts/$NAME`); a readable one is judged as before
       // (`chmod 600 ~/.ssh/config` is guarded). Every operand, the mode
       // included (over-included).
@@ -6354,14 +6350,14 @@ export function refineWriteLandings(
       bin === "chmod" ||
       bin === "chown" ||
       bin === "chgrp" ||
-      // Main's rules read BSD's `-I` and a cluster as a read (review-a's M1 on
-      // #729): the in-place reading the classifier now gives lands them too.
+      // Main's rules read BSD's `-I` and a cluster as a read: the in-place
+      // reading the classifier now gives lands them too.
       (bin === "sed" && (segment === null || segment.rule === "sed-in-place" || (segment.rule === "sed-read" && sedEditsInPlace(shape.args))))
     ) {
       // Every operand, the mode and the script included (over-included). A
-      // recursive chmod of a word this pass cannot read stays guarded (lead
-      // ruling L62511, S-D; L62656). Sed's are the classifier's file words
-      // ({@link sedFileOperands}): BSD's `-` words after its options end too.
+      // recursive chmod of a word this pass cannot read stays guarded. Sed's
+      // are the classifier's file words ({@link sedFileOperands}): BSD's `-`
+      // words after its options end too.
       const written = bin === "sed" ? [...new Set([...operands, ...sedFileOperands(shape.args)])] : operands;
       writes.push(...written);
       for (const word of written) changes.push({ word, kind: "write" });
@@ -6422,9 +6418,8 @@ export function refineWriteLandings(
     }
     // A reader that writes through one of its own words (`sort -o`, `uniq in
     // out`, sed's `w`) and git's own write words (`git clone URL DIR`).
-    // A set beside the list (review-a's N2 on ba3e8b88): a line of many
-    // outputs (`sed -l 5 w0 … wN` makes every word a script) was a linear
-    // search per word.
+    // A set beside the list: a line of many outputs (`sed -l 5 w0 … wN` makes
+    // every word a script) was a linear search per word.
     const written = new Set(writes);
     for (const word of [...readWriteTargets(bin, shape.args), ...(bin === "git" ? gitWriteTargets(shape.args) : [])]) {
       if (word.length === 0 || written.has(word)) continue;
@@ -6464,8 +6459,8 @@ export function refineWriteLandings(
   };
 
   // -------------------------------------------------------------------------
-  // cd-guarded-write (build-6): a relative word judged where a followed cd
-  // lands it, as its direct spelling is.
+  // cd-guarded-write: a relative word judged where a followed cd lands it, as
+  // its direct spelling is.
   //
   // `here` above holds every directory an earlier cd may have left the shell
   // in, and a landing is judged from each against the guarded list and the
@@ -6490,31 +6485,30 @@ export function refineWriteLandings(
   // -------------------------------------------------------------------------
   /**
    * The directories the classifier's text reads a relative word from: a word
-   * that lands at one of them was judged as written. Build-2, shell-cwd (the
-   * lead's ruling L67527): the gate root where the caller knows it, never the
-   * shell's own directory. The shell may stand elsewhere (Claude Code's event
-   * `cwd` after a `cd` in an earlier call, or the hook's own directory in a
-   * folder of the gate), and a guarded name is matched by its text, so a word
-   * written from there is spelled again from the root, as a `cd` on the line
-   * is: after `cd .claude` in an earlier call, `echo x > settings.json` is
-   * `.claude/settings.json`. The hook's directory stays a start where it is
-   * not inside the gate root (a linked worktree's session, whose policy is
-   * the primary checkout's). Otherwise every directory given, as before.
+   * that lands at one of them was judged as written. shell-cwd: the gate root
+   * where the caller knows it, never the shell's own directory. The shell may
+   * stand elsewhere (Claude Code's event `cwd` after a `cd` in an earlier call,
+   * or the hook's own directory in a folder of the gate), and a guarded name is
+   * matched by its text, so a word written from there is spelled again from the
+   * root, as a `cd` on the line is: after `cd .claude` in an earlier call,
+   * `echo x > settings.json` is `.claude/settings.json`. The hook's directory
+   * stays a start where it is not inside the gate root (a linked worktree's
+   * session, whose policy is the primary checkout's). Otherwise every directory
+   * given, as before.
    */
   const gateRoot = scope.spellFromGateRoot === true && scope.gateRoot !== undefined && isAbsolute(scope.gateRoot) ? scope.gateRoot : null;
-  // Each side in every spelling, the volume's own among them (plan's L67762: `--dir` typed `private` where the disk holds `Private`).
+  // Each side in every spelling, the volume's own among them (`--dir` typed `private` where the disk holds `Private`).
   const gateRootForms = gateRoot === null ? [] : pathForms(gateRoot);
   const insideGate = (path: string): boolean =>
     gateRoot !== null && pathForms(path).some((form) => gateRootForms.some((root) => form === root || form.startsWith(root.endsWith("/") ? root : `${root}/`)));
   /**
-   * S1 (plan's L67762, the lead's L67764): the worktree under the gate's
-   * `.claude/worktrees/<name>/` that holds `path`, as main and
-   * {@link tierOf} read it, or `null`. Read by the volume's own path, so a
-   * link named like a worktree is the folder it points at, and the worktrees
-   * folder itself is no worktree. (The spelling from the gate root already
-   * reads `.claude/worktrees/<name>/x` as that worktree's own file, its
-   * `.claude` and `APPROVAL.md` guarded; the absolute twin below is what
-   * did not.)
+   * S1: the worktree under the gate's `.claude/worktrees/<name>/` that holds
+   * `path`, as main and {@link tierOf} read it, or `null`. Read by the volume's
+   * own path, so a link named like a worktree is the folder it points at, and
+   * the worktrees folder itself is no worktree. (The spelling from the gate
+   * root already reads `.claude/worktrees/<name>/x` as that worktree's own
+   * file, its `.claude` and `APPROVAL.md` guarded; the absolute twin below is
+   * what did not.)
    */
   const worktreeOf = (path: string): string | null => {
     if (gateRoot === null) return null;
@@ -6539,8 +6533,8 @@ export function refineWriteLandings(
     const joined = [...new Set([...a, ...b])];
     return joined.length > 64 ? null : joined;
   };
-  // Each start by its real path too (build-2, shell-cwd): a shell standing in
-  // a symlink to `.claude` writes into `.claude`, as a followed `cd lnk` does.
+  // Each start by its real path too (shell-cwd): a shell standing in a symlink
+  // to `.claude` writes into `.claude`, as a followed `cd lnk` does.
   let standing: Standing = here.length === 0 || scope.shellCwdUnknown !== undefined ? null : [...new Set(here.flatMap((each) => pathForms(each)))];
   /** Paths an `&&` step skipped (resume at the next `||` or separator) and an `||` step skipped (at the next `&&` or separator). */
   let skippedFailed: Standing = [];
@@ -6548,10 +6542,10 @@ export function refineWriteLandings(
   /** The previous segment's outcome: where it leaves the shell when it succeeds and when it fails. */
   let outcome: { ok: Standing; failed: Standing; sure: boolean } | null = null;
   /**
-   * S1 (review-b on #715): may a unit before this one on the line change the
-   * disk? The hook reads the disk once, before the line runs, so a folder that
-   * exists now may be gone, renamed or unsearchable when a later cd runs if an
-   * earlier unit writes, deletes, moves, links or changes modes anywhere
+   * S1: may a unit before this one on the line change the disk? The hook reads
+   * the disk once, before the line runs, so a folder that exists now may be
+   * gone, renamed or unsearchable when a later cd runs if an earlier unit
+   * writes, deletes, moves, links or changes modes anywhere
    * (`rmdir d; cd d`, `mv d e; cd d`, `chmod 000 d; cd d`, `npm test; cd d`).
    * Only a plain cd (see {@link followCd}) leaves it false: any other unit,
    * a builtin included, may write, run code (`sort --compress-program`, `rg
@@ -6607,7 +6601,7 @@ export function refineWriteLandings(
     const substitution = unit.shape !== unit.host;
     if (subshellFrame !== null && (unit.host.subshell !== true || unit.host.subshellGroup !== subshellFrame.group)) {
       // The subshell leaves the shell where it was, whatever it ran; so does
-      // each of two back-to-back ones (`(cd d) && (w)`, review-b's S3).
+      // each of two back-to-back ones (`(cd d) && (w)`).
       restoreFrame(subshellFrame);
       outcome = null;
       subshellFrame = null;
@@ -6714,15 +6708,15 @@ export function refineWriteLandings(
   };
   /**
    * Record the outcome of a `cd` at `index`; its landing, `null` where it
-   * cannot be named. S1 (review-b on #715): a cd cannot fail, so it keeps no
-   * failed branch, when it is plain, every landing is an existing folder the
-   * shell may search, and no unit before it on the line is anything but a
-   * plain cd. Plain: no redirection of any kind (one that fails to open does
-   * not run the cd, `cd d > /nonexistent/x`; a dup or a close is not kept in
-   * the shape, so the segment's own text is read for `<` and `>`), no
-   * assignment prefix, and every word a {@link PLAIN_CD_WORD} that the lexer
-   * did not mark as split or expanded. A cd that is not plain is never sure,
-   * and no cd after it is either: its words may assign or expand.
+   * cannot be named. S1: a cd cannot fail, so it keeps no failed branch, when
+   * it is plain, every landing is an existing folder the shell may search, and
+   * no unit before it on the line is anything but a plain cd. Plain: no
+   * redirection of any kind (one that fails to open does not run the cd,
+   * `cd d > /nonexistent/x`; a dup or a close is not kept in the shape, so the
+   * segment's own text is read for `<` and `>`), no assignment prefix, and
+   * every word a {@link PLAIN_CD_WORD} that the lexer did not mark as split or
+   * expanded. A cd that is not plain is never sure, and no cd after it is
+   * either: its words may assign or expand.
    */
   const followCd = (shape: CommandSegmentShape, index: number, bin: string): Standing => {
     const ok = standing === null ? null : cdLanding(shape, index, bin, standing);
@@ -6737,8 +6731,8 @@ export function refineWriteLandings(
     // A later stage of a pipeline may run in a subshell (bash): never sure.
     // Nor a cd inside a script the line runs (`sh -c 'cd ..'`): this pass
     // reads the script's segments in its place, so its cd seems to reach the
-    // segments after it (review-b's S2), and only the failed branch kept the
-    // shell where the script left it.
+    // segments after it, and only the failed branch kept the shell where the
+    // script left it.
     const sure = ok !== null && plain && landedSurely && !earlierMayChange && !parensUnsure && shape.listOp !== "|" && (units[index] as Unit).scripted !== true;
     if (!plain) earlierMayChange = true;
     outcome = { ok, failed: standing, sure };
@@ -6769,8 +6763,8 @@ export function refineWriteLandings(
   };
   /**
    * A spelling as one shell word: quoted whole, or, where it holds a pattern
-   * character, quoted around each one so the pattern stays one (build-2,
-   * shell-cwd: `s*.json` written from `.claude` is the pattern
+   * character, quoted around each one so the pattern stays one (shell-cwd:
+   * `s*.json` written from `.claude` is the pattern
    * `.claude/s*.json`, as a quoted `"s*.json"` would be a literal name; read
    * as the pattern, the stricter).
    */
@@ -6840,10 +6834,10 @@ export function refineWriteLandings(
       return [];
     });
     // An output the program names from its words without spelling it as one
-    // (build-2's sweep: `gunzip F.gz`'s `F`, `file -C`'s `.mgc`, a sed
-    // backup): no argv word carries it, so it is judged as the redirection onto
-    // it would be. Only {@link readWriteTargets}' outputs: a download's folder
-    // and a tree are main's own pass.
+    // (`gunzip F.gz`'s `F`, `file -C`'s `.mgc`, a sed backup): no argv word
+    // carries it, so it is judged as the redirection onto it would be. Only
+    // {@link readWriteTargets}' outputs: a download's folder and a tree are
+    // main's own pass.
     const spelledWords = new Set([...shape.writes, ...shape.args.flatMap((arg) => [arg, arg.slice(arg.indexOf("=") + 1)])]);
     for (const word of ownWriteTargets(basename(shape.bin), shape.args)) {
       if (spelledWords.has(word) || !candidates.has(word)) continue;
@@ -6875,11 +6869,11 @@ export function refineWriteLandings(
   };
 
   /**
-   * Review-a's M1 on #730: the gate root is a folder like any other to the
-   * classifier's text, so a delete, a move or a lock of it, or of a folder
-   * above it, from wherever the shell stands (`rm -rf gate` from its parent,
-   * `rm -rf ..` from `.claude`, `mv /abs/gate x`) named no guarded path and
-   * was a workspace write, though it removes the policy and the log at once.
+   * The gate root is a folder like any other to the classifier's text, so a
+   * delete, a move or a lock of it, or of a folder above it, from wherever the
+   * shell stands (`rm -rf gate` from its parent, `rm -rf ..` from `.claude`,
+   * `mv /abs/gate x`) named no guarded path and was a workspace write, though
+   * it removes the policy and the log at once.
    * Such a word takes the classes of the guarded paths it holds: the gate's
    * organs (`APPROVAL.md`, the log, and those of `.approval`, `.claude` and
    * `.github/workflows` the disk shows), and the policy's own protected paths.
@@ -7002,12 +6996,12 @@ export function refineWriteLandings(
     return out;
   };
   /**
-   * Review-a's S2 on #730: from a shell outside the gate, a relative delete,
-   * move, copy or lock answers as its absolute spelling does (`rm -rf src` in
-   * another project is `rm -rf /abs/other/src`, out of scope; `cp
-   * id_ed25519 k` in `~/.ssh` copies the key). The segment is classified again
-   * with each relative operand spelled absolutely, the scratch roots known; a
-   * line the classifier refuses so adds nothing (the word may be no path to it).
+   * From a shell outside the gate, a relative delete, move, copy or lock
+   * answers as its absolute spelling does (`rm -rf src` in another project is
+   * `rm -rf /abs/other/src`, out of scope; `cp id_ed25519 k` in `~/.ssh` copies
+   * the key). The segment is classified again with each relative operand
+   * spelled absolutely, the scratch roots known; a line the classifier refuses
+   * so adds nothing (the word may be no path to it).
    *
    * Each place the shell stands is read twice when a link makes two of it, and
    * the strictest reading stands: from its real path, as the kernel walks a
@@ -7044,7 +7038,7 @@ export function refineWriteLandings(
     // Each stand's real path (its scope judged when outside the gate) and its lexical spelling.
     const readings: { from: string; physical: boolean; stand: string }[] = [];
     for (const stand of standing) {
-      // The volume's own spelling: a stand typed in another letter case is the same folder (plan's L67762).
+      // The volume's own spelling: a stand typed in another letter case is the same folder.
       const real = diskPath(stand) ?? resolvedPath(stand) ?? stand;
       for (const [from, physical] of [[real, true], [stand, false]] as const) {
         const known = readings.find((each) => each.from === from);
@@ -7134,8 +7128,7 @@ export function refineWriteLandings(
     if (bin === "cd" || bin === "pushd" || bin === "popd" || bin === "chdir") {
       // A cd {@link cdLanding} cannot land is one the `here` list cannot
       // trust either: a relative write after it is guarded as unreadable
-      // (review-b's M3 on #715: `cd {,.claude}` lost both the landing and
-      // this answer).
+      // (`cd {,.claude}` lost both the landing and this answer).
       if (followCd(shape, index, bin) === null) cwdUnknown = true;
       const target = bin === "popd" ? ({ kind: "unknown" } as const) : cdTarget(bin === "chdir" ? "cd" : bin, shape.args, shape.assignments);
       if (target.kind === "unknown") {
@@ -7223,8 +7216,8 @@ export function refineWriteLandings(
       if (settled()) break;
       take(judgeWord(word, index));
     }
-    // Lead ruling L62656: a plain chmod's operand in a relaxed shape keeps
-    // main's class; every other one is judged as any write is.
+    // A plain chmod's operand in a relaxed shape keeps main's class; every
+    // other one is judged as any write is.
     for (const word of metadata) {
       if (settled()) break;
       if (!metadataRelaxed(word, index)) take(judgeWord(word, index));
@@ -7263,12 +7256,11 @@ export function refineWriteLandings(
         }
       }
     }
-    // #729's name rule (lead ruling L67634; the coordinator's read of the
-    // first build): a sed or git-output segment's words that name a place on
-    // the guarded list (`sed -i '' 'w ~/.ssh/authorized_keys' f`, `w
-    // .git/hooks/x`, `cd .git && sed -i '' 'w config' f`) are judged where
-    // they land, as written and from where the line's cds leave the shell.
-    // Only a landing on the list counts: the words are not known targets.
+    // #729's name rule: a sed or git-output segment's words that name a place
+    // on the guarded list (`sed -i '' 'w ~/.ssh/authorized_keys' f`, `w
+    // .git/hooks/x`, `cd .git && sed -i '' 'w config' f`) are judged where they
+    // land, as written and from where the line's cds leave the shell. Only a
+    // landing on the list counts: the words are not known targets.
     if (guarded === undefined && (bin === "sed" || bin === "git")) {
       const names = guardedNameCandidates(bin, shape.args, guardNames, protectedPaths);
       if (names.over) {
@@ -7299,9 +7291,9 @@ export function refineWriteLandings(
     // INTO_EXTRA_LANDINGS_CAP of them the rest are not judged and the segment
     // is guarded as unreadable (a cost bound: GNU cp, mv and ln refuse a
     // second `-t`, and a line of many of them reached the hook's deadline).
-    // Under a write_scope it is out of scope as well (lead ruling L63122):
-    // a landing not judged may be outside every root, and a policy that sets
-    // `files.write.out_of_scope` stricter than guarded still decides.
+    // Under a write_scope it is out of scope as well: a landing not judged may
+    // be outside every root, and a policy that sets `files.write.out_of_scope`
+    // stricter than guarded still decides.
     const namesOf = new Map<string, Array<string | null>>();
     let extraLandings = 0;
     into: for (const [dirAt, { dir, sources, tree }] of intoDirs.entries()) {
@@ -7331,11 +7323,11 @@ export function refineWriteLandings(
         }
       }
     }
-    // review-b's M4 on #715: a delete, or a move's source, named relative
-    // after a cd this hook cannot follow (`cd - && rm -f env`) removes a name
-    // whose folder is not known, so guarded as a relative write there is.
-    // Point 7 keeps a delete off the list where the folder is known; a word
-    // this pass cannot read at all keeps the answer it had (parity ruling).
+    // A delete, or a move's source, named relative after a cd this hook cannot
+    // follow (`cd - && rm -f env`) removes a name whose folder is not known, so
+    // guarded as a relative write there is. Point 7 keeps a delete off the list
+    // where the folder is known; a word this pass cannot read at all keeps the
+    // answer it had (parity ruling).
     if (guarded === undefined && cwdUnknown) {
       for (const change of changes) {
         if (change.kind !== "remove" && change.kind !== "move") continue;
@@ -7345,10 +7337,10 @@ export function refineWriteLandings(
         break;
       }
     }
-    // S2 (seat ruling on the review of e2a76e15): a move or a delete of a
-    // named hook script, or of a folder above one, removes the hook's code or
-    // puts other code there. Only this rule reads a delete (point 7 keeps
-    // deletes off the list); a word it cannot read adds nothing here.
+    // S2: a move or a delete of a named hook script, or of a folder above
+    // one, removes the hook's code or puts other code there. Only this rule
+    // reads a delete (point 7 keeps deletes off the list); a word it cannot
+    // read adds nothing here.
     if (guarded === undefined) {
       for (const change of changes) {
         if (change.kind !== "move" && change.kind !== "remove") continue;
@@ -7399,7 +7391,7 @@ export function refineWriteLandings(
       });
     }
 
-    // Review-a's M1 and S2 on #730: the gate root or a folder above it, and the absolute twin from outside the gate.
+    // The gate root or a folder above it, and the absolute twin from outside the gate.
     for (const found of [...gateAncestorClasses(shape, index, segment, changes, intoDirs), ...outsideTwinClasses(shape, index)]) {
       if (result.classes.includes(found.cls) || findings.some((each) => each.unit === index && each.cls === found.cls)) continue;
       findings.push({ unit: index, text: host, cls: found.cls, rule: found.rule, path: found.path, note: `${found.rule}: ${found.why ?? found.path}, so \`${host}\` is also ${found.cls}` });
@@ -7477,10 +7469,9 @@ const NAME_LINK_PIECES = 256;
 const NAME_LINK_HOPS = 8;
 
 /**
- * #729's link close (lead ruling L67637; the coordinator's reads of the new
- * shape): a name in a sed or git-output segment's name-rule words through
- * which the kernel reaches another file than its spelling names takes that
- * file's protected class (`ln -s APPROVAL.md lnk; sed -n 'w lnk' f`).
+ * #729's link close: a name in a sed or git-output segment's name-rule words
+ * through which the kernel reaches another file than its spelling names takes
+ * that file's protected class (`ln -s APPROVAL.md lnk; sed -n 'w lnk' f`).
  * - The names: each piece of the words ({@link guardedNameCandidates}: split
  *   at blanks and semicolons) and, without a parse, the text after every `w`
  *   or `W` in it ({@link pieceNames}: `wx`, `s/a/b/gwx`, `1!wx`); past
@@ -7637,7 +7628,7 @@ export function refineNameLinks(
   };
   let dirs: string[] | null = [...new Set(cwds.filter((each) => isAbsolute(each)))];
   // Only a line that holds a guarded name asks for a relative name past a cd
-  // this pass cannot follow (RULED L67821: elsewhere main's answer stands).
+  // this pass cannot follow (elsewhere main's answer stands).
   const carriesName = lineCarriesGuardedName(command, protectedPaths);
   let pairs = 0;
   let capped = false;
@@ -7727,12 +7718,11 @@ export function refineNameLinks(
 const MAX_LANDING_BYTES = 4096;
 
 /**
- * A word of a plain cd (S1 of review-b on #715): letters, digits and
- * `_ . , / + @ : -`, not opening with `-` or `+`; or `~`, `~/…`; or one of
- * the flags `-L`, `-P`, `--`. Read on the word after quote removal, beside the
- * lexer's own flags for an unquoted variable, substitution, brace or glob
- * ({@link ArgExpansion}: `splits`, `expands`), which a quoted `$`, a backtick
- * or `~+` does not raise.
+ * A word of a plain cd: letters, digits and `_ . , / + @ : -`, not opening with
+ * `-` or `+`; or `~`, `~/…`; or one of the flags `-L`, `-P`, `--`. Read on the
+ * word after quote removal, beside the lexer's own flags for an unquoted
+ * variable, substitution, brace or glob ({@link ArgExpansion}: `splits`,
+ * `expands`), which a quoted `$`, a backtick or `~+` does not raise.
  */
 const PLAIN_CD_WORD = /^(?:-L|-P|--|~|~\/[A-Za-z0-9_.,/+@:-]*|[A-Za-z0-9_.,/@:][A-Za-z0-9_.,/+@:-]*)$/u;
 
@@ -8082,29 +8072,28 @@ export function classifyForHook(
   /** The write scope the loaded policy asks for ({@link classifyForHookOnce}). */
   writeScope: WriteScopeContext = WRITE_SCOPE_OFF,
   /**
-   * GLOB-WRITE (lead ruling L61167): the directories a write-target pattern
-   * globs in, listed BEFORE classification ({@link listGlobWriteDirsFor}).
-   * `null` (every synchronous caller) keeps the strict, over-approximated
-   * answer; with it a pattern is matched against what is there. Every reading
-   * below is classified with the same listings.
+   * GLOB-WRITE: the directories a write-target pattern globs in, listed BEFORE
+   * classification ({@link listGlobWriteDirsFor}). `null` (every synchronous
+   * caller) keeps the strict, over-approximated answer; with it a pattern is
+   * matched against what is there. Every reading below is classified with the
+   * same listings.
    */
   globListings: ReadonlyMap<string, GlobListing> | null = null,
 ): RefinedClassification {
   // The shell removes each `\`+newline before it reads anything else, so every
-  // reader below reads the text with them removed too (the lead's ruling on
-  // review-b's M-C at bcb1be08: `a\<newline>(u)th.json` is `a(u)th.json`),
-  // with that reading's refusal standing; and the text with every
-  // `\`+newline removed, quoted or in a comment, where
+  // reader below reads the text with them removed too (`a\<newline>(u)th.json`
+  // is `a(u)th.json`), with that reading's refusal standing; and the text with
+  // every `\`+newline removed, quoted or in a comment, where
   // {@link joinContinuations} keeps one (a refusal of that reading adds
   // nothing). The joined text is the answer's base, so its segments are the
   // ones bound and recorded, as the shell runs them; the other reading adds
   // only the classes it has that the answer lacks.
   //
-  // Review-b's S1 at 41e6fd1b (lead's ruling): the command is classified ONCE,
-  // on the text after the shell's continuations are removed, never also as
-  // written (a word with a continuation was classified twice, doubling a
-  // fan-out's cost). Only where a `\`+newline sits in quotes or a comment,
-  // which the shell keeps, is the text with every one removed read as well.
+  // The command is classified ONCE, on the text after the shell's continuations
+  // are removed, never also as written (a word with a continuation was
+  // classified twice, doubling a fan-out's cost). Only where a `\`+newline sits
+  // in quotes or a comment, which the shell keeps, is the text with every one
+  // removed read as well.
   const joined = joinContinuations(command);
   // Security review of ec416318: joinContinuations knows quotes and comments,
   // not a heredoc's body (where a quoted delimiter keeps every `\`+newline, so
@@ -8115,8 +8104,8 @@ export function classifyForHook(
   const bases = [...new Set([joined, command.replaceAll("\\\n", ""), ...(shellMayKeep ? [command] : [])])];
   const outer = shellOptionsSet;
   shellOptionsSet = outer || bases.some(setsShellOption);
-  // Review-b's M3 at 3774fdd4: every reading below lands its words on the
-  // disk again, so each landing is kept for the length of this call.
+  // Every reading below lands its words on the disk again, so each landing is
+  // kept for the length of this call.
   const outerMemo = diskMemo;
   diskMemo ??= newDiskMemo();
   // The write pass's landings and disk lookups (#695, the COST686 lines),
@@ -8136,11 +8125,11 @@ export function classifyForHook(
       // (`a(u)th.json` opens auth.json; security review of d0288514) and
       // bash's extglob or zsh's extended glob read under an option (a refusal
       // of that reading alone adds nothing, so `f() { …; }` keeps its
-      // verdict). The two compose (`p<->/a(u)th.json`; codex on 83f30bdc): the
-      // group reading is taken of the numeric reading too.
-      // The text as zsh reads it under `extendedglob` and `braceccl`, which
-      // the user's zshrc may set (the lead's ruling L61492); a reading that
-      // adds no class leaves the answer as it was.
+      // verdict). The two compose (`p<->/a(u)th.json`): the group reading is
+      // taken of the numeric reading too.
+      // The text as zsh reads it under `extendedglob` and `braceccl`, which the
+      // user's zshrc may set; a reading that adds no class leaves the answer as
+      // it was.
       const option = zshOptionCommandReading(base, isAbsolute(cwd) ? [cwd, ...credentialCwds.filter((each) => isAbsolute(each))] : null);
       if (option !== null) {
         judged = togetherIfNew(judged, once(option), false);
@@ -8163,13 +8152,12 @@ export function classifyForHook(
 
 /**
  * What the disk answered during one {@link classifyForHook} call, by the
- * path asked (review-b's M3 at 3774fdd4): the same word in the base text,
- * the zsh option reading, the group readings and both name readings, or
- * repeated n times in one command, costs one landing, not one per reading per
- * word. Only answers the disk alone gives are kept, never one a name reading
- * or a shell option changes; nothing writes to the disk while a command is
- * judged, before it runs. `null` outside a call: every caller then asks the
- * disk each time, as before.
+ * path asked: the same word in the base text, the zsh option reading, the group
+ * readings and both name readings, or repeated n times in one command, costs
+ * one landing, not one per reading per word. Only answers the disk alone gives
+ * are kept, never one a name reading or a shell option changes; nothing writes
+ * to the disk while a command is judged, before it runs. `null` outside a call:
+ * every caller then asks the disk each time, as before.
  */
 interface DiskMemo {
   canonical: Map<string, string>;
@@ -8303,12 +8291,12 @@ function classifyForHookOnce(
    */
   writeScope: WriteScopeContext = WRITE_SCOPE_OFF,
   /**
-   * GLOB-WRITE (lead ruling L61167): the directories a write-target pattern
-   * globs in, listed BEFORE classification ({@link listGlobWriteDirsFor}).
-   * `null` (every synchronous caller) keeps the strict, over-approximated
-   * answer; with it a pattern is matched against what is there. Read by the
-   * classifier only: the write pass below lists a write pattern's matches
-   * itself, with its own bounds, whether this is given or not.
+   * GLOB-WRITE: the directories a write-target pattern globs in, listed BEFORE
+   * classification ({@link listGlobWriteDirsFor}). `null` (every synchronous
+   * caller) keeps the strict, over-approximated answer; with it a pattern is
+   * matched against what is there. Read by the classifier only: the write pass
+   * below lists a write pattern's matches itself, with its own bounds, whether
+   * this is given or not.
    */
   globListings: ReadonlyMap<string, GlobListing> | null = null,
   /**
@@ -8371,8 +8359,8 @@ function classifyForHookAsRead(
           globDisk: {
             ...globDiskFor(cwd, globListings),
             relativeOk: credentialCwds.length === 0,
-            // Lead ruling L62435 (S7): the parents rule places a word from
-            // the session directory too, rather than failing closed.
+            // The parents rule places a word from the session directory too,
+            // rather than failing closed.
             ...(credentialCwds.length === 0 ? {} : { sessionCwds: credentialCwds }),
           },
         }),
@@ -8380,8 +8368,8 @@ function classifyForHookAsRead(
     ...(readRoots.length === 0 ? {} : { readRoots }),
     ...(execCode ? { execCode: true } : {}),
     ...(noRuleSegments ? { noRuleSegments: true, noRuleCwds: [cwd, ...credentialCwds] } : {}),
-    // Lead ruling L67606: `./cat` is cat only when it is the system's, read
-    // from every directory the shell may stand in.
+    // `./cat` is cat only when it is the system's, read from every directory
+    // the shell may stand in.
     programAt: systemProgramAt([cwd, ...credentialCwds], {
       excluded: [...(writeScope.gateRoot === undefined ? [] : [writeScope.gateRoot]), ...writeScope.roots],
     }),
@@ -8402,11 +8390,11 @@ function classifyForHookAsRead(
   // it raises as the write it is, and the history-rewrite and write-scope
   // passes do not lower or narrow it again.
   const gitWrites = refineGitDirWrites(classified, cwd, landings.disk.entry, landings.disk.gitDirLandings, landings.disk.gitTrees);
-  // Build-2, shell-cwd (review-a's M2 on #730): a push is re-read in every
-  // directory the shell may stand in (each one's facts, the strictest), and a
-  // rewrite is lowered to a local commit only where every such directory
-  // lowers it, and never where the shell's directory is not known: from
-  // another checkout the hook's own unpushed branch says nothing.
+  // shell-cwd: a push is re-read in every directory the shell may stand in
+  // (each one's facts, the strictest), and a rewrite is lowered to a local
+  // commit only where every such directory lowers it, and never where the
+  // shell's directory is not known: from another checkout the hook's own
+  // unpushed branch says nothing.
   const shellRepoDirs = credentialCwds.filter((each) => isAbsolute(each));
   const pushed = refinePushRepo(gitWrites.result, [cwd, ...shellRepoDirs], command);
   let rewritten = refineRewrite(pushed.result, cwd);
@@ -8417,11 +8405,11 @@ function classifyForHookAsRead(
     rewritten = { result: pushed.result, notes: [] };
   }
   const scratched = refineScratchDelete(rewritten.result, roots);
-  // Build-2, shell-cwd: a relative read is scoped from each directory the
-  // shell may stand in (the envelope's `cwd` beside the hook's, where it is a
-  // directory: one that is not is the write pass's unknown directory, and a
-  // read there cannot run); a segment a pass already raised is not read
-  // again, so the strictest stands.
+  // shell-cwd: a relative read is scoped from each directory the shell may
+  // stand in (the envelope's `cwd` beside the hook's, where it is a directory:
+  // one that is not is the write pass's unknown directory, and a read there
+  // cannot run); a segment a pass already raised is not read again, so the
+  // strictest stands.
   const shellDirs = credentialCwds.filter((each) => isAbsolute(each) && isDirectoryHere(each));
   const scoped = shellDirs.reduce(
     (acc, from) => {
@@ -8437,7 +8425,7 @@ function classifyForHookAsRead(
   // it has already tightened.
   // The write scope from where the shell stands is the write-landing pass's:
   // a relative write is spelled again from the gate root there and judged
-  // against the write roots (build-2, shell-cwd).
+  // against the write roots (shell-cwd).
   const written = refineWriteScope(scoped.result, resolveWriteRoots(cwd), cwd, landings.writeTarget);
   // APRV-502. Touches only the two skill-script rules, which no pass above
   // reads, so its place in the chain changes nothing for any other segment.
@@ -8449,8 +8437,8 @@ function classifyForHookAsRead(
   // every write judged where it lands, from the hook's directory and the
   // envelope's.
   const landed = refineWriteLandings(credentialed.result, command, [cwd, ...credentialCwds], writeScope, process.env, protectedPaths, landings);
-  // #729 (lead ruling L67637): a piece of a sed or git-output line that is a
-  // link takes the class of the file it reaches. It only adds.
+  // #729: a piece of a sed or git-output line that is a link takes the class of
+  // the file it reaches. It only adds.
   const linked = refineNameLinks(landed.result, command, [cwd, ...credentialCwds], protectedPaths);
   return {
     result: linked.result,
@@ -8589,7 +8577,7 @@ function commandClassify(
         false,
         // Design v4: the write scope the loaded policy asks for.
         resolveWriteScope(cwd, policyRootOf(load, root), load.ok ? load.policy : null),
-        // GLOB-WRITE (L61167): the same listings the harness route takes.
+        // GLOB-WRITE: the same listings the harness route takes.
         globListings,
       ).result,
       boolFlag(parsed.flags, "--json"),
@@ -11824,7 +11812,7 @@ function describeToolCallNow(
    */
   writeScope: WriteScopeContext = WRITE_SCOPE_OFF,
   /**
-   * GLOB-WRITE (L61167): the hook's directory listings, or `null` (strict).
+   * GLOB-WRITE: the hook's directory listings, or `null` (strict).
    * The tenth argument: {@link describeToolCall} reads its cost there.
    */
   globListings: ReadonlyMap<string, GlobListing> | null = null,
@@ -11971,10 +11959,10 @@ function describeToolCallNow(
     // session's directory somewhere the hook process is not. It only adds.
     const credentialCwds =
       shellCwd === null && isAbsolute(input.cwd) && input.cwd !== cwd ? [input.cwd] : [];
-    // Build-2, shell-cwd (the lead's ruling L67527): that `cwd` is where the
-    // shell stands, so every relative word is judged from it too (the write
-    // pass spells it again from the gate root). Where the harness should have
-    // said and did not, the shell's directory is unknown: fail closed.
+    // shell-cwd: that `cwd` is where the shell stands, so every relative word
+    // is judged from it too (the write pass spells it again from the gate
+    // root). Where the harness should have said and did not, the shell's
+    // directory is unknown: fail closed.
     const shellUnknown = shellCwd === null ? unplacedShellCwd(adapter, input) : null;
     const callScope: WriteScopeContext = {
       ...writeScope,
@@ -12304,7 +12292,7 @@ function isDirectoryHere(path: string): boolean {
 
 /**
  * Why the directory the shell stands in cannot be placed from this event, or
- * `null` when it can (build-2, shell-cwd). Only for a harness whose event
+ * `null` when it can (shell-cwd). Only for a harness whose event
  * `cwd` IS the shell's directory and that always sends it: Claude Code (and
  * the Agent SDK recipe, which fills it in), Cursor (`Shell` carries `cwd`),
  * Grok Build, and Muse when its call carries no `workdir` (its `cwd` is the
@@ -12887,10 +12875,9 @@ function resolvedPathClassesAsRead(
     } else if (WRITE_AFTER_FIRST_OPERAND.has(bin)) {
       for (const operand of operands.slice(1)) judgeWrite(operand);
     } else if (bin === "sed" && sedEditsInPlace(shape.args)) {
-      // The classifier's in-place and file readings (review-a's M1 on #729,
-      // and the coordinator's read): BSD's `-I`, a GNU prefix, and every word
-      // either sed edits, beside this pass's own operands (a union; the script
-      // word over-included).
+      // The classifier's in-place and file readings: BSD's `-I`, a GNU prefix,
+      // and every word either sed edits, beside this pass's own operands (a
+      // union; the script word over-included).
       for (const operand of new Set([...operands, ...sedFileOperands(shape.args)])) judgeWrite(operand);
     } else if (bin === "dd") {
       for (const arg of shape.args) {
@@ -12948,19 +12935,19 @@ function hasGlobChars(text: string): boolean {
 }
 
 /**
- * Does the command set a shell option (lead's ruling L60846 on #682)? `shopt`,
- * `setopt`, `unsetopt`, `emulate`, `set -o` / `set +o`, or a shell started with
- * `-O` / `-o` or a long option, anywhere in the text: an option set before a glob on the same
- * line (nocaseglob, dotglob, globstar, extglob, zsh's extendedglob, kshglob,
+ * Does the command set a shell option? `shopt`, `setopt`, `unsetopt`,
+ * `emulate`, `set -o` / `set +o`, or a shell started with `-O` / `-o` or a long
+ * option, anywhere in the text: an option set before a glob on the same line
+ * (nocaseglob, dotglob, globstar, extglob, zsh's extendedglob, kshglob,
  * globdots, braceccl, ...) changes what the glob opens, and this hook does not
  * model the options, so every glob in such a command matches any name. An
- * option set by an EARLIER call, in a shell that persists between calls, is
- * not in this text and is not seen here.
+ * option set by an EARLIER call, in a shell that persists between calls, is not
+ * in this text and is not seen here.
  */
 export function setsShellOption(written: string): boolean {
   // Quotes and backslashes removed first, as the shell removes them before
-  // it runs the word (`set "-o" x`, `s'et' -o x`, `set -'o' x`; codex on
-  // 83f30bdc). Removing them everywhere can only find more.
+  // it runs the word (`set "-o" x`, `s'et' -o x`, `set -'o' x`). Removing them
+  // everywhere can only find more.
   const command = written.replace(/['"\\]/gu, "");
   if (/(?:^|[^A-Za-z0-9_.-])(?:shopt|setopt|unsetopt|emulate)(?![A-Za-z0-9_.-])/u.test(command)) return true;
   // One pass over the words (no regular expression that backtracks over a
@@ -12991,8 +12978,8 @@ function globPattern(component: string): GlobPattern {
 
 /**
  * The command as zsh reads a numeric glob in it (`p<->`, `p<1-9>`), which
- * bash reads as a redirect (lead's ruling L60846): each `<N-M>` written as `*`,
- * which matches at least every digit run. `null` when there is none.
+ * bash reads as a redirect: each `<N-M>` written as `*`, which matches at least
+ * every digit run. `null` when there is none.
  */
 function zshNumericGlobReading(command: string): string | null {
   if (!/<[0-9]*-[0-9]*>/u.test(command)) return null;
@@ -13014,9 +13001,8 @@ function zshNumericGlobReading(command: string): string | null {
  * group is written whole, so a group nested in an attached one needs no
  * attachment of its own: its parent is written over it, or (holding
  * whitespace) keeps a `(` the lexer refuses, and a refused reading adds
- * nothing. (review-b's planted fault f3 at bcb1be08 found that clause
- * changed no decision; it is gone.) One pass with a stack, so a long line
- * costs its length.
+ * nothing. (A planted fault found that clause changed no decision; it is
+ * gone.) One pass with a stack, so a long line costs its length.
  */
 function optionGroupReading(command: string): string | null {
   const open: Array<{ at: number; attached: boolean; clean: boolean }> = [];
@@ -13045,14 +13031,13 @@ function optionGroupReading(command: string): string | null {
   for (const [start, end] of spans) {
     if (start < from) continue; // inside a group already written
     // The extglob prefix goes with its group: ksh reads `.@(e)nv` as `.env`
-    // with no option set, and `.@*nv` would need the `@` (build-2's sweep v3
-    // on 83f30bdc, under the abstain policy).
+    // with no option set, and `.@*nv` would need the `@` (under the abstain
+    // policy).
     const prefixed = start > from && /[@!+?*]/u.test(command[start - 1] as string) ? start - 1 : start;
     // A flag group zsh reads under `extendedglob` that is not a letter-case
     // or anchor flag (`(#a1)` approximation, `(#c2)` repetition, `(#q)`)
     // may let the rest of its segment be any name, a dot name too: the rest
-    // of the segment is written as `{.*,*}` (the lead's ruling L61492:
-    // `(#a1).Zermes` names `.hermes`).
+    // of the segment is written as `{.*,*}` (`(#a1).Zermes` names `.hermes`).
     if (command.startsWith("(#", start) && !/^\(#[ilIbBmMseUu]*\)$/u.test(command.slice(start, end))) {
       const rest = /[/\s;&|<>'"`)]/u.exec(command.slice(end));
       text += `${command.slice(from, prefixed)}{.*,*}`;
@@ -13071,7 +13056,7 @@ function optionGroupReading(command: string): string | null {
  * ({@link zshOptionReading}): `.h^Z` as `.h*`, `.Z#hermes` as `.*hermes`,
  * `.{hZ}ermes` as `.[hZ]ermes`, `^zz` as `*`. The user's own zshrc may set
  * either option, so every command is read this way too and the stricter
- * answer stands (the lead's ruling L61492).
+ * answer stands.
  *
  * Quoting is zsh's: a quoted or escaped character is itself (written `?` when
  * it is a glob character, which matches it), so `'a'^x.json` is `a*`; a
@@ -13080,14 +13065,13 @@ function optionGroupReading(command: string): string | null {
  * aec23242: no segment is skipped for its spelling).
  *
  * A word with no `/` names entries of the directory the command runs in,
- * hidden ones too (`globdots` may be set as well; the lead's ruling L61497).
- * The word is written as EVERY entry it matches there, or left as written
- * when it matches none, only where the directory is known (`cwds`) and the
- * command has the one shape in which nothing can change directory or make a
- * file before the word expands ({@link listingCommand}; the coordinator's
- * ruling after the security reviews of c53565eb and 901a37c6). Every other
- * command reads the word as the plain glob, as it is past
- * {@link OPTION_WORD_ENTRIES} matches for one word or
+ * hidden ones too (`globdots` may be set as well). The word is written as EVERY
+ * entry it matches there, or left as written when it matches none, only where
+ * the directory is known (`cwds`) and the command has the one shape in which
+ * nothing can change directory or make a file before the word expands
+ * ({@link listingCommand}; after the security reviews of c53565eb and
+ * 901a37c6). Every other command reads the word as the plain glob, as it is
+ * past {@link OPTION_WORD_ENTRIES} matches for one word or
  * {@link OPTION_COMMAND_ENTRIES} for the command. The listing is read when the
  * hook runs, as the credential pass reads it for a plain glob. `null` when
  * nothing changes. One pass over the text.
@@ -13194,8 +13178,8 @@ export function zshOptionCommandReading(command: string, cwds: readonly string[]
       // A `$` or backquote beside a form: the segment is any name, unless its
       // only forms are brace groups the shell expands anyway (`{a,b}`,
       // `{1..3}`), which braceccl leaves as they are, and zsh never globs a
-      // parameter's or a substitution's value (build-1's S1 at 64c43399:
-      // `touch file{1..3}$EXT` is file1$EXT … file3$EXT, as with no option).
+      // parameter's or a substitution's value (`touch file{1..3}$EXT` is
+      // file1$EXT … file3$EXT, as with no option).
       if (segment.some((unit) => unit.unknown)) return onlyExpandedBraces(segment) ? command.slice(from, to) : "*";
       const plain = segment
         .map((unit) => (unit.quoted && /[*?[\]^#~{}!\\'"`$\s;&|<>()]/u.test(unit.char) ? "?" : unit.char))
@@ -13259,9 +13243,9 @@ function optionFormAt(segment: readonly OptionUnit[], index: number): boolean {
  * outside any inner group (`{a,b}`, `{,s}`), or a sequence of plain text
  * (`{1..3}`, `{a..c}`, `{1..9..2}`)? zsh's braceccl reads only a group that
  * would not otherwise expand (`{AP}` is `A` and `P`), so such a segment holds
- * nothing the option changes (build-1's S1 at 64c43399). A sequence holding a
- * `$` (`{1..$N}`, which zsh expands after the parameter and bash not at all),
- * an unclosed group, or a group cut by a `/` is not one. One pass over the
+ * nothing the option changes. A sequence holding a `$` (`{1..$N}`, which zsh
+ * expands after the parameter and bash not at all), an unclosed group, or a
+ * group cut by a `/` is not one. One pass over the
  * segment, and one over each group's body.
  */
 function onlyExpandedBraces(segment: readonly OptionUnit[]): boolean {
@@ -13393,27 +13377,26 @@ function globCouldNameOrgan(path: string): boolean {
 /**
  * SF3b: a read pattern whose directory is unknown, that could name a credential.
  *
- * Fix round 4 (review-b r3 S2): a pattern in a DIRECTORY component is judged
- * too, as {@link globCouldNameOrgan} judges one for a write. Each such
- * component that could name `hermes-agent` or `profiles` (in any case) is
- * replaced by that name, and the path is judged again by the credential rows
- * ({@link isCredentialPath}), by this test for its other patterns, and, when
- * it holds an unexpanded span, by {@link unresolvedReadCouldNameCredential}.
- * So a pattern for the install directory before its env file, or for the
- * profiles directory before a profile's credential, is a credential read; the
- * same pattern before an ordinary file is not.
+ * Fix round 4: a pattern in a DIRECTORY component is judged too, as
+ * {@link globCouldNameOrgan} judges one for a write. Each such component that
+ * could name `hermes-agent` or `profiles` (in any case) is replaced by that
+ * name, and the path is judged again by the credential rows
+ * ({@link isCredentialPath}), by this test for its other patterns, and, when it
+ * holds an unexpanded span, by {@link unresolvedReadCouldNameCredential}. So a
+ * pattern for the install directory before its env file, or for the profiles
+ * directory before a profile's credential, is a credential read; the same
+ * pattern before an ordinary file is not.
  *
- * Fix round 5 (review-b r4 M1): no recursion. Round 4 judged each replacement
- * by calling this test again (and, through
- * {@link unresolvedReadCouldNameCredential}, again), with no cap, so the work
- * grew factorially in the count of such components. A hook stopped by its
- * harness's timeout lets the call through on Claude Code. The same choices
- * are now walked once each, in a loop: every pattern component in a directory
- * position that could name either directory is kept as written or replaced by
- * a name it could stand for, and every combination but "all kept" is judged
- * by the credential rows, by this test's own name tests, and, where a span
- * remains, by {@link spanReadingsCouldNameCredential}. That is the set round 4
- * reached, so up to the cap the answer is round 4's. Past
+ * Fix round 5: no recursion. Round 4 judged each replacement by calling this
+ * test again (and, through {@link unresolvedReadCouldNameCredential}, again),
+ * with no cap, so the work grew factorially in the count of such components. A
+ * hook stopped by its harness's timeout lets the call through on Claude Code.
+ * The same choices are now walked once each, in a loop: every pattern component
+ * in a directory position that could name either directory is kept as written
+ * or replaced by a name it could stand for, and every combination but "all
+ * kept" is judged by the credential rows, by this test's own name tests, and,
+ * where a span remains, by {@link spanReadingsCouldNameCredential}. That is the
+ * set round 4 reached, so up to the cap the answer is round 4's. Past
  * {@link GLOB_DIRECTORY_NAMING_CAP} such components the word is a credential
  * read without judging it: fail closed, at the cost of one approval.
  */
@@ -13462,11 +13445,11 @@ const GLOB_DIRECTORY_NAMES: readonly string[] = ["hermes-agent", "profiles"];
 
 /**
  * How many directory-component patterns that could name the install or
- * profiles directory {@link globCouldNameCredential} judges (fix round 5,
- * review-b r4 M1). Each is kept or named, so k of them cost at most 3^k - 1
- * judgements (80 at this cap); a word with more is a credential read. A `*`
- * component is already one through {@link globCouldNameGateHome}, so the cap
- * only ever meets narrower patterns (`h*`, `p*`, `[hp]*`), and rarely.
+ * profiles directory {@link globCouldNameCredential} judges (fix round 5).
+ * Each is kept or named, so k of them cost at most 3^k - 1 judgements (80 at
+ * this cap); a word with more is a credential read. A `*` component is already
+ * one through {@link globCouldNameGateHome}, so the cap only ever meets
+ * narrower patterns (`h*`, `p*`, `[hp]*`), and rarely.
  */
 const GLOB_DIRECTORY_NAMING_CAP = 4;
 
@@ -13551,11 +13534,11 @@ function unknownSegment(segment: string): boolean {
  * a `..` after an unknown segment leaves an unknown segment (the span may name
  * a symlink, so its parent is somewhere unknown too); and the same with that
  * `..` CANCELLING the unknown segment, as it cancels a literal one, which is
- * the one-segment model itself (fix round 4, review-b r3 M). Without the
- * third, the unknown left in place shifted every literal after it one segment
- * deeper, so a round trip through a span back to a home's `profiles/`, then a
- * literal profile name, then a span, matched no row. A `..` above the first
- * segment is kept in every reading.
+ * the one-segment model itself (fix round 4). Without the third, the unknown
+ * left in place shifted every literal after it one segment deeper, so a round
+ * trip through a span back to a home's `profiles/`, then a literal profile
+ * name, then a span, matched no row. A `..` above the first segment is kept in
+ * every reading.
  */
 function segmentReadings(segments: readonly string[]): string[][] {
   const dropped = segments.filter((segment) => segment !== ".");
@@ -13698,8 +13681,8 @@ interface WalkSpec {
   readonly valueShort: string;
   /**
    * Short options known to take NO value. A cluster holding any letter in
-   * neither list may take the next word as its value (fix round 4, review-b r3
-   * S1), as an unknown long option already may.
+   * neither list may take the next word as its value (fix round 4), as an
+   * unknown long option already may.
    */
   readonly flagShort: string;
   /** Long options known to take NO value; any other may take the next word. */
@@ -13733,7 +13716,7 @@ const WALK_SPECS: ReadonlyMap<string, WalkSpec> = new Map<string, WalkSpec>([
       patternOperand: true,
       noPatternShort: "ef",
       noPatternLong: ["--regexp", "--file", "--files", "--type-list"],
-      // Fix round 4 (review-b r3 S1): `d`, ripgrep's maximum-depth option.
+      // Fix round 4: `d`, ripgrep's maximum-depth option.
       valueShort: "ABCdEefgjMmrTt",
       flagShort: "abcFHhIiLlNnopqSsUuVvwxz0",
       flagLong: [
@@ -13831,10 +13814,10 @@ function walksWorkingDirectory(bin: string | null, args: readonly string[]): boo
       }
       if (!spec.flagShort.includes(letter)) unknownLetter = true;
     }
-    // Fix round 4 (review-b r3 S1): fails closed for a short option too. A
-    // cluster holding a letter this table does not know may take the next word
-    // as its value, so that word is not counted as a path (as the long branch
-    // above already reads an unknown long option).
+    // Fix round 4: fails closed for a short option too. A cluster holding a
+    // letter this table does not know may take the next word as its value, so
+    // that word is not counted as a path (as the long branch above already
+    // reads an unknown long option).
     if (unknownLetter && next !== undefined && !next.startsWith("-")) index += 1;
   }
   return recursive && words - (patternOperand ? 1 : 0) <= 0;
@@ -14518,10 +14501,9 @@ function* runBypass(
    */
   harnessCapMs: number | null,
   /**
-   * GLOB-WRITE (L61167): the listings made before the steps ran, or `null`
-   * (strict). The window describes the call as the closed path does, and the
-   * listing pass's time comes out of this read's deadline as it does there
-   * (review-b A686-FOLD7 N2).
+   * GLOB-WRITE: the listings made before the steps ran, or `null` (strict). The
+   * window describes the call as the closed path does, and the listing pass's
+   * time comes out of this read's deadline as it does there.
    */
   globListings: ReadonlyMap<string, GlobListing> | null = null,
 ): GateSteps<number> {
@@ -14773,7 +14755,7 @@ function* runHarnessHook(
   readStdin: () => string,
   adapter: HarnessAdapter,
   waitSeam: HookWaitSeam | null,
-  /** GLOB-WRITE (L61167): listings made before the steps ran, or `null` (strict). */
+  /** GLOB-WRITE: listings made before the steps ran, or `null` (strict). */
   globListings: ReadonlyMap<string, GlobListing> | null = null,
 ): GateSteps<number> {
   // Codex and (APRV-445) Hermes answer a misconfigured entry with a verdict:
@@ -15267,7 +15249,7 @@ function noteDescribed(note: RefusalNote, described: ToolDescription, adapter: H
  * is the harness's own event and is treated as such throughout.
  */
 export interface DecideInput {
-  /** GLOB-WRITE (L61167): directory listings made before classification, or `null`/absent (strict). */
+  /** GLOB-WRITE: directory listings made before classification, or `null`/absent (strict). */
   globListings?: ReadonlyMap<string, GlobListing> | null;
   streams: Streams;
   input: HookInput;
@@ -15989,11 +15971,11 @@ export function commandHookYielding(
   // so its failure is swallowed (APRV-473 refuter).
   process.stderr.on("error", () => undefined);
   return (async () => {
-    // GLOB-WRITE (lead ruling L61167): the directories a write-target pattern
-    // globs in are listed HERE, before the steps classify, on the event loop
-    // with their own deadline ({@link listGlobWriteDirsFor}); the classifier
-    // stays pure and takes the result. Any failure lists nothing: the strict
-    // answer. stdin is read once and handed to the steps as read.
+    // GLOB-WRITE: the directories a write-target pattern globs in are listed
+    // HERE, before the steps classify, on the event loop with their own
+    // deadline ({@link listGlobWriteDirsFor}); the classifier stays pure and
+    // takes the result. Any failure lists nothing: the strict answer. stdin is
+    // read once and handed to the steps as read.
     //
     // The pass classifies the command once to find the directories, and the
     // harness's timer is already running: it is held to the describe deadline
@@ -16022,9 +16004,9 @@ export function commandHookYielding(
           const command = readString(parsedInput.input.toolInput, "command");
           const perCall =
             adapter.shellCwdKey === undefined ? null : readString(parsedInput.input.toolInput, adapter.shellCwdKey);
-          // Lead ruling L62435 (S7): where the harness sends no per-call
-          // directory, the envelope's session `cwd` is listed too when it
-          // differs, so the parents rule can place a word from it.
+          // Where the harness sends no per-call directory, the envelope's
+          // session `cwd` is listed too when it differs, so the parents rule
+          // can place a word from it.
           const sessionCwd = parsedInput.input.cwd;
           const session = (perCall === null || !isAbsolute(perCall)) && isAbsolute(sessionCwd) && sessionCwd !== cwd ? [sessionCwd] : [];
           const cwds = [cwd, ...(perCall !== null && isAbsolute(perCall) ? [perCall] : []), ...session];

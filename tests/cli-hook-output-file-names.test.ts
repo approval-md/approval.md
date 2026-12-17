@@ -1,7 +1,6 @@
 /**
- * #729's new shape (lead ruling L67634, L67637): a guarded name on a sed
- * line, or on a git line with an output option, takes that file's class. No
- * sed script is parsed.
+ * #729's new shape: a guarded name on a sed line, or on a git line with an
+ * output option, takes that file's class. No sed script is parsed.
  *
  * - sed: the name counts in any word that is a script under BSD's or GNU's
  *   reading of the options (the first word that is no option, each `-e` /
@@ -15,15 +14,14 @@
  *   brace piece read by the write-pattern machinery; a piece placed from the
  *   line's own `cd`; and, in the hook, a piece that is a symbolic link, by its
  *   real path.
- * - The names come from every list the gate guards with (the coordinator's
- *   read of the first build): the protected list, the credential rows, a git
- *   directory, and the hook's guarded write list. Their classes ride beside
- *   the segment's own: nothing the walk gives is taken away.
+ * - The names come from every list the gate guards with: the protected list,
+ *   the credential rows, a git directory, and the hook's guarded write list.
+ *   Their classes ride beside the segment's own: nothing the walk gives is
+ *   taken away.
  *
- * Plan's read of e4870f19 (READ-APRV729-e4870f19): M1 (a GNU label ended by a
- * blank hid a `w`), M2 (a `w` inside a `bash -c` string), M3 (`-Ei` on the
- * approval home's env file lost policy.core), and the three shapes of plan's
- * answer L67635.
+ * The cases pinned here: M1 (a GNU label ended by a blank hid a `w`), M2 (a
+ * `w` inside a `bash -c` string), M3 (`-Ei` on the approval home's env file
+ * lost policy.core), and three more shapes.
  *
  * In-process hook chain (classifyForHook) in a scratch checkout under a
  * scratch HOME; and the spawned built hook for the decisions. No line is run.
@@ -53,9 +51,9 @@ for (const path of ["APPROVAL.md", "README.md", "f", ".approval/env", ".claude/s
   mkdirSync(dirname(join(ws, path)), { recursive: true });
   writeFileSync(join(ws, path), "x\n", "utf8");
 }
-// A link whose own name is not guarded (the lead's link close, L67637), one
-// sed takes attached to its letter (`wx`), and two dangling ones (a target
-// that does not exist yet: a settings file, a policy file in a new folder).
+// A link whose own name is not guarded, one sed takes attached to its letter
+// (`wx`), and two dangling ones (a target that does not exist yet: a settings
+// file, a policy file in a new folder).
 symlinkSync("APPROVAL.md", join(ws, "lnk"));
 symlinkSync("APPROVAL.md", join(ws, "x"));
 symlinkSync(".claude/settings.local.json", join(ws, "dang"));
@@ -84,7 +82,7 @@ symlinkSync(".git", join(ws, "lngit"));
 mkdirSync(join(ws, ".approval", "inner"), { recursive: true });
 symlinkSync(".approval/inner", join(ws, "sub3"));
 // A folder link into the agent's settings folder, and a link to that link
-// (plan's M1 at 10459164: `cd cl` lands the shell in `.claude/`).
+// (`cd cl` lands the shell in `.claude/`).
 symlinkSync(".claude", join(ws, "cl"));
 symlinkSync("cl", join(ws, "cl2"));
 const WS = realpathSync(ws);
@@ -112,7 +110,7 @@ const CORE: readonly string[] = [
   // M3: the approval home's env file, in place by a cluster.
   "sed -Ei s/a/b/ .approval/env",
   "sed -nEi s/a/b/ .approval/env",
-  // Plan's three shapes (L67635): case, a split inside -c, a glob or brace piece.
+  // Three more shapes: case, a split inside -c, a glob or brace piece.
   "sed -n 'w approval.md' f",
   "bash -c \"sed -i '' 'w APPR''OVAL.md' f\"",
   "sed -n w\\ {APPROVAL,x}.md f",
@@ -159,7 +157,7 @@ test("a guarded name in a script word, or anywhere on an in-place line, takes po
   assert.deepEqual(wrong, []);
 });
 
-/** Each line, and the class it must carry beside its own (the coordinator's rows: `.git`, a credential, the guarded list). */
+/** Each line, and the class it must carry beside its own (`.git`, a credential, the guarded list). */
 const LISTS: readonly (readonly [string, string])[] = [
   ["sed -i '' 'w .git/config' README.md", "vcs.history.rewrite"],
   ["sed -i '' 's/a/b/w .git/hooks/pre-commit' README.md", "vcs.history.rewrite"],
@@ -191,7 +189,7 @@ test("the classifier alone gives a .git name its class, and an in-place line's o
     const result = classifyCommand(line, []);
     assert.ok(result.ok && result.classes.includes("vcs.history.rewrite"), `${line}: ${JSON.stringify(result)}`);
   }
-  // "Anywhere on an in-place line" (L67634): a word that is no script and no file, a backup suffix here.
+  // "Anywhere on an in-place line": a word that is no script and no file, a backup suffix here.
   assert.ok(classes("sed -i.APPROVAL.md p README.md").includes("policy.core"));
 });
 
@@ -297,7 +295,7 @@ test("a piece that is a link takes its real file's class (hook), an attached nam
     // ... where main's own answer has no ask (the link pass's own; planted fault n19).
     ["D=.claude; cd $D && sed -i -e s/a/b/ settings.json", "files.write.guarded"],
     ["cd -P .claude && sed -i -e s/a/b/ settings.json", "files.write.guarded"],
-    // A cd INTO a linked folder (plan's M1 at 10459164): the name lands where the kernel puts it.
+    // A cd INTO a linked folder: the name lands where the kernel puts it.
     ["cd cl && sed -i '' 'w settings.json' ../f", "policy.core"],
     ["cd cl && sed -i '' 's/a/b/w settings.json' ../f", "policy.core"],
     ["cd cl; sed -i '' '1w settings.local.json' ../f", "policy.core"],

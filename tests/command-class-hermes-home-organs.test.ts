@@ -303,7 +303,7 @@ test("any other unexpanded variable may be the home: its organ and credential ro
   for (const command of ['echo x > "$OUT"', "echo x > $OUT/notes.md"]) {
     assert.deepEqual(classesOf(command), ["files.write.workspace"], command);
   }
-  // `$OUT/scripts/x` may be the scheduler's directory: cron.manage beside the write (rulings L62568, L62801).
+  // `$OUT/scripts/x` may be the scheduler's directory: cron.manage beside the write.
   assert.deepEqual(classesOf("echo x > $OUT/scripts/build.sh"), ["cron.manage", "files.write.workspace"]);
 });
 
@@ -540,7 +540,7 @@ function cpuMs(run: () => void): number {
 
 /**
  * The brace expander block's six lines, each at its size and spelled for its
- * `k`-th call ({@link spelling}; review-a's N2 on #720): k = 0 is the line as
+ * `k`-th call ({@link spelling}): k = 0 is the line as
  * written, each further k one letter of the word changed, the same shape and
  * length (the last line gains one letter before its run). `word` is the
  * redirect target; a `strict` word is past the expander's bounds and judged
@@ -584,9 +584,8 @@ function hhoBlockLine(line: (typeof HHO_BLOCK_LINES)[number], size: number, k: n
 }
 
 /**
- * The block's line held by the RATIO rule (the lead's ANSWER, CLAIMS L67079
- * (b); review-a's option (b) on #720): out{a,b} x 20000 against itself at a
- * thirty-second of its size, read three times beside three readings of that
+ * The block's line held by the RATIO rule: out{a,b} x 20000 against itself at
+ * a thirty-second of its size, read three times beside three readings of that
  * control (control first each round, every call its own spelling), the least
  * of each judged. R is three times the larger CI ratio, rounded up: 47.26
  * (run 46166848833 attempt 1, node 22; attempt 2 read 27.77), so 142. The
@@ -604,9 +603,8 @@ const HHO_BLOCK_HELD: Readonly<Record<string, RatioRule>> = {
 
 /**
  * The block's other five lines keep its old bound, 10 CPU s stretched by the
- * runner's factor, now over the SUM of these five (the lead's ANSWER, CLAIMS
- * L67079 (b), and the seat's ruling after it): out{s..s} x 5000, {a, x 5000
- * nested, out{a,b} x 2000, { x 20000, a, } x 20000 and { x 60000. The least
+ * runner's factor, now over the SUM of these five: out{s..s} x 5000, {a, x
+ * 5000 nested, out{a,b} x 2000, { x 20000, a, } x 20000 and { x 60000. The least
  * of three readings of the five together is judged, each reading its own
  * spelling. CI read the five at 3.486 and 2.186 CPU s (run 46166848833,
  * attempts 1 and 2, node 22: 0.2097 + 2.4809 + 0.6820 + 0.0540 + 0.0592, and
@@ -779,7 +777,7 @@ test("recheck S(open): a copy target in any short cluster or abbreviated long op
 });
 
 test("rebase over 0.4.4: a >& target that is nothing but a substitution keeps 0.4.4's refusal", () => {
-  // The substitution sentinel (refuter M1) gives `>&$(…)` a non-empty text;
+  // The substitution sentinel gives `>&$(…)` a non-empty text;
   // 0.4.4 refused it (APRV-508), and bash may read the output as a descriptor
   // or a file, so it stays refused rather than becoming a workspace write.
   for (const command of ["date >&$(ls)", 'date >&"$(ls)"', "date 1>&$(ls)", "cat a <&$(ls)", "date >&$(ls)$(pwd)"]) {
@@ -874,10 +872,10 @@ test("fix round 3 S(open): an argv word the shell may still make into an option 
     ['curl -o out.json -- "$URL"', "network.call"],
     ["wget -q https://e/x -O out.html", "read.web"],
     ['cp -- "$f" bak/', "files.write.workspace"],
-    // GLOB-WRITE round 3 (lead ruling L61195 b): `./*.md` may be APPROVAL.md,
-    // which lands as docs/APPROVAL.md; with no listing (the core alone) that is
-    // policy.core, and the hook decides by what the directory holds. Main's
-    // class rides beside it (lead ruling L61926): see the pair below.
+    // GLOB-WRITE round 3: `./*.md` may be APPROVAL.md, which lands as
+    // docs/APPROVAL.md; with no listing (the core alone) that is policy.core,
+    // and the hook decides by what the directory holds. Main's class rides
+    // beside it: see the pair below.
     ["cp src/*.ts dist/", "files.write.workspace"],
     ["mv notes.md archive/", "files.write.workspace"],
     ["cp a{1,2}.md docs/", "files.write.workspace"],

@@ -170,9 +170,9 @@ const ALLOWED: readonly string[] = [
 ];
 
 /**
- * bash's other assignment-word spellings (review-b M1): the append operator
- * `+=` and a `[subscript]`, each of which bash puts in the environment of the
- * command it precedes. The cursor once stopped at them and took the word for
+ * bash's other assignment-word spellings: the append operator `+=` and a
+ * `[subscript]`, each of which bash puts in the environment of the command it
+ * precedes. The cursor once stopped at them and took the word for
  * the program, so a value ending in a read-only program's name (the
  * `PROGRAM_VALUES` below) answered `read.shell`. Every one is `unclassified`.
  */
@@ -284,7 +284,7 @@ test("near misses of the allow-list are unclassified", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Criterion 1b: every assignment spelling, not only NAME=value (review-b M1)
+// Criterion 1b: every assignment spelling, not only NAME=value
 // ---------------------------------------------------------------------------
 
 test("the append and subscripted spellings are unclassified in front of every git subcommand", () => {
@@ -363,9 +363,9 @@ test("the line scan reads every spelling of a write to a git-read variable", () 
       }
     }
   }
-  // N2: the subscripted default-assignment names the variable.
+  // The subscripted default-assignment names the variable.
   assertUnclassified("echo ${GIT_PAGER[0]:=evil}; git log", "after GIT_PAGER is set on the same command line");
-  // N5: gpg's home, which names the signing helper's configuration.
+  // The gpg home, which names the signing helper's configuration.
   assertUnclassified("GNUPGHOME=/tmp/x; git log", "the assignment GNUPGHOME=");
 });
 
@@ -738,7 +738,7 @@ test("hook: under this repository's policy every steering spelling is refused an
     "GIT_PAGER=evil git rebase main",
     "GIT_PAGER=evil git commit --amend",
     "GIT_DIR=/tmp/x git reset --hard",
-    // review-b M1: the append and subscripted spellings.
+    // The append and subscripted spellings.
     "GIT_PAGER+=evil git log",
     "GIT_PAGER+=/tmp/x/cat git log",
     "GIT_DIR[0]=/tmp/x git status",
@@ -832,9 +832,9 @@ function hasQuotedName(word: string): boolean {
 }
 
 /**
- * ...and every other assignment spelling (review-b M1): the append and the
- * subscript of each of those, the program-named values, the split subscripts
- * (a `GIT_PAGER[x` token joins a `y]=evil` token at depth 2) and the compound
+ * ...and every other assignment spelling: the append and the subscript of
+ * each of those, the program-named values, the split subscripts (a
+ * `GIT_PAGER[x` token joins a `y]=evil` token at depth 2) and the compound
  * assignment.
  */
 const CORPUS_ALPHABET: readonly string[] = [
@@ -875,7 +875,7 @@ const LINE_WRITES: readonly string[] = [
   "echo ${n:=5}",
   "n=5",
   "b=lane",
-  // review-b M1, N2, N4, N5.
+  // The other assignment spellings, the subscripted default-assignment and gpg's home.
   ...ONE_PER_NAME.map(appendOf),
   ...ONE_PER_NAME.map((word) => `export ${appendOf(word)}`),
   ...ONE_PER_NAME.map(subscriptOf),
@@ -919,7 +919,7 @@ function carriesRefusedEnvironment(command: string): boolean {
     if (/^TZ=(?::?[A-Za-z_][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*|[A-Z]{3,}\d(?:[A-Z]{3,})?)$/u.test(unquoted)) return true;
     return /^(?:LANG|LC_(?:ALL|COLLATE|CTYPE|MESSAGES|MONETARY|NUMERIC|TIME))=[A-Za-z][A-Za-z0-9_@.-]*$/u.test(unquoted) && !unquoted.includes("..");
   };
-  // review-b M1: a compound assignment, refused by the tokenizer.
+  // A compound assignment, refused by the tokenizer.
   if (/=\(/u.test(command)) return true;
   const words = command.split(/[\s;&]+/u).filter((word) => word !== "");
   // APRV-523: a word bash runs as a program because its name is quoted or escaped.
@@ -1023,9 +1023,9 @@ function* generalCorpus(depth: number): Generator<string> {
 }
 
 /**
- * Login-shell wrappers, `[shell, flag, script]` (review-b S1 and N6): the shell
- * word bare, at a system-bin path, at any other path, and assignment-shaped
- * with a plain, quoted or escaped name whose value ends in a shell name.
+ * Login-shell wrappers, `[shell, flag, script]`: the shell word bare, at a
+ * system-bin path, at any other path, and assignment-shaped with a plain,
+ * quoted or escaped name whose value ends in a shell name.
  */
 const WRAPPER_SHELLS: readonly string[] = [
   "bash",
@@ -1042,15 +1042,15 @@ const WRAPPER_SHELLS: readonly string[] = [
   "n=x/bash",
   ...quotedNameSpellings("n=x/bash"),
   ...quotedNameSpellings("n=/bin/bash"),
-  // Fix round 2 (review-b S1-R): a literal backslash before the shell name,
-  // after an expansion or a plain prefix.
+  // Fix round 2: a literal backslash before the shell name, after an
+  // expansion or a plain prefix.
   "$d'\\'bash",
   "$d\\\\zsh",
   "x'\\'bash",
   "x\\\\sh",
 ];
 
-/** Shape-row binaries (APRV-508), bare, at a system path and spelled as above (review-b N6). */
+/** Shape-row binaries (APRV-508), bare, at a system path and spelled as above. */
 const SHAPE_ROW_BINS: readonly string[] = ["date", "/bin/date", "hostname", "$d'\\'date", "x'\\'date", "$d/date", "x\\\\hostname"];
 
 function* wrapperCorpus(): Generator<string> {
@@ -1119,8 +1119,8 @@ test("differential: a quoted or escaped name is stricter-only against #652 and m
       const words = command.split(/[\s;&()]+/u).filter((word) => word !== "");
       const fromAprv521 =
         carriesRefusedEnvironment(command) || words.some((word) => /^[A-Za-z_][A-Za-z0-9_]*(?:\[|\+=)/u.test(word));
-      // The fix round (review-b S1): a path-spelled shell is no longer unwrapped.
-      // Fix round 2 (review-b S1-R, N6): so is a word whose text is not the bytes bash runs.
+      // The fix round: a path-spelled shell is no longer unwrapped.
+      // Fix round 2: so is a word whose text is not the bytes bash runs.
       const pathShell = words.some(isPathSpelledShell) || words.some(isInexactBinWord);
       const carried = words.some(hasQuotedName) || pathShell || (label === "main" && fromAprv521);
       if (!carried) problems.push(`${label}: moved without a quoted name: ${command}`);

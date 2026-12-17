@@ -283,7 +283,7 @@ test("a Claude Code hooks folder is the pair of segments, nothing beside it; a t
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 1: Claude Code's config folders (lead, CLAIMS L62289)
+// S2, part 1: Claude Code's config folders
 // ---------------------------------------------------------------------------
 
 /** A folder `CLAUDE_CONFIG_DIR` names, as given and resolved. */
@@ -405,7 +405,7 @@ test("S2.1: a tree written at a config folder, at its plugins, or above the vari
 });
 
 // ---------------------------------------------------------------------------
-// S2, part 3: the list gaps (lead, N3)
+// S2, part 3: the list gaps
 // ---------------------------------------------------------------------------
 
 test("S2.3: npm's config, the login and logout files, user services, pyenv shims and cargo's bin are guarded; near misses are not", () => {
