@@ -30,6 +30,9 @@ const HANDLE_CLAIM_VECTOR = fileURLToPath(
     import.meta.url,
   ),
 );
+const SITE_LINK_VECTOR = fileURLToPath(
+  new URL("../../tests/fixtures/approval-link-vector.json", import.meta.url),
+);
 
 const EVENT_TYPES = [
   "task.registered",
@@ -38,6 +41,7 @@ const EVENT_TYPES = [
   "approval.requested",
   "approval.granted",
   "grant.signed",
+  "link.signed",
   "approval.rejected",
   "approval.expired",
   "approval.revoked",
@@ -72,6 +76,7 @@ const EXTRA_REQUIRED: Record<string, readonly string[]> = {
   "approval.requested": ["task", "action_key"],
   "approval.granted": ["task", "action_key"],
   "grant.signed": ["action_key", "payload"],
+  "link.signed": ["payload"],
   "approval.rejected": ["task", "action_key"],
   "approval.expired": ["task", "action_key"],
   "approval.revoked": ["task", "action_key"],
@@ -277,6 +282,88 @@ test("APRV-558: grant.signed is human evidence with the closed Ed25519 payload",
     false,
     "grant.signed accepted a malformed signature",
   );
+});
+
+test("APRV-560: link.signed is human public evidence with no one-time code", () => {
+  const record = fixture("link.signed");
+  const payload = record["payload"] as Record<string, unknown>;
+  const vector = JSON.parse(readFileSync(SITE_LINK_VECTOR, "utf8")) as {
+    fields: { origin: string; alg: string; key_sha256: string };
+    signature_base64: string;
+  };
+
+  assert.equal(validate("event", record).ok, true);
+  assert.equal(payload["origin"], vector.fields.origin);
+  assert.equal(payload["alg"], vector.fields.alg);
+  assert.equal(payload["key_sha256"], vector.fields.key_sha256);
+  assert.equal(payload["signature"], vector.signature_base64);
+  assert.deepEqual(Object.keys(payload).sort(), [
+    "alg",
+    "key_sha256",
+    "origin",
+    "signature",
+  ]);
+
+  for (const actor of ["agent:carrier", "system:daemon"]) {
+    assert.equal(
+      validate("event", { ...record, actor }).ok,
+      false,
+      `link.signed accepted a non-human actor "${actor}"`,
+    );
+  }
+  for (const field of ["origin", "alg", "key_sha256", "signature"]) {
+    assert.equal(
+      validate("event", { ...record, payload: without(payload, field) }).ok,
+      false,
+      `link.signed accepted a payload without "${field}"`,
+    );
+  }
+
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, code: "K7QM2XTD9FHA" } }).ok,
+    false,
+    "link.signed accepted the one-time code",
+  );
+  assert.equal(
+    validate("event", { ...record, code: "K7QM2XTD9FHA" }).ok,
+    false,
+    "link.signed accepted the one-time code outside its payload",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, alg: "rsa-pss" } }).ok,
+    false,
+    "link.signed accepted a signature algorithm other than Ed25519",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, key_sha256: "short" } }).ok,
+    false,
+    "link.signed accepted a malformed key fingerprint",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, signature: "AQ==" } }).ok,
+    false,
+    "link.signed accepted a signature shorter than 64 bytes",
+  );
+  for (const origin of [
+    "http://zzz.bot",
+    "https://person@zzz.bot",
+    "https://zzz.bot/path",
+    "https://zzz.bot?code=x",
+    "https://zzz.bot#fragment",
+  ]) {
+    assert.equal(
+      validate("event", { ...record, payload: { ...payload, origin } }).ok,
+      false,
+      `link.signed accepted unsafe origin "${origin}"`,
+    );
+  }
+  for (const origin of ["https://xn--bcher-kva.example", "https://zzz.bot:8443", "https://[::1]:8443"]) {
+    assert.equal(
+      validate("event", { ...record, payload: { ...payload, origin } }).ok,
+      true,
+      `link.signed refused canonical origin "${origin}"`,
+    );
+  }
 });
 
 test("audit review must come from a human actor (SPEC.md §5.2)", () => {
