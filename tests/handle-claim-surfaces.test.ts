@@ -332,26 +332,24 @@ test("Telegram renders the verified handle fields and its real callback path sig
 });
 
 test("the hook import graph cannot reach checkpoint key resolution", () => {
-  const importSpecifier = /(?:^|\n)\s*(?:import|export)\b[^;]*?from\s*["']([^"']+)["']/gu;
+  // hook.ts imports only the type Streams from main.ts. That first hop is erased.
+  // Following it would pull in main → serve → server → MCP → channel → Telegram → checkpoint-tap.
+  const from = /\b(?:import|export)\s+(?!type\b)[^;"'()]*?\bfrom\s*["']([^"']+)["']/gu;
+  const sideEffect = /\bimport\s*["']([^"']+)["']/gu;
+  const dynamic = /\bimport\s*\(\s*["'\x60]([^"'\x60]+)["'\x60]/gu;
   const seen = new Set<string>();
   const stack = [join(REPO_ROOT, "src", "cli", "hook.ts")];
   while (stack.length > 0) {
     const file = stack.pop() as string;
     if (seen.has(file)) continue;
     seen.add(file);
-    let source: string;
-    try {
-      source = readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
-    for (const match of source.matchAll(importSpecifier)) {
-      const target = match[1];
-      if (target !== undefined && target.startsWith(".")) {
-        stack.push(join(file, "..", target.replace(/\.js$/u, ".ts")));
+    const source = readFileSync(file, "utf8");
+    for (const form of [from, sideEffect, dynamic]) {
+      for (const [, target] of source.matchAll(form)) {
+        if (target?.startsWith(".")) stack.push(join(file, "..", target.replace(/\.js$/u, ".ts")));
       }
     }
   }
-  assert.equal(seen.has(join(REPO_ROOT, "src", "cli", "checkpoint-tap.ts")), false);
+  assert.equal(seen.has(join(REPO_ROOT, "src", "cli", "checkpoint-tap.ts")), false, "hook reaches checkpoint-tap at runtime");
   assert.ok(seen.size > 5, "the import walk did not traverse the hook graph");
 });
