@@ -45,6 +45,7 @@ Usage:
   approval log follow [--log <path>] [--from <seq>] [--cursor-hash <64hex>] --json
   approval instructions [--schemas] [--json]
   approval init       [--dir <path>] [--json]
+  approval link <host> [--as human:<id>] [--key-file <path>] [--vault <path>]
   approval quickstart [--dir <path>] [--api-base <url>]      (interactive; no --json)
   approval policy check|test <class> [--reversible true|false] [--policy <path>] [--dir <path>] [--json]
   approval policy attest [--policy <path>] [--dir <path>] [--as human:<id>] [--json]
@@ -150,6 +151,8 @@ Set up — make this directory and this machine ready:
             atomic-write temp files. Appends
             nothing, attests nothing, overwrites nothing; a re-run writes
             nothing and reports what already exists
+  link      sign a site code privately at a human terminal, then give the
+            public key and signature to an agent of your account for delivery
   quickstart ask three decisions, write a solo policy with the named human as
             its sole approver, configure identity and an optional Telegram
             channel, show the exact bytes, then require typed \`understood\`
@@ -1628,6 +1631,30 @@ JSON shape (one object on stdout):
 ${EXIT_CODES_POINTER}
 ${JSON_ERRORS}
 ${why("init")}`;
+
+export const LINK_HELP = `approval link — sign a one-time site code (HUMAN-ONLY)
+
+Usage:
+  approval link <host> [--as human:<id>] [--key-file <path>] [--vault <path>]
+                       [--policy <path>] [--dir <path>] [--log <path>]
+
+Enter a bare host or HTTPS origin. Check the displayed ASCII origin before
+typing the code from your signed-in account at the hidden terminal prompt.
+Never put the code in a command, an agent message or a chat.
+
+The checkpoint key signs locally. Give only the publicKey and signature
+to an agent of your account. The site confirms whether the link succeeded.
+
+Flags:
+  --as human:<id>              human signer (defaults to APPROVAL_HUMAN)
+  --key-file <path>            use the checkpoint key file instead of the vault
+  --vault <path>               checkpoint vault
+  --policy <path> / --dir <path>   policy file or discovery directory
+  --log <path>                 event log
+  -h, --help                   this text
+
+${EXIT_CODES_POINTER}
+${why("link")}`;
 
 export const QUICKSTART_HELP = `approval quickstart — make a small solo gate operative
 

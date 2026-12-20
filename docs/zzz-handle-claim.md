@@ -9,10 +9,9 @@ back to ZZZ. Only ZZZ can confirm that the handle changed.
 1. Follow [checkpoint setup](checkpoints.md). Keep the vault passphrase and
    any private key file out of the agent’s environment and filesystem access.
    Anyone who can use the key can sign a grant.
-2. On ZZZ, sign in as the owner and open **Account → Profile → Approval keys**.
-   Register the base64 DER SPKI public key listed in
-   `audit.checkpoint_keys` in your attested policy. Compare the displayed
-   fingerprint with the SHA-256 digest of the public DER bytes.
+2. Sign in to ZZZ as the owner and choose **Link approval.md**.
+   Follow the [site link instructions](site-link.md) in your own terminal.
+   Confirm the link on the account page before approving a request.
 3. Add the `zzz.handle.claim` class from the
    [reference policy](../examples/policies/zzz-handle-claim.APPROVAL.md)
    to your policy. Configure the `operator` approver, including its verified
@@ -48,7 +47,8 @@ approval request "$task" --action "$action" --payload claim.json --as agent:requ
 
 The operator checks the service, account, agent, current and requested
 handles and expiry against the pending request. Use the Telegram grant button
-or run the following on the operator’s machine.
+or run the following in the operator’s terminal. A piped CLI grant
+cannot sign a handle change.
 
 ```sh
 approval grant "$action" --as human:operator
@@ -77,6 +77,6 @@ uses a public test key that must never be registered for a real account.
 
 ZZZ checks the owner’s active key and the stored request at consumption.
 The grant expires with that request. After `approval setup checkpoint --rotate`,
-register the new public key and revoke the old one on ZZZ. Revoking a key
-there invalidates its unused grants. A local log change cannot undo a
+link the new key with `approval link zzz.bot` and revoke the old one on ZZZ.
+Revoking a key there invalidates its unused grants. A local log change cannot undo a
 handle change ZZZ has already applied.

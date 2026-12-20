@@ -2454,6 +2454,7 @@ test("the refusal-code union is frozen public API", () => {
     "handle-claim-invalid",
     "handle-claim-expired",
     "handle-claim-key-unavailable",
+    "handle-claim-terminal-required",
   ]);
 });
 

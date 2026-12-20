@@ -1,0 +1,17 @@
+{
+  "description": "Shared test vector for a signed approval.md site link. The key is the RFC 8032 section 7.1 TEST 1 key: public test data, never a real key.",
+  "domain": "approval.md/link/v1",
+  "fields": {
+    "alg": "ed25519",
+    "code": "K7QM2XTD9FHA",
+    "key_sha256": "06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9",
+    "origin": "https://zzz.bot"
+  },
+  "message_utf8": "approval.md/link/v1\n{\"alg\":\"ed25519\",\"code\":\"K7QM2XTD9FHA\",\"key_sha256\":\"06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9\",\"origin\":\"https://zzz.bot\"}",
+  "message_base64": "YXBwcm92YWwubWQvbGluay92MQp7ImFsZyI6ImVkMjU1MTkiLCJjb2RlIjoiSzdRTTJYVEQ5RkhBIiwia2V5X3NoYTI1NiI6IjA2ZTNmZDhmZGEyOWJiNjBhYjU5NTU3ZGU2MWVkYjBhZWNkYjIzMTEzNGJlMzBlNzViNDU1ZjhlMWI3OTJmYTkiLCJvcmlnaW4iOiJodHRwczovL3p6ei5ib3QifQ==",
+  "public_key_spki_base64": "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+  "private_key_pkcs8_base64_test_only": "MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g",
+  "key_sha256": "06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9",
+  "signature_base64": "qGrnJ7q6Q23WbS57KFtIBvEcDc4G65rZhe12gDBb6LQE7ckwJoa8SV6vXJPG2sTaRaTqmS1jeyqyK2gK4HdcDw==",
+  "code_as_typed": "k7qm-2xtd-9fha"
+}
