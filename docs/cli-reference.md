@@ -5632,6 +5632,20 @@ rule the hook applies to `serve`, and posts to the literal `127.0.0.1`, never
 user can write, or a signature over the body in place of a bearer secret, would
 remove the check; neither is in this version.
 
+## link
+
+Use `approval link <host>` at a terminal to sign a one-time code from your
+signed-in account. Compare the displayed HTTPS origin with the site before
+typing the code. Keep the code out of command arguments, chats and agent
+sessions. Only the public key and signature should go to the account agent.
+
+The command writes a local `link.signed` event. The site must still verify the
+proof before the key is linked. See the [draft protocol](site-link.md).
+
+For a handle change, `approval grant` and `approval channel cli` require a
+terminal before they can sign, even with `--interactive`. A pipe returns
+`handle-claim-terminal-required`. An authenticated Telegram tap still works.
+
 ## quickstart
 
 `approval quickstart [--dir <path>] [--api-base <url>]` is the human-only solo setup ceremony. It

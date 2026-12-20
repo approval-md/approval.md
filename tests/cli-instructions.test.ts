@@ -375,6 +375,7 @@ test("registry: real --json output validates against every declared output schem
 // ---------------------------------------------------------------------------
 
 const HUMAN_ONLY: readonly string[] = [
+  "link",
   "quickstart",
   "init",
   "policy attest",

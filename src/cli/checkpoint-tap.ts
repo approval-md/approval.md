@@ -197,6 +197,25 @@ export function handleClaimKeyResolver(
   };
 }
 
+/**
+ * The local custody edge for evidence a site will act on.
+ *
+ * `--as human:` declares the actor but does not prove a human is present. A
+ * direct grant and the interactive CLI therefore resolve the signing key only
+ * when stdin is a real terminal. Transport-authenticated Telegram gestures use
+ * {@link handleClaimKeyResolver} directly and do not pass through this check.
+ */
+export function terminalHandleClaimKeyResolver(
+  tap: CheckpointTap,
+  cwd: string,
+  terminal: boolean,
+): () => { ok: true; privateKey: string } | { ok: false; message: string; terminalRequired?: true } {
+  if (!terminal) {
+    return () => ({ ok: false, terminalRequired: true, message: "A terminal is required." });
+  }
+  return handleClaimKeyResolver(tap, cwd);
+}
+
 // ---------------------------------------------------------------------------
 // The offer
 // ---------------------------------------------------------------------------
