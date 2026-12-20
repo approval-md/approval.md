@@ -1202,8 +1202,14 @@ function noteAppend(logPath: string): void {
 export function appendEvent(
   logPath: string,
   input: EventInput,
-  options: AppendOptions = {},
+  options: AppendOptions & { signedGrant?: Record<string, unknown> } = {},
 ): AppendResult {
+  // A handle grant and its evidence share one lock and write. Return the decision to the channel.
+  const evidence = options.signedGrant;
+  if (evidence !== undefined && (input.event !== "approval.granted" ||
+      input.payload?.["class"] !== "zzz.handle.claim" || evidence["action_key"] !== input.action_key)) {
+    return fail("validation", "Signed evidence must match its handle claim grant.");
+  }
   if (input.event === "grant.signed" && input.payload?.["action_key"] !== input.action_key) {
     return fail("validation", "Signed evidence must name the same action in its payload.");
   }
@@ -1225,7 +1231,7 @@ export function appendEvent(
   const held = lockedRun<AppendResult>(
     logPath,
     (firstCreatedDir) => {
-      const appended = appendUnderLock(logPath, input, options, firstCreatedDir, daemon);
+      const appended = appendUnderLock(logPath, input, options, firstCreatedDir, daemon, evidence);
       wrote = appended.wrote;
       return appended.result;
     },
@@ -1253,6 +1259,7 @@ function appendUnderLock(
   options: AppendOptions,
   firstCreatedDir: string | undefined,
   daemon: string | null,
+  evidence?: Record<string, unknown>,
 ): { result: AppendResult; wrote: boolean } {
   let wrote = false;
   const done = (result: AppendResult): { result: AppendResult; wrote: boolean } => ({ result, wrote });
@@ -1270,10 +1277,16 @@ function appendUnderLock(
 
     let record: EventRecord;
     let line: string;
+    let signed: EventRecord | undefined;
+    let suffix = "";
     try {
       record = buildRecord(input, tail.tail.seq + 1, tail.tail.hash, daemon);
       // Stored line = JCS of the complete record; digest input excluded `hash`.
       line = serializeRecord(record);
+      if (evidence !== undefined) {
+        signed = buildRecord({ ...input, event: "grant.signed", payload: evidence }, record.seq + 1, record.hash, daemon);
+        suffix = "\n" + serializeRecord(signed);
+      }
     } catch (cause) {
       if (cause instanceof JcsError) {
         return fail("canonicalization", `record could not be canonicalized: ${cause.message}`);
@@ -1295,6 +1308,11 @@ function appendUnderLock(
       );
     }
 
+    if (signed !== undefined) {
+      const checked = validate("event", signed, options.schemaDir === undefined ? {} : { schemaDir: options.schemaDir });
+      if (!checked.ok) return fail("validation", "Invalid signed evidence. Nothing appended.", checked.errors);
+    }
+
     let opened: { fd: number; created: boolean };
     try {
       opened = openForAppend(logPath);
@@ -1303,9 +1321,9 @@ function appendUnderLock(
     }
     const { fd, created } = opened;
     const writeLayer = appendWriteLayer();
-    const bytes = Buffer.from(`${line}\n`, "utf8");
+    const bytes = Buffer.from(`${line}${suffix}\n`, "utf8");
     try {
-      // Single write syscall on an O_APPEND handle: the line lands whole or not at all.
+      // One O_APPEND write for all validated bytes. A short write is an I/O error.
       // Set BEFORE the write: one that throws may still have put bytes in the
       // file, and a needless re-proof by the read cache costs only time.
       wrote = true;
@@ -1318,7 +1336,7 @@ function appendUnderLock(
       if (written !== bytes.length) {
         return fail(
           "io",
-          `log ${logPath} took ${String(written)} of ${String(bytes.length)} bytes of seq ${String(record.seq)}: the write was short, so the file now ends with a torn line and the record was not appended`,
+          `log ${logPath} took ${String(written)} of ${String(bytes.length)} bytes of seq ${String(record.seq)}: the write was short. Re-read the log before deciding anything from it`,
         );
       }
       // Durable before ok (guarantee 5b). Until this returns, the record exists

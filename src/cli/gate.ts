@@ -96,6 +96,7 @@ import { DEFAULT_LOG_PATH, resolvePath } from "./paths.js";
 import { refusal as renderRefusal, style, tokenPanel } from "./style.js";
 import { usageErrorText } from "./usage.js";
 import { reservedKindNote } from "../core/identity.js";
+import { handleClaimKeyResolver } from "./checkpoint-tap.js";
 
 /** Identity accepted by the proposing verbs: a person or an agent. */
 const PRINCIPAL_ACTOR = /^(human|agent):.+/u;
@@ -752,7 +753,14 @@ export function commandDecide(
   const helpText = DECISION_HELP[decision];
   const outcome = front(
     argv,
-    { ...COMMON_FLAGS, ...POLICY_FLAGS, "--as": "string", "--note": "string", "--reaction": "string" },
+    {
+      ...COMMON_FLAGS,
+      ...POLICY_FLAGS,
+      "--as": "string",
+      "--note": "string",
+      "--reaction": "string",
+      ...(decision === "grant" ? { "--key-file": "string" as const, "--vault": "string" as const } : {}),
+    },
     helpText,
     streams,
     cwd,
@@ -813,10 +821,24 @@ export function commandDecide(
     );
   }
 
+  const resolvedGateOptions = gateOptions(flags, cwd);
   const decideOptions = {
-    ...gateOptions(flags, cwd),
+    ...resolvedGateOptions,
     ...(note === null ? {} : { note }),
     ...(reactionFlag === null ? {} : { reaction: reactionFlag }),
+    ...(decision === "grant"
+      ? {
+          resolveHandleClaimKey: handleClaimKeyResolver(
+            {
+              logPath,
+              policy: resolvedGateOptions.policy ?? { dir: cwd },
+              keyFile: stringFlag(flags, "--key-file"),
+              vault: stringFlag(flags, "--vault"),
+            },
+            cwd,
+          ),
+        }
+      : {}),
   };
   const result = decide(logPath, actionKey, decision, actor, decideOptions);
   if (!result.ok) {

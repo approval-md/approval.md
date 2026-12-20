@@ -90,6 +90,7 @@
 
 import type { Policy } from "./policy-load.js";
 import type { EventRecord } from "./log.js";
+import { completeGrant } from "./grant-evidence.js";
 import {
   microsToUsdString,
   usdNumberToMicros,
@@ -273,7 +274,7 @@ function withinWindow(records: EventRecord[], evaluationMs: number): EventRecord
 /**
  * The authorizations inside the window (see the consumption contract above).
  *
- * `approval.granted` always authorizes. `execution.started` authorizes only
+ * A complete `approval.granted` authorizes. `execution.started` authorizes only
  * when no `approval.granted` in the window carries the same `action_key`,
  * which is the manual-path double-count guard. A start event with no
  * `action_key` cannot be tied to a grant, so it counts — the schema requires
@@ -281,13 +282,16 @@ function withinWindow(records: EventRecord[], evaluationMs: number): EventRecord
  * that somehow lacks one is that it is its own authorization.
  */
 function authorizations(windowed: EventRecord[]): EventRecord[] {
+  const eligible = windowed.filter((record, index) =>
+    record.event !== "approval.granted" || completeGrant(record, windowed[index + 1]),
+  );
   const grantedKeys = new Set<string>();
-  for (const record of windowed) {
+  for (const record of eligible) {
     if (record.event === "approval.granted" && record.action_key !== undefined) {
       grantedKeys.add(record.action_key);
     }
   }
-  return windowed.filter((record) => {
+  return eligible.filter((record) => {
     if (record.event === "approval.granted") return true;
     if (record.event !== "execution.started") return false;
     return record.action_key === undefined || !grantedKeys.has(record.action_key);

@@ -5582,7 +5582,8 @@ const SUITES = [
     // the vector pins the whole array in definition order. If another lane's
     // major merges first, the collision rule above applies and this takes the
     // next major on regeneration.
-    vectors_version: "34.0.0",
+    // 35.0.0 adds the three handle claim refusals (APRV-559).
+    vectors_version: "35.0.0",
     algorithm: "SPEC.md §11.1 invariant 6: refusals are machine-readable and distinct",
     description:
       "The closed unions of refusal codes. A caller branches on these strings, so adding, removing, or renaming one is a breaking change and shows up here as a diff.",

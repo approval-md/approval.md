@@ -2450,6 +2450,9 @@ test("the refusal-code union is frozen public API", () => {
     "task-not-proposal",
     "key-class-mismatch",
     "contended",
+    "handle-claim-invalid",
+    "handle-claim-expired",
+    "handle-claim-key-unavailable",
   ]);
 });
 
