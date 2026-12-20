@@ -19,10 +19,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { DEFAULT_SCHEMA_DIR, validate } from "../src/core/validate.js";
 
 const VALID_DIR = join(DEFAULT_SCHEMA_DIR, "fixtures", "event", "valid");
+const HANDLE_CLAIM_VECTOR = fileURLToPath(
+  new URL(
+    "../../tests/fixtures/handle-claim-grant-vector.json",
+    import.meta.url,
+  ),
+);
 
 const EVENT_TYPES = [
   "task.registered",
@@ -30,6 +37,7 @@ const EVENT_TYPES = [
   "route.accepted",
   "approval.requested",
   "approval.granted",
+  "grant.signed",
   "approval.rejected",
   "approval.expired",
   "approval.revoked",
@@ -63,6 +71,7 @@ const EXTRA_REQUIRED: Record<string, readonly string[]> = {
   "route.accepted": ["task"],
   "approval.requested": ["task", "action_key"],
   "approval.granted": ["task", "action_key"],
+  "grant.signed": ["action_key", "payload"],
   "approval.rejected": ["task", "action_key"],
   "approval.expired": ["task", "action_key"],
   "approval.revoked": ["task", "action_key"],
@@ -205,6 +214,69 @@ test("approval decisions must come from a human actor (SPEC.md §10.1)", () => {
       );
     }
   }
+});
+
+test("APRV-558: grant.signed is human evidence with the closed Ed25519 payload", () => {
+  const record = fixture("grant.signed");
+  const payload = record["payload"] as Record<string, unknown>;
+  const vector = JSON.parse(readFileSync(HANDLE_CLAIM_VECTOR, "utf8")) as {
+    key_sha256: string;
+    signature_base64: string;
+  };
+
+  assert.equal(validate("event", record).ok, true);
+  assert.equal(payload["action_key"], record["action_key"]);
+  assert.equal(payload["alg"], "ed25519");
+  assert.equal(payload["key_sha256"], vector.key_sha256);
+  assert.equal(payload["signature"], vector.signature_base64);
+  assert.deepEqual(Object.keys(payload).sort(), [
+    "action_key",
+    "alg",
+    "key_sha256",
+    "signature",
+  ]);
+
+  for (const actor of ["agent:codex", "system:daemon"]) {
+    assert.equal(
+      validate("event", { ...record, actor }).ok,
+      false,
+      `grant.signed accepted a non-human actor "${actor}"`,
+    );
+  }
+
+  for (const field of ["action_key", "alg", "key_sha256", "signature"]) {
+    assert.equal(
+      validate("event", { ...record, payload: without(payload, field) }).ok,
+      false,
+      `grant.signed accepted a payload without "${field}"`,
+    );
+  }
+
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, extra: true } }).ok,
+    false,
+    "grant.signed accepted an open payload",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, alg: "rsa-pss" } }).ok,
+    false,
+    "grant.signed accepted a signature algorithm other than Ed25519",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, key_sha256: "short" } }).ok,
+    false,
+    "grant.signed accepted a malformed key fingerprint",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, signature: "AQ==" } }).ok,
+    false,
+    "grant.signed accepted a signature shorter than 64 bytes",
+  );
+  assert.equal(
+    validate("event", { ...record, payload: { ...payload, signature: "not base64!" } }).ok,
+    false,
+    "grant.signed accepted a malformed signature",
+  );
 });
 
 test("audit review must come from a human actor (SPEC.md §5.2)", () => {

@@ -275,6 +275,7 @@ export type EventType =
   | "gate.bypassed"
   | "gate.organ.attested"
   | "gate.path.signed_off"
+  | "grant.signed"
   | "log.checkpoint";
 
 /**
@@ -1203,6 +1204,9 @@ export function appendEvent(
   input: EventInput,
   options: AppendOptions = {},
 ): AppendResult {
+  if (input.event === "grant.signed" && input.payload?.["action_key"] !== input.action_key) {
+    return fail("validation", "Signed evidence must name the same action in its payload.");
+  }
   // Which daemon is writing, and whether it may (APRV-383). Asked of this
   // process's own state rather than of the caller, and asked BEFORE the lock
   // because it reads no log state: taking a lock only to refuse would make every

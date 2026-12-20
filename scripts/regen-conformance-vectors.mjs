@@ -5857,7 +5857,8 @@ const SUITES = [
     // `audit.record_refusals`: a boolean accepted, a string refused. No
     // existing expectation moves: the policy key is OPTIONAL and absent means
     // false, and the ledger's event schema is untouched.
-    vectors_version: "3.6.0",
+    // 3.7.0 adds the grant.signed event fixtures (APRV-558).
+    vectors_version: "3.7.0",
     algorithm: "SPEC.md §8 write-boundary validation, JSON Schema 2020-12",
     description:
       "Every committed schema fixture, with the constraint each refusal violates named. Before APRV-122 the invalid fixtures asserted only that validation failed somehow; a refusal for the wrong reason passed.",
