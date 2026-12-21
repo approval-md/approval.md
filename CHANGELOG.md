@@ -15,6 +15,46 @@ before a tag.
 
 ## Unreleased
 
+## 0.4.12 — 2026-12-21
+
+0.4.12 is the first published release since 0.4.10. The tag `v0.4.11` was
+made, but its release run's verify step passed the job's 45-minute limit and
+was cancelled, so 0.4.11 never reached npm or GitHub Releases; the tag stays as
+it is. 0.4.12 therefore carries everything in the 0.4.11 section below (#739,
+#740), plus three pull requests merged since: a longer limit for that verify
+step (#742), comments with internal review citations removed (#743), and a
+signed grant for a ZZZ handle claim (#744). Read the 0.4.11 section as part of
+this release. Only #744 changes what the runtime records: a new human-only
+event type, `grant.signed`, which a reader or verifier of the log must accept
+(`refusal-unions` 35.0.0).
+
+### Added
+
+- **A signed grant for a ZZZ handle claim (#744, APRV-558, APRV-559).** A new
+  human-only event, `grant.signed`, carries a signature by the owner's
+  checkpoint key over the claim's nine fields. When a human grants a pending
+  handle claim from the CLI or Telegram, the runtime verifies the pending
+  payload and its expiry before resolving the checkpoint key, then appends the
+  decision and its signed evidence together; a pair that cannot be completed
+  stays pending and consumes no budget. The event schema closes over
+  thirty-six types with `grant.signed` the twentieth addition after the v0.1
+  draft, with schema fixtures, conformance vectors (`refusal-unions` 35.0.0)
+  and a test vector byte-identical to the ZZZ reference. Owner registration and
+  agent delivery are in `docs/zzz-handle-claim.md`; the operator class is in
+  `examples/policies/zzz-handle-claim.APPROVAL.md`. The root policy is
+  unchanged.
+
+### Changed
+
+- **The release candidate's verify job may run 90 minutes (#742).** It runs the
+  full suite before publishing; 0.4.10's took 42 minutes and 0.4.11's passed
+  the old 45-minute limit. `publish.yml` runs on `workflow_run`, so the new
+  limit applies to release runs started after it merged.
+- **Comments only (#743).** Comments that cited internal review records (line
+  references, reviewer and author names, finding ids) keep their technical
+  point without the citation. No code, string, test name or data changed:
+  the compiled TypeScript with comments removed is identical before and after.
+
 ## 0.4.11 — 2026-12-17
 
 0.4.11 carries everything merged since 0.4.10: two pull requests. The first
