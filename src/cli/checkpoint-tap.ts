@@ -171,6 +171,32 @@ export function resolveCheckpointKey(
   return { ok: true, privateKey: credential.value };
 }
 
+/**
+ * Lazy custody edge for a human handle-claim grant.
+ *
+ * Constructing this callback reads no key. The gate invokes it only after it
+ * has established that a human is granting an exact, unexpired
+ * `zzz.handle.claim` payload, so CLI and Telegram surfaces cannot accidentally
+ * open the checkpoint vault while listing or rejecting a request.
+ */
+export function handleClaimKeyResolver(
+  tap: CheckpointTap,
+  cwd: string,
+): () => { ok: true; privateKey: string } | { ok: false; message: string } {
+  return () => {
+    const resolved = resolveCheckpointKey(
+      tap.keyFile,
+      tap.logPath,
+      tap.vault,
+      tap.policy,
+      cwd,
+    );
+    return resolved.ok
+      ? { ok: true, privateKey: resolved.privateKey }
+      : { ok: false, message: resolved.message };
+  };
+}
+
 // ---------------------------------------------------------------------------
 // The offer
 // ---------------------------------------------------------------------------

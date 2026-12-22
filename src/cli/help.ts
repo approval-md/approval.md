@@ -945,9 +945,8 @@ authorization withdrawn was never a commitment.`;
 Usage:
   approval ${verb} <action-key> [--note <text>]${
     verb === "grant" ? " [--reaction <w>]" : ""
-  } [--as human:<id>]
+  } [--as human:<id>]${verb === "grant" ? " [--key-file <path>] [--vault <path>]" : ""}
                  [--policy <path>] [--dir <path>] [--log <path>] [--json]
-
 Flags:
   --note <text>    free-text note recorded in the event payload${
     verb === "grant"
@@ -955,7 +954,11 @@ Flags:
       : ""
   }
   --as human:<id>  the deciding human; overrides APPROVAL_HUMAN
-  --policy <path> / --dir <path>   the policy file, or where to discover it
+${
+  verb === "grant"
+    ? "  --key-file <path> / --vault <path>   ZZZ handle-claim signing key file or checkpoint vault\n"
+    : ""
+}  --policy <path> / --dir <path>   the policy file, or where to discover it
   --log <path>     log file to read and append to
   --json / -h, --help              machine-readable output / this text
 
@@ -1529,6 +1532,7 @@ export const CHANNEL_HELP = `approval channel — put a pending request in front
 Usage:
   approval channel cli [--log <path>] [--policy-dir <path>] [--policy <path>]
                        [--payload-dir <path>] [--as human:<id>] [--interactive]
+                       [--key-file <path>] [--vault <path>]
                        [--json]
   approval channel web [--port <n>] [--payload-dir <path>] [--as human:<id>]
                        [--policy <path>] [--dir <path>] [--log <path>] [--json]
@@ -1555,11 +1559,11 @@ Usage:
   approval channel cli [--log <path>] [--policy-dir <path>] [--policy <path>]
                        [--payload-dir <path>] [--as human:<id>] [--interactive]
                        [--gloss] [--gloss-provider <claude|codex>] [--gloss-model <id>] [--json]
-
 Flags:
   --log <path>         log file to read, and to append decisions to
   --policy-dir <path> / --policy <path>   discovery directory, or the file
   --payload-dir <path> OPTIONAL OVERRIDE for material held outside the store
+  --key-file <path> / --vault <path>   ZZZ handle-claim signing key file, or checkpoint vault
   --as human:<id>      the person deciding; else APPROVAL_HUMAN
   --interactive        prompt even though stdin is not a terminal
   --gloss / --gloss-provider <p>   enable gloss / choose claude|codex (default claude)
@@ -2065,15 +2069,15 @@ ${why("channel-telegram")}`;
 export const TELEGRAM_LISTEN_HELP = `approval channel telegram listen — deliver the queue, collect decisions
 
 Usage:
-  approval channel telegram listen [--once] [--as human:<id>] [--payloads <f>]
+  approval channel telegram listen [--once] [--as human:<id>] [--payloads <f>] [--key-file <path>] [--vault <path>]
                                    [--policy <p>] [--dir <p>] [--log <p>] [--no-gloss]
                                    [--gloss-provider <claude|codex>] [--gloss-model <id>] [--api-base <url>] [--no-stale-copy] [--poll-timeout <s>] [--json] [--no-sends-during-poll]
-
 Flags:
   --no-gloss / --gloss-provider <p>   drop gloss (ON by default) / choose claude|codex (default claude)
   --gloss-model <id>   model to request; required with Codex; no fallback
   --as human:<id>  the approver every decision is recorded against. REQUIRED
   --payloads <f>   OPTIONAL OVERRIDE: JSON file of action key -> payload
+  --key-file <path> / --vault <path>   ZZZ handle-claim signing key file, or checkpoint vault
   --policy <p> / --dir <p> / --log <p>   the policy, its dir, the log written to
   --api-base <url> / --poll-timeout <s> / --allow-cross-instance   Bot API base / long-poll seconds (25) / start on another instance's bot
   --no-stale-copy / --no-sends-during-poll / --once / --json   refuse a button this process is not holding (implied by any --api-base but the Bot API) / leave sends_during_poll out of getUpdates / one getUpdates batch then exit / ONE JSON OBJECT PER LINE

@@ -34,6 +34,7 @@
         "route.accepted",
         "approval.requested",
         "approval.granted",
+        "grant.signed",
         "approval.rejected",
         "approval.expired",
         "approval.revoked",
@@ -65,7 +66,7 @@
         "gate.path.signed_off",
         "log.checkpoint"
       ],
-      "description": "SPEC.md §8 'Event types (v0.1)': the closed set of thirty-five event types. Closed by design — an unrecognized type fails closed at the write boundary rather than entering the log unvalidated. `payload.pruned` (APRV-38) is the first addition after the v0.1 draft set of sixteen, `approval.withdrawn` (APRV-106) the second, `execution.indeterminate` with `execution.reconciled` (APRV-120) the third and fourth, `reconciliation.required` / `reconciliation.satisfied` (APRV-127) the fifth and sixth, `policy.proposed` / `policy.declined` (APRV-109) the seventh and eighth, `audit.dark_session` (APRV-192) the ninth, `gate.opened` / `gate.closed` / `gate.bypassed` (APRV-214) the tenth, eleventh and twelfth, `log.checkpoint` (APRV-220) the thirteenth, `audit.decision_refused` (APRV-235) the fourteenth, `gate.organ.attested` (APRV-272) the fifteenth, `gate.path.signed_off` (APRV-338) the sixteenth, `audit.gesture_refused` (APRV-355) the seventeenth, `audit.question_preempted` (APRV-378) the eighteenth, and `audit.lock_reclaimed` (APRV-479) the nineteenth: a reader of a v0.1 log may encounter any of them, and a verifier written against the draft enum must be updated to accept them all."
+      "description": "SPEC.md §8 'Event types (v0.1)': the closed set of thirty-six event types. Closed by design — an unrecognized type fails closed at the write boundary rather than entering the log unvalidated. `payload.pruned` (APRV-38) is the first addition after the v0.1 draft set of sixteen, `approval.withdrawn` (APRV-106) the second, `execution.indeterminate` with `execution.reconciled` (APRV-120) the third and fourth, `reconciliation.required` / `reconciliation.satisfied` (APRV-127) the fifth and sixth, `policy.proposed` / `policy.declined` (APRV-109) the seventh and eighth, `audit.dark_session` (APRV-192) the ninth, `gate.opened` / `gate.closed` / `gate.bypassed` (APRV-214) the tenth, eleventh and twelfth, `log.checkpoint` (APRV-220) the thirteenth, `audit.decision_refused` (APRV-235) the fourteenth, `gate.organ.attested` (APRV-272) the fifteenth, `gate.path.signed_off` (APRV-338) the sixteenth, `audit.gesture_refused` (APRV-355) the seventeenth, `audit.question_preempted` (APRV-378) the eighteenth, `audit.lock_reclaimed` (APRV-479) the nineteenth, and `grant.signed` (APRV-558) the twentieth: a reader of a v0.1 log may encounter any of them, and a verifier written against the draft enum must be updated to accept them all."
     },
     "actor": {
       "type": "string",
@@ -2582,6 +2583,70 @@
               "cwd": {
                 "type": "string",
                 "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "APRV-558: a human's Ed25519 signature authorizing one ZZZ handle claim. The top-level action_key is the log join key and the payload repeats exactly that key beside the signature evidence so a consumer can carry one closed object. Equality between the two copies is enforced at the append boundary, because JSON Schema cannot compare sibling values. The actor MUST be human: an agent- or system-authored signature record would let the party under oversight present its own approval evidence. The fingerprint and signature use the same shapes as log.checkpoint, but the signed bytes have their own zzz.bot/handle-claim-grant/v1 domain separator.",
+      "if": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "const": "grant.signed"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "actor",
+          "action_key",
+          "payload"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string",
+            "pattern": "^human:"
+          },
+          "action_key": {
+            "$ref": "#/properties/action_key"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action_key",
+              "alg",
+              "key_sha256",
+              "signature"
+            ],
+            "properties": {
+              "action_key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The action idempotency key this signature authorizes. The append boundary requires it to equal the record's top-level action_key."
+              },
+              "alg": {
+                "const": "ed25519",
+                "description": "The signature scheme. One value at v0.1; extending it requires an explicit schema change."
+              },
+              "key_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "SHA-256 of the signing key's DER SPKI bytes, hex, shaped exactly like log.checkpoint's key fingerprint."
+              },
+              "signature": {
+                "type": "string",
+                "minLength": 88,
+                "maxLength": 88,
+                "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$",
+                "description": "Base64 raw Ed25519 signature over the zzz.bot/handle-claim-grant/v1 domain line and the canonical handle-claim fields."
               }
             }
           }

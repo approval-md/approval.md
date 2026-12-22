@@ -5582,7 +5582,8 @@ const SUITES = [
     // the vector pins the whole array in definition order. If another lane's
     // major merges first, the collision rule above applies and this takes the
     // next major on regeneration.
-    vectors_version: "34.0.0",
+    // 35.0.0 adds the three handle claim refusals (APRV-559).
+    vectors_version: "35.0.0",
     algorithm: "SPEC.md §11.1 invariant 6: refusals are machine-readable and distinct",
     description:
       "The closed unions of refusal codes. A caller branches on these strings, so adding, removing, or renaming one is a breaking change and shows up here as a diff.",
@@ -5857,7 +5858,8 @@ const SUITES = [
     // `audit.record_refusals`: a boolean accepted, a string refused. No
     // existing expectation moves: the policy key is OPTIONAL and absent means
     // false, and the ledger's event schema is untouched.
-    vectors_version: "3.6.0",
+    // 3.7.0 adds the grant.signed event fixtures (APRV-558).
+    vectors_version: "3.7.0",
     algorithm: "SPEC.md §8 write-boundary validation, JSON Schema 2020-12",
     description:
       "Every committed schema fixture, with the constraint each refusal violates named. Before APRV-122 the invalid fixtures asserted only that validation failed somehow; a refusal for the wrong reason passed.",

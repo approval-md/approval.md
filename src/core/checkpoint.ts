@@ -302,6 +302,49 @@ export function checkpointMessage(head: CheckpointHead): Buffer {
   return Buffer.from(`${CHECKPOINT_DOMAIN}\n${body}`, "utf8");
 }
 
+const CLAIM_FIELDS = [
+  "account_id", "agent_id", "alg", "expires_at", "from_handle", "handle", "nonce", "request_id", "service",
+] as const;
+
+/** The exact ZZZ wire object. Never fill in defaults or normalize signed text. */
+export function handleClaimFields(value: unknown): Record<string, string> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const fields = value as Record<string, unknown>;
+  if (Object.keys(fields).length !== CLAIM_FIELDS.length) return null;
+  for (const name of CLAIM_FIELDS) {
+    const v = fields[name];
+    if (!Object.hasOwn(fields, name) || typeof v !== "string" || !v.trim() || /\p{Cc}/u.test(v)) return null;
+  }
+  if (fields["alg"] !== CHECKPOINT_ALG || !/^[a-f0-9]{32}$/.test(String(fields["nonce"]))) return null;
+  const expiry = String(fields["expires_at"]);
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(expiry) ||
+      !Number.isFinite(Date.parse(expiry)) ||
+      new Date(expiry).toISOString() !== expiry.replace(/(T\d\d:\d\d:\d\d)Z$/, "$1.000Z")) return null;
+  return fields as Record<string, string>;
+}
+
+export function handleClaimGrantMessage(value: unknown): Buffer {
+  const fields = handleClaimFields(value);
+  if (!fields) throw new TypeError("Invalid handle claim fields");
+  return Buffer.from(`zzz.bot/handle-claim-grant/v1\n${canonicalize(fields)}`, "utf8");
+}
+
+/** Called only after the gate has checked the pending request and its stored bytes. */
+export function signHandleClaimGrant(value: unknown, privateKey: string): Record<string, string> | null {
+  try {
+    const key = createPrivateKey({ key: Buffer.from(privateKey, "base64"), format: "der", type: "pkcs8" });
+    if (key.asymmetricKeyType !== "ed25519") return null;
+    const spki = createPublicKey(key).export({ type: "spki", format: "der" });
+    return {
+      alg: CHECKPOINT_ALG,
+      key_sha256: createHash("sha256").update(spki).digest("hex"),
+      signature: sign(null, handleClaimGrantMessage(value), key).toString("base64"),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Sign a head with a base64 PKCS#8 private key. `null` when the key is unusable. */
 export function signCheckpoint(head: CheckpointHead, privateKey: string): string | null {
   try {

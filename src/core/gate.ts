@@ -137,6 +137,7 @@ import {
   type IntakeScope,
   type IntakeVerdict,
 } from "./intake-limits.js";
+import { handleClaimFields, signHandleClaimGrant } from "./checkpoint.js";
 import { tick, type ClockOptions } from "./clock.js";
 import { readTaskFile } from "./frontmatter.js";
 import { type HarnessProvenance } from "./harness-version.js";
@@ -679,6 +680,9 @@ export const GATE_REFUSAL_CODES = [
    * tell a caller a proposal is answered when it may stand granted or pending.
    */
   "contended",
+  "handle-claim-invalid",
+  "handle-claim-expired",
+  "handle-claim-key-unavailable",
 ] as const;
 
 export type GateRefusalCode = (typeof GATE_REFUSAL_CODES)[number];
@@ -1049,8 +1053,12 @@ function append(
   input: EventInput,
   options: GateOptions,
   expectedHead: LogHead | null,
+  evidence?: Record<string, unknown>,
 ): { ok: true; record: EventRecord } | GateRefusal {
-  const result = appendEvent(logPath, input, { ...appendOptionsOf(options), expectedHead });
+  const result = appendEvent(logPath, input, {
+    ...appendOptionsOf(options), expectedHead,
+    ...(evidence === undefined ? {} : { signedGrant: evidence }),
+  });
   if (result.ok) return { ok: true, record: result.record };
   return refuse(
     "append-failed",
@@ -2715,6 +2723,8 @@ export interface DecisionStudy {
 }
 
 export interface DecideOptions extends GateOptions {
+  /** Supplied by the deciding surface. The hook and policy paths never resolve keys. */
+  resolveHandleClaimKey?: () => { ok: true; privateKey: string } | { ok: false; message: string };
   /** Free-text note recorded in the event payload (SPEC.md §8's example). */
   note?: string;
   /**
@@ -3336,6 +3346,29 @@ function attemptDecide(
     forgetPrivateKey(options.keyStoreDir ?? keyStoreDirFor(logPath), actionKey);
   }
 
+  let evidence: Record<string, string> | undefined;
+  if (decision === "grant" && derivation.declared.class === "zzz.handle.claim") {
+    const hash = derivation.declared.payload_hash;
+    if (!hash) return refuse("handle-claim-invalid", "A handle claim requires a bound payload.");
+    const loaded = loadPayload(options.payloadStoreDir ?? payloadStoreDirFor(logPath), hash);
+    if (!loaded.ok) return refuse("payload-mismatch", "The original handle claim could not be verified. Nothing was appended.");
+    const fields = handleClaimFields(loaded.value);
+    if (!fields) return refuse("handle-claim-invalid", "Expected exactly the nine ZZZ handle claim fields.");
+    if (!(Date.parse(fields["expires_at"]!) > Date.parse(ts))) {
+      return refuse("handle-claim-expired", "The ZZZ handle request expired. Ask ZZZ for a new request.");
+    }
+    const unavailable = () => refuse("handle-claim-key-unavailable", "Cannot sign this handle claim. Check the checkpoint key file or vault. Nothing was appended.");
+    try {
+      const key = options.resolveHandleClaimKey?.();
+      if (!key?.ok) return unavailable();
+      const signed = signHandleClaimGrant(fields, key.privateKey);
+      if (!signed) return unavailable();
+      evidence = { action_key: actionKey, ...signed };
+    } catch {
+      return unavailable();
+    }
+  }
+
   const appended = append(
     logPath,
     {
@@ -3359,6 +3392,7 @@ function attemptDecide(
     // The head read at the top of `decide`: transition legality and the budget
     // re-check were both judged against exactly that log.
     read.head,
+    evidence,
   );
   if (!appended.ok) return appended;
 
