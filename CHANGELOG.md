@@ -15,7 +15,7 @@ before a tag.
 
 ## Unreleased
 
-## 0.4.12 — 2026-12-21
+## 0.4.12 — 2026-12-22
 
 0.4.12 is the first published release since 0.4.10. The tag `v0.4.11` was
 made, but its release run's verify step passed the job's 45-minute limit and
