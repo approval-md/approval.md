@@ -1215,6 +1215,7 @@ test("grant appends approval.granted carrying class and est_cost_usd (budgets co
 
   assert.equal(result.state, "granted");
   assert.equal(result.record.event, "approval.granted");
+  assert.equal(eventTypes(unit).includes("grant.signed"), false);
   assert.equal(result.record.actor, "human:carter");
   assert.equal(result.record.task, "task-042");
   // Exact payload: the budgets evaluator meters authorization from these fields,
@@ -2450,6 +2451,9 @@ test("the refusal-code union is frozen public API", () => {
     "task-not-proposal",
     "key-class-mismatch",
     "contended",
+    "handle-claim-invalid",
+    "handle-claim-expired",
+    "handle-claim-key-unavailable",
   ]);
 });
 

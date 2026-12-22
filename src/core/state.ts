@@ -128,6 +128,7 @@ import { resolve } from "node:path";
 import { isPolicySha256, POLICY_HASH_FIELD } from "./attest.js";
 import { harnessCappedTtlMs } from "./harness-wait.js";
 import { onLogAppended, type EventRecord, type LogHead } from "./log.js";
+import { completeGrant } from "./grant-evidence.js";
 import { normalizeUsd } from "./money.js";
 import { isPayloadHash } from "./payload.js";
 import { publishVerifiedPrefix, snapshotPrefix } from "./verified-snapshot.js";
@@ -1398,7 +1399,7 @@ export function requestState(
     if (value === "expired") expiredByEvent = true;
   };
 
-  for (const record of records) {
+  for (const [index, record] of records.entries()) {
     if (record.action_key !== actionKey) continue;
     switch (record.event) {
       case "approval.requested":
@@ -1413,7 +1414,7 @@ export function requestState(
         declared = declaredFrom(record);
         break;
       case "approval.granted":
-        settle(record, "granted");
+        if (completeGrant(record, records[index + 1], declared.class)) settle(record, "granted");
         break;
       case "approval.rejected":
         settle(record, "rejected");

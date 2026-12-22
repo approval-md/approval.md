@@ -552,3 +552,22 @@ test("withAppendLock grants exclusion and no write primitive", async () => {
   // The lock is released even though the callback's own result was a refusal.
   assert.equal(appendEvent(logPath, REQUESTED).ok, true);
 });
+
+test("APRV-558: evidence cannot name a different action from the event", () => {
+  const logPath = freshLog();
+  appendOrThrow(logPath, GRANTED);
+  const before = readFileSync(logPath);
+  const result = appendEvent(logPath, {
+    ...GRANTED,
+    event: "grant.signed",
+    payload: {
+      action_key: "different:action",
+      alg: "ed25519",
+      key_sha256: "0".repeat(64),
+      signature: Buffer.alloc(64).toString("base64"),
+    },
+  });
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "validation");
+  assert.deepEqual(readFileSync(logPath), before);
+});

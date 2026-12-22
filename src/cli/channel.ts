@@ -91,6 +91,7 @@ import {
   checkpointOfferFor,
   checkpointPromptLines,
   checkpointSignedLines,
+  handleClaimKeyResolver,
   signCheckpointOffer,
   type CheckpointTap,
 } from "./checkpoint-tap.js";
@@ -128,6 +129,8 @@ const FLAGS: Record<string, FlagKind> = {
   "--policy-dir": "string",
   "--policy": "string",
   "--payload-dir": "string",
+  "--key-file": "string",
+  "--vault": "string",
   "--as": "string",
   "--interactive": "boolean",
   "--gloss": "boolean",
@@ -306,7 +309,12 @@ export function commandChannelCli(argv: string[], streams: Streams, cwd: string)
   // exactly when a checkpoint is the only thing owed: the operator who opens
   // this verb on a quiet gate is the one who should be asked, and a verb that
   // had already returned could not ask them.
-  const tap: CheckpointTap = { logPath, policy, keyFile: null, vault: null };
+  const tap: CheckpointTap = {
+    logPath,
+    policy,
+    keyFile: stringFlag(flags, "--key-file"),
+    vault: stringFlag(flags, "--vault"),
+  };
   const checkpoint = checkpointOfferFor(tap);
 
   if (queue.requests.length === 0 && checkpoint === null) {
@@ -322,6 +330,8 @@ export function commandChannelCli(argv: string[], streams: Streams, cwd: string)
     logPath,
     policy,
     actor,
+    cwd,
+    tap,
     streams,
     glossRunner(selectedGloss.options, policy, streams),
     checkpoint === null ? null : { tap, offer: checkpoint },
@@ -438,6 +448,8 @@ async function interactiveLoop(
   logPath: string,
   policy: { dir?: string; file?: string },
   actor: string,
+  cwd: string,
+  custody: CheckpointTap,
   streams: Streams,
   gloss: GlossRunner | undefined,
   /**
@@ -463,7 +475,7 @@ async function interactiveLoop(
       logPath,
       decision,
       { actor, channel: channel.name },
-      { policy },
+      { policy, resolveHandleClaimKey: handleClaimKeyResolver(custody, cwd) },
     );
     token = result.token;
     return result.outcome;

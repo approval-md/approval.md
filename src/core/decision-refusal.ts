@@ -236,6 +236,11 @@ export function recordRefusedDecision(
   refusal: RefusalFacts,
   options: GateOptions = {},
 ): RecordRefusedDecisionResult {
+  // APRV-559. No decision was committed when the signing key was unavailable.
+  // Leave the log untouched on every surface so the operator can retry.
+  if (refusal.code === "handle-claim-key-unavailable") {
+    return { ok: true, audit: null, withdrawn: null };
+  }
   // No person, no record. See {@link HUMAN_ACTOR}: `actor-not-human` is the
   // refusal a misconfigured channel gets, and it is the one refusal that says
   // nobody's attention was spent.

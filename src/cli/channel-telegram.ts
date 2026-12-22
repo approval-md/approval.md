@@ -135,6 +135,7 @@ import {
   checkpointOfferFor,
   checkpointPromptLines,
   checkpointSignedLines,
+  handleClaimKeyResolver,
   signCheckpointOffer,
   type CheckpointTap,
 } from "./checkpoint-tap.js";
@@ -241,6 +242,8 @@ const LISTEN_FLAGS: Record<string, FlagKind> = {
   "--dir": "string",
   "--as": "string",
   "--payloads": "string",
+  "--key-file": "string",
+  "--vault": "string",
   "--api-base": "string",
   /** APRV-456: refuse a tap on a button this process is not holding. */
   "--no-stale-copy": "boolean",
@@ -841,6 +844,12 @@ export interface ListenRequest {
   as: string | null;
   /** `--payloads`, already absolute, or `null` for the payload store alone. */
   payloads: string | null;
+  /** Explicit handle-claim signing key; absent uses the checkpoint vault. */
+  keyFile?: string | null;
+  /** Explicit vault path for handle-claim signing; absent uses the log's vault. */
+  vault?: string | null;
+  /** Base directory for relative custody paths. Production callers pass the verb's cwd. */
+  cwd?: string;
   /** `--api-base`, or `null` for the Bot API. */
   apiBase: string | null;
   /**
@@ -1033,7 +1042,18 @@ export function prepareListen(request: ListenRequest): ListenPreparation {
       // APRV-535. Present only when the operator turned the claim off.
       ...(request.noSendsDuringPoll === true ? { noSendsDuringPoll: true } : {}),
 
-      gateOptions: { policy: request.policy },
+      gateOptions: {
+        policy: request.policy,
+        resolveHandleClaimKey: handleClaimKeyResolver(
+          {
+            logPath: request.logPath,
+            policy: request.policy,
+            keyFile: request.keyFile ?? null,
+            vault: request.vault ?? null,
+          },
+          request.cwd ?? process.cwd(),
+        ),
+      },
       tagOptions: {
         policy: request.policy,
         ...(payloads.source === undefined ? {} : { payload: payloads.source }),
@@ -1152,11 +1172,16 @@ function setUp(
       : { dir: dirFlag === null ? cwd : absolute(dirFlag, cwd) };
 
   const payloadsFlag = stringFlag(flags, "--payloads");
+  const keyFileFlag = stringFlag(flags, "--key-file");
+  const vaultFlag = stringFlag(flags, "--vault");
   const prepared = prepareListen({
     logPath: resolvePath(stringFlag(flags, "--log"), DEFAULT_LOG_PATH, cwd),
     policy,
     as: stringFlag(flags, "--as"),
     payloads: payloadsFlag === null ? null : absolute(payloadsFlag, cwd),
+    keyFile: keyFileFlag === null ? null : absolute(keyFileFlag, cwd),
+    vault: vaultFlag === null ? null : absolute(vaultFlag, cwd),
+    cwd,
     apiBase: stringFlag(flags, "--api-base"),
     // APRV-456.
     noStaleCopy: boolFlag(flags, "--no-stale-copy"),

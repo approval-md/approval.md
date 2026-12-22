@@ -1,0 +1,17 @@
+{
+  "seq": 42,
+  "ts": "2026-12-20T11:00:00Z",
+  "event": "grant.signed",
+  "actor": "human:carter",
+  "channel": "cli",
+  "action_key": "zzz.handle.claim:hcr_6f1c2a4e-8b3d-4c5e-9f70-1a2b3c4d5e6f",
+  "payload": {
+    "action_key": "zzz.handle.claim:hcr_6f1c2a4e-8b3d-4c5e-9f70-1a2b3c4d5e6f",
+    "alg": "ed25519",
+    "key_sha256": "06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9",
+    "signature": "vKqKcHMhYsiwcJnQn/k9obj1eWI/hRYBUEq/9W4FGIjqpr/dMSrVgz/tBHo4MF9y8EvXZAYmzBTeUe+NeIMLBQ=="
+  },
+  "alg": "sha256/jcs",
+  "prev": "1b4f8e2c9a7d05613fbc84a2e0d97c31556a08bf4e2913d7ca60b85f9d3e7042",
+  "hash": "7d41f3014e6f3e04dbceeb83bd27a9001487d8551ab81f29f83e258f361dc99a"
+}

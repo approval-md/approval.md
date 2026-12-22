@@ -22,8 +22,8 @@ const SUITE = join(REPO_ROOT, "conformance", "vectors", "refusal-unions.v1.json"
 
 /** The version and the SHA-256 of the suite with `vectors_version` removed. */
 const PINNED = {
-  version: "34.0.0",
-  content: "2410b06f8e1a514d97dd74baf082be4f8af91c81a24285c501057badfb4e7bc2",
+  version: "35.0.0",
+  content: "872f3963e21754f7ec63650ed13f2f4e74878d8fc5afaf4009f3977a8cffdc33",
 };
 
 function suite(): { version: string; content: string; body: Record<string, unknown> } {
