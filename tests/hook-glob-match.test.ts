@@ -47,6 +47,16 @@ function oracleGlobRegex(component: string): RegExp {
 }
 
 /**
+ * The old expression's answer, and for a name of more than one byte a
+ * character the same expression over the bytes of both, which is how a shell
+ * with no locale set reads them.
+ */
+function oracleMatches(pattern: string, name: string): boolean {
+  const bytes = (text: string): string => Buffer.from(text, "utf8").toString("latin1");
+  return oracleGlobRegex(pattern).test(name) || (/[^\0-\x7f]/u.test(name) && oracleGlobRegex(bytes(pattern)).test(bytes(name)));
+}
+
+/**
  * How the oracle holds for `pattern`: `"negated"` when it holds `[!` or `[^`
  * (the old expression read those as members; tested against the shells
  * below), `"equal"` when it holds none of the forms the reader now reads more
@@ -98,7 +108,7 @@ function holdsFor(pattern: string, name: string): "negated" | "equal" | "wider" 
  */
 function againstOracle(pattern: string, name: string, label: string): boolean {
   const holds = holdsFor(pattern, name);
-  const expected = oracleGlobRegex(pattern).test(name);
+  const expected = oracleMatches(pattern, name);
   const actual = globPattern(pattern).test(name);
   if (holds === "negated") {
     if (oracleFellBack(pattern) && expected) assert.equal(actual, true, `${label} (negated: the old expression fell back to any name)`);
@@ -183,7 +193,7 @@ test("equivalence: globPattern answers as the old expression on seeded random ca
     }
     equal += 1;
     if (oracle.source === "^.*$" && pattern !== "*") invalid += 1;
-    const expected = oracle.test(name);
+    const expected = oracleMatches(pattern, name);
     if (expected) matched += 1;
     assert.equal(globPattern(pattern).test(name), expected, `case ${String(index)}: pattern ${JSON.stringify(pattern)} name ${JSON.stringify(name)}`);
   }
@@ -204,7 +214,7 @@ test("equivalence: globPattern answers as the old expression on seeded random ca
       else if (part.startsWith("[")) name += pick(["a", "b", "e", "!", "."]);
       else name += part;
     }
-    const expected = oracleGlobRegex(pattern).test(name);
+    const expected = oracleMatches(pattern, name);
     if (!againstOracle(pattern, name, `drawn match ${String(index)}: ${JSON.stringify(pattern)} ${JSON.stringify(name)}`)) continue;
     if (expected) agreedTrue += 1;
   }
@@ -242,7 +252,7 @@ test("equivalence: bracket shapes joined with stars answer as the old expression
     const parts = 1 + Math.floor(random() * 4);
     for (let part = 0; part < parts; part += 1) pattern += BRACKET_FRAGMENTS[Math.floor(random() * BRACKET_FRAGMENTS.length)] as string;
     for (const name of [...BRACKET_NAMES, spelled(pattern, "ab", "g"), spelled(pattern, "", "a")]) {
-      const expected = oracleGlobRegex(pattern).test(name);
+      const expected = oracleMatches(pattern, name);
       if (!againstOracle(pattern, name, `pattern ${JSON.stringify(pattern)} name ${JSON.stringify(name)}`)) continue;
       checked += 1;
       if (expected) matched += 1;

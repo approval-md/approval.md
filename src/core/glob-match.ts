@@ -43,6 +43,8 @@
  *   of letters also holds the other case (bash 3.2 under en_US.UTF-8 reads
  *   `[A-H]` as holding `h`), and any other range not within the digits
  *   (`[_-a]` holds `.` there) makes the class any one character;
+ * - a name of more than one byte a character is matched by its characters and
+ *   by its bytes, as a shell with a locale and one without do;
  * - the component matches any name (every code point, a superset of the
  *   `^.*$` the old expression fell back to when the engine refused it) when
  *   it holds a form the shells read apart: a lone
@@ -52,10 +54,23 @@
  *   groups, numeric ranges and extended glob).
  */
 
-/** A compiled glob component. `test` answers whether a whole name matches it. */
+/** A compiled glob component. */
 export interface GlobPattern {
+  /** Does a whole name match it, read by characters or by bytes? */
   test(name: string): boolean;
+  /** Does a name given as {@link bytesOf} gives one match it by bytes? */
+  testBytes(bytes: string): boolean;
 }
+
+/** Holds a character that is more than one byte. */
+const WIDE = /[^\0-\x7f]/u;
+
+/**
+ * A text's UTF-8 bytes, one character each. A shell with no locale set (and
+ * dash in any) matches a glob byte by byte, so `l??` names `l\u00e9` there and
+ * `l?` does not.
+ */
+export const bytesOf = (text: string): string => (WIDE.test(text) ? Buffer.from(text, "utf8").toString("latin1") : text);
 
 /**
  * One position of a compiled component: a single character from a set, or,
@@ -331,7 +346,7 @@ let compiledCharacters = 0;
 const COMPILED_CHARACTERS_CAP = 4_000_000;
 
 /** Any name: what the hook reads a pattern as once the command sets a shell option. */
-export const ANY_NAME: GlobPattern = { test: (name: string): boolean => matchGlobTokens(MATCH_ALL, 0, name) };
+export const ANY_NAME: GlobPattern = { test: (name: string): boolean => matchGlobTokens(MATCH_ALL, 0, name), testBytes: () => true };
 
 /** The hook's glob component as a whole-name matcher (see the module header). */
 export function globPattern(component: string): GlobPattern {
@@ -339,7 +354,11 @@ export function globPattern(component: string): GlobPattern {
   if (known !== undefined) return known;
   const tokens = compile(component);
   const single = singleCharacterTokens(tokens);
-  const pattern: GlobPattern = { test: (name: string): boolean => matchGlobTokens(tokens, single, name) };
+  const read = (name: string): boolean => matchGlobTokens(tokens, single, name);
+  // A component of single-byte characters reads the same either way.
+  const wide = WIDE.test(component) ? compile(bytesOf(component)) : tokens;
+  const testBytes = (bytes: string): boolean => (wide === tokens ? read(bytes) : matchGlobTokens(wide, singleCharacterTokens(wide), bytes));
+  const pattern: GlobPattern = { test: (name: string): boolean => read(name) || (WIDE.test(name) && testBytes(bytesOf(name))), testBytes };
   if (compiledCharacters + component.length > COMPILED_CHARACTERS_CAP) {
     compiled.clear();
     compiledCharacters = 0;

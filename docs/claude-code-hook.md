@@ -1555,11 +1555,16 @@ loosens (rule `read-out-of-scope-resolved`):
 | the command names NO target (`ls`, a piped `grep needle`) | checked against the working directory |
 
 **The read tools.** `Read`, `Glob` and `Grep` are gated by the same roots, from
-the path in `file_path`, `notebook_path` or `path`. A call naming no path at all
-keeps the `is not a gated tool` allow it has always had: `Glob` and `Grep`
-default to the workspace, and a path the harness did not send is not one this
-runtime may invent. The bytes a grant binds are `{tool, rule, file, input}` with
-`file` RESOLVED, so a grant over one spelling cannot be spent on another.
+every path the call names: `file_path`, `notebook_path` and `path`, and each
+entry of `paths`. Each is judged as it is alone, a credential file included, and
+the strictest answer decides the call. A call naming more than 512, or carrying
+a list or an object where a path belongs, is refused `hook-io`. A call naming no
+path at all keeps the `is not a gated tool` allow it has always had: `Glob` and
+`Grep` default to the workspace, and a path the harness did not send is not one
+this runtime may invent. The bytes a grant binds are `{tool, rule, file, input}`
+with `file` RESOLVED, so a grant over one spelling cannot be spent on another. A
+call that names several paths, or one that can land in more than one place,
+binds `files` as well: every place, in the order named.
 
 **Registering it.** The read gate only sees a tool call the harness sends it, so
 add the three tools to the `PreToolUse` matcher when you want it:
@@ -1706,6 +1711,10 @@ A `summary` is a headline and may be ellipsized; the FULL PAYLOAD block never is
 | `Edit` | `{tool, rule, file, before, after}` (plus `replace_all` when the call sets it) |
 | `Write` | `{tool, rule, file, content}` |
 | other file tools | `{tool, rule, file, input}`, the tool input verbatim |
+
+A file tool's call that names several files, or whose one file lands anywhere
+beside `file` (through a link), binds `files` as well: every place, in the order
+named, as the hook found them when it judged the call, and it renders as JSON.
 
 An `Edit` or a `Write` renders on the phone as a diff (removed lines `-`, added
 lines `+`), so the human approves the change rather than the fact that a file

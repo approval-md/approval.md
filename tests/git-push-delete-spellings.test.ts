@@ -352,12 +352,18 @@ for (const [argv, branch] of DELETING) {
   test(`deletes on ${GIT_VERSION ?? "no git"}: ${command}`, async (t) => {
     if (fixture === null) return t.skip("no git binary found");
     const { ran, effect } = await push(fixture, argv);
+    const { rank, label } = rankOf(command);
+    assert.ok(rank <= (RANK["vcs.ref.delete"] as number), `${command} would remove ${branch} but classified ${label}`);
+    // An option this git does not have (`--branches` came with 2.46): it says so and sends nothing.
+    const lacks = /unknown option `[^']*'/u.exec(ran.stderr);
+    if (ran.status === 129 && lacks !== null) {
+      assert.deepEqual(effect.removed, [], command);
+      return t.skip(`this git push has no such option (${lacks[0]})`);
+    }
     assert.ok(
       effect.removed.includes(`refs/heads/${branch}`),
       `${command} should remove ${branch}; removed ${JSON.stringify(effect.removed)} (exit ${ran.status}): ${ran.stderr}`,
     );
-    const { rank, label } = rankOf(command);
-    assert.ok(rank <= (RANK["vcs.ref.delete"] as number), `${command} removed ${branch} but classified ${label}`);
   });
 }
 

@@ -24,6 +24,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -557,6 +558,41 @@ test("APRV-363: a legacy patch approval is classified by its paths and binds the
   assert.match(stored, /"paths":\["SPEC\.md"\]/u);
   assert.match(stored, /"content_sha256":"[0-9a-f]{64}"/u);
   assert.match(stored, /unified_diff/u);
+  assertVerifies(dir);
+});
+
+test("a file change that lands through a link holds where each of its files lands", () => {
+  const dir = ready(POLICY.replace("files.write.workspace:\n    autonomy: autonomous", "files.write.workspace:\n    autonomy: manual"));
+  mkdirSync(join(dir, "real"));
+  symlinkSync("real", join(dir, "linked"));
+  const add = { add: { content: "hello\n" } };
+  bridge(dir, [legacyPatchRequest({ "notes.md": add, "linked/x.md": add }, dir, "cwd"), legacyPatchRequest({ "notes.md": add, "real/x.md": add }, dir, "cwd")]);
+  // The bridge's own probe command is stored beside them, and names no paths.
+  const stored = readdirSync(join(dir, ".approval", "payloads")).map((entry) => JSON.parse(readFileSync(join(dir, ".approval", "payloads", entry), "utf8")) as { paths?: string[]; files?: string[] });
+  const held = (path: string): unknown[] => stored.filter(({ paths }) => paths?.includes(path)).map(({ files }) => files);
+  assert.deepEqual(held("linked/x.md"), [[join(dir, "real", "x.md"), join(dir, "notes.md")]]);
+  assert.deepEqual(held("real/x.md"), [undefined]);
+});
+
+test("a file change takes the class of the place a link leads it to, beside the class of its name", () => {
+  const dir = ready(POLICY.replace("classes:", "protected_paths:\n  - design/\nclasses:\n  policy.edit:\n    autonomy: manual"));
+  for (const folder of ["design", "plain"]) mkdirSync(join(dir, folder));
+  for (const [link, target] of [["d", "design"], ["a", ".approval"], ["p", "plain"], ["loop", "loop"]] as const) symlinkSync(target, join(dir, link));
+  const change = { add: { content: "hello\n" } };
+  for (const [path, outcome, code] of [
+    ["p/x.md", "accept", undefined],
+    ["d/x.md", "decline", "hook-timeout"],
+    ["a/log/x.jsonl", "decline", "hook-class-human-only"],
+    ["loop/x.md", "decline", "hook-timeout"],
+  ] as const) {
+    const before = rawLog(dir);
+    const { report } = bridge(dir, [legacyPatchRequest({ [path]: change }, dir, "cwd")]);
+    const answer = report.answers[0] as BridgeAnswerRow;
+    assert.equal(answer.outcome, outcome, `${path}: ${answer.detail}`);
+    if (code !== undefined) assert.equal(answer.code, code, `${path}: ${answer.detail}`);
+    const asked = path === "d/x.md" ? "policy\\.edit" : path === "loop/x.md" ? "policy\\.core" : null;
+    if (asked !== null) assert.match(rawLog(dir).slice(before.length), new RegExp(`"class":"${asked}"`, "u"));
+  }
   assertVerifies(dir);
 });
 

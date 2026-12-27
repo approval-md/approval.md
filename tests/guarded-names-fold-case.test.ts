@@ -2756,7 +2756,9 @@ test("behind a wrapper, an argv the copy table cannot read keeps its -t values a
     const got = classSet(line);
     for (const cls of classSet(plain)) assert.ok(got.includes(cls), `${line}: ${cls} of plain ${plain} missing from ${got.join(" ")}`);
     assert.deepEqual(pure(line, TWO_ROUTES), want, line);
-    assert.deepEqual(homeHook(line, TWO_ROUTES), want, `${line} through the hook`);
+    // Any folder of the home may be its `skills/`, which the hook's pass adds.
+    const beside = line.includes("~/.hermes/$X") ? ["skill.manage agent-store-write"] : [];
+    assert.deepEqual(homeHook(line, TWO_ROUTES), [...want, ...beside], `${line} through the hook`);
     assert.deepEqual(spelledPure(line, TWO_ROUTES), [CRED], `${line} as spelled`);
   }
   // The last-operand fallback stays (e8ef8c76's rows): a word before the last

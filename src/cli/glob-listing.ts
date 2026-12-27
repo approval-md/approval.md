@@ -33,6 +33,7 @@ import { basename, dirname, join } from "node:path";
 
 import { globWriteListingDirs, GUARDED_WALK_CUT, guardedContentsKey, guardedFolderName, realpathKey, type GlobDisk } from "../core/command-class.js";
 import { runUnderDeadline } from "../core/deadline.js";
+import { unspellable } from "./git-dir-writes.js";
 
 /** Most entries one directory is read for before it is judged unreadable. */
 export const GLOB_LISTING_ENTRY_CAP = 2_000;
@@ -170,6 +171,7 @@ export async function listGlobDirectory(path: string, options: GlobListingOption
       const entry = await dir.read();
       if (timedOut) return "unreadable";
       if (entry === null) break;
+      if (unspellable(entry)) return "unreadable";
       names.push(entry.name);
       if (names.length > cap) return "unreadable";
     }

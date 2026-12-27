@@ -98,7 +98,11 @@ function oracleSegmentMatches(pattern: string, name: string): boolean {
  * `[!]` as any name). It still matches every name the oracle matched.
  */
 function assertAsOracle(pattern: string, name: string, label: string): boolean {
-  const expected = oracleSegmentMatches(pattern, name);
+  // A pattern is matched by the bytes of a name as well, as a shell with no
+  // locale set matches it.
+  const bytes = (text: string): string => Buffer.from(text, "utf8").toString("latin1");
+  const wide = /[*?[]/u.test(pattern) && /[^\0-\x7f]/u.test(name);
+  const expected = oracleSegmentMatches(pattern, name) || (wide && oracleSegmentMatches(bytes(pattern), bytes(name)));
   const actual = globSegmentMatches(pattern, name);
   if (pattern.includes("[^") || pattern.includes("[!")) {
     if (expected) assert.equal(actual, true, `${label} (wider)`);

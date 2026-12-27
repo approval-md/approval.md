@@ -245,9 +245,11 @@ the agent's uid owns all three:
 | `plugins/` (all of it) | user plugins load from here (`plugins_discovery.py`), the gate's own `av-approval` and its `custody_keys.json` among them | `policy.core` | unchanged |
 | `.op.env` (and `.op.env.*`) | the 1Password bootstrap file, loaded into the gateway with `override=False` | `policy.core` | `account.credential` |
 | `scripts/` | scheduled job scripts run with no `pre_tool_call` | `cron.manage` | unchanged |
+| `cron/` (all of it) | the scheduler's store: `jobs.json` is what `cronjob_manage` writes | its usual class, and `cron.manage` too | unchanged |
+| `skills/` (all of it) | the agent's skills: what `skill_manage` writes | its usual class, and `skill.manage` too | unchanged |
 
 Reading the runtime's or a plugin's source is not an edit, so those reads keep
-their class. `skills/`, `plugin-data/` (Hermes's per-plugin state), `memories/`,
+their class. `plugin-data/` (Hermes's per-plugin state), `memories/`,
 `sessions/` and `workspace/` stay ordinary work. A project's own
 `.hermes/plugins/` (`HERMES_ENABLE_PROJECT_PLUGINS`) matches the same row. The
 home and these names compare without case (a case-insensitive filesystem opens
@@ -507,6 +509,26 @@ of them (`cat`, `read_file`) is `account.credential`. Before the APRV-445 review
 only the read was gated: the credential tier is consulted for reads, so a write
 classified as an ordinary workspace write.
 
+**A write into `cron/` or `skills/` is judged as the tool that makes it.** A
+policy that asks about or refuses `cronjob_manage` or `skill_manage` gives the
+same answer for `write_file` onto `cron/jobs.json`, a redirect, a `sed -i`, or a
+`mv` or `rm -r` of the folder, of a profile's, or of the home. The class is added
+beside the ones the call already has, and the strictest answer over all of them
+decides: `rm -rf ~/.hermes/skills/x` is still `files.delete.out_of_scope`, an
+`AGENTS.md` in a skill is still `policy.edit`, and a policy that leaves both
+classes autonomous answers as it did before. The home is any `.hermes` folder,
+the one `APPROVAL_HERMES_HOME` or `HERMES_HOME` names, and the `.hermes` of
+`HOME` and of `APPROVAL_AGENT_HOME`, each also where it resolves to. Making a
+link to a file in either folder counts as a write to it.
+
+Reading either folder, copying out of it with `cp`, and running a skill's script
+keep their classes. A program that may write what it is handed (a script, git,
+`npm`, `gh`, `rsync`) takes the class for any word that names either folder, a
+skill's own files and a commit message among them. What a script does inside itself is not read, so a
+policy that needs these two to hold must also decide who may run one
+(`exec.local`, `exec.code`). An existing hard link to a file in either folder has
+no path that leads back to it and is not recognized.
+
 **A `terminal` call's paths are judged where they land** (APRV-445 review and
 recheck). Redirect targets (heredocs included) and the write positions of the
 binaries whose writes are known (`cp`/`mv`/`ln`/`install`/`rsync` destinations,
@@ -581,10 +603,14 @@ write unknown names into `-C`/`-d` or the working directory.
 all agent work under it (`workspace/`, `skills/`, `memories/`, `sessions/`), so
 the rules above are scoped to the gate's own directories: the home root (and a
 profile home, `.hermes/profiles/<p>/`, which has the same organs), an approval
-home, a home's `approval/`, and its `scripts/`. A recursive read or a read tool
+home, a home's `approval/`, and its `scripts/`. A write into `cron/` or `skills/`
+is still ordinary work, with the class of the tool that writes there beside it.
+A recursive read or a read tool
 over a directory is `account.credential` only for the home root, an approval
 home, a home's `approval/`, or a directory under a home that directly holds a
 credential file (`.env`, `auth.json`, `config.yaml`, the allowlist or its lock).
+With a Hermes home configured, a directory that reaches a credential file or a
+gate home at any depth counts as well ("What a recursive read reaches", below).
 A glob in a write is `policy.core` only when the write lands in one of the
 gate's own directories or in any `policy.core` directory (`agent-hooks/`,
 `hermes-agent/`, `plugins/` and below, APRV-511), or when a pattern in the path
@@ -633,24 +659,43 @@ co-location the daemon runs as `approvald` and the resident's home is 0700
 whole check. Refusing there would deny every skill script on every box. The
 same is true after a `cd` whose target the text cannot name.
 
+**What a recursive read reaches.** With `APPROVAL_HERMES_HOME` or `HERMES_HOME`
+set, a recursive reader (`grep`, `rg`, `find`, `du`, `tree`, `tar`, `zip`, a
+copy, `git`, `diff`, and the `search_files` tool) is `account.credential` when
+the directory it is handed, or runs in, is at or above the Hermes home or the
+agent's home (`APPROVAL_AGENT_HOME`), or holds a credential file or a gate home
+at any depth, links followed. A directory the hook cannot list, and a tree past
+4,000 directories or 100,000 entries, takes the same answer, and so does a
+reader that takes its paths from a file (`tar -T`, `--files-from`,
+`--files0-from`). `~` is judged as the hook's own `HOME` and as the agent's.
+
+**A search is judged by the paths it names.** `grep`, `rg`, `find`, `du` and
+`tree` read the working directory when they name no path. When the argv proves
+which paths are read, those are judged and the working directory is not, and a
+pattern is not read as a path unless an entry has that name; so `grep x
+notes.md` and `ls | grep x` read in a home. The proof is an allowlist (`src/cli/search-argv.ts`): every option is
+listed there and spelled whole, and every word reaches the command as written
+(a path may open with `~`, `$HOME` or `$HERMES_HOME`; a glob counts only for a
+`grep` that does not recurse). Anything else proves nothing and the working
+directory is judged: an unknown or abbreviated option, `-R`, `-d`, `-f`,
+`rg -L`, `find -exec`, `$X`, an `rg` fed by a pipe that names no path, and any
+line that also changes the shell (`alias`, `export`) or, where a path is named,
+runs a program this pass does not know.
+
 What stays unclassified or out of reach, stated so nobody assumes otherwise:
 inline programs (`python3 -c`, `node -e`) are refused as opaque unless the policy opens `exec.code` (APRV-510, below); `dd` and
-`install` have no classifier rule and are denied as unclassified; a recursive
-search of an ANCESTOR of the home reads the secrets without naming a
-directory this hook can recognise: with a filename filter (`search_files` over
-`$HOME` with `file_glob: .env`, Claude Code's `Grep` over the repository with
-`glob: **/env`, or `Grep` with no path), and equally a recursive shell reader
-or a link handed a literal ancestor of the home; and a READ through a variable this hook
+`install` have no classifier rule and are denied as unclassified; a link handed a
+literal ancestor of the home, and, where no Hermes home is configured in the
+hook's environment, a recursive read of one; and a READ through a variable this hook
 cannot expand is judged by its spelling unless the name is a credential's
 (`cat $X/.env` is `account.credential`, `cat "$F"` is not). A RECURSIVE
 reader of such a word (`grep -r`, `rg`, `find`, `tar`, `du`, a copy, move or
 sync source) is `account.credential` whatever it spells, since the word may
 land on or above a home, and so is a recursive reader of a pattern this hook
 cannot expand; a matched directory that holds credentials is judged as its
-plain spelling is (cred-asymmetry round 2). The cost: `grep`, `rg` and `find`
-count as recursive readers whatever their flags, so ANY operand of theirs that
-holds a `$` (a variable search pattern, or a regex anchor `'x$'` even in single
-quotes and in a single-file search) goes to a person. A recursive reader that
+plain spelling is (cred-asymmetry round 2). `grep`, `rg` and `find` count as
+recursive readers whatever their flags, unless their argv proves what they
+read (above). A recursive reader that
 names no path walks the working directory, and that directory is judged as its
 operand (round 3). A single-file read of such a word is judged with every `.`
 dropped and every `..` resolved, with its literal directory landed from each
@@ -1088,6 +1133,7 @@ probe's shell call, so this is the ordinary case rather than an edge one.
 | `terminal` with no `workdir`, or a relative one | `hook-unsupported-execution-context` |
 | `write_file`, `patch`, `read_file`, `search_files` with an absolute `path` | classified normally |
 | the same tools with a relative `path`, or with none | `hook-unsupported-execution-context` |
+| `patch` whose patch text names a relative file in any header, either side of a move included | `hook-unsupported-execution-context` |
 
 The reason text tells the model exactly what to send instead — set `workdir` to an
 absolute path, or spell the path in full from `/` — so a session repairs itself on

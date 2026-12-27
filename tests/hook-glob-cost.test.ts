@@ -837,7 +837,8 @@ test("a guarded name after or among unclosed `[` still takes its class: the entr
     // A long run ending in a guarded name: the entry that holds it.
     assert.deepEqual(classesOf(`echo x > ${run}/.approval/env`), ["files.write.guarded", "policy.core", "vcs.history.rewrite"]);
     assert.deepEqual(classesOf(`echo x > sub/${run}/env`), ["policy.core", "vcs.history.rewrite"]);
-    assert.deepEqual(classesOf(`echo x > ~/.hermes/${run}`), ["policy.core", "vcs.history.rewrite"]);
+    // Every name under the home is its `cron/` and its `skills/` too.
+    assert.deepEqual(classesOf(`echo x > ~/.hermes/${run}`), ["cron.manage", "policy.core", "skill.manage", "vcs.history.rewrite"]);
   } finally {
     if (savedHome === undefined) delete process.env["HOME"];
     else process.env["HOME"] = savedHome;
@@ -906,7 +907,8 @@ test("a guarded name among many plain ones under an unclosed `[` run keeps its t
       [`echo x > .claude/agents/${run}`, routed, `policy.edit.agents/redirect-protected ; ${guarded}`],
       [`echo x > .github/workflows/${run}`, [], `policy.edit/redirect-protected ; ${guarded}`],
       [`echo x > .github/workflows/${run}`, routed, `policy.edit.ci/redirect-protected ; ${guarded}`],
-      [`echo x > ~/.hermes/${run}`, [], `${guarded}${resolved("policy.core")}`],
+      // The home's `cron/` and `skills/` are names there as well.
+      [`echo x > ~/.hermes/${run}`, [], `${guarded}${resolved("policy.core")} ; cron.manage/agent-store-write ; skill.manage/agent-store-write`],
       // Plain names alone: nothing beside the run's own classes.
       [`echo x > sub/${run}`, [], guarded],
       [`echo x > p0*`, [], "files.write.workspace/redirect-write"],
