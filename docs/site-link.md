@@ -22,9 +22,20 @@ delivers only a public key and a signature.
    Check the site for confirmation. A local `link.signed` record proves only
    that you signed. If the code expires, start again on the site.
 
+Run the command with both its input and its output on your terminal. To hand the
+proof over, copy the two printed lines. The log keeps the site, the key’s
+fingerprint and the signature, and never the code.
+
 The same installation key identifies you across sites. After rotating it,
 link the replacement on each site and revoke the old key there. If you lose
 the machine, revoke the key from your signed-in account.
+
+## Undo a link
+
+Revoke the key on the site’s account page. Nothing on your machine changes, and
+no local command undoes a link. A site may refuse to link a revoked key again,
+as ZZZ does. To link once more, mint a new key with
+`approval setup checkpoint --rotate`, then start again at step 2.
 
 ## What the site verifies
 

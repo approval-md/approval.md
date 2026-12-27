@@ -5636,8 +5636,9 @@ remove the check; neither is in this version.
 
 Use `approval link <host>` at a terminal to sign a one-time code from your
 signed-in account. Compare the displayed HTTPS origin with the site before
-typing the code. Keep the code out of command arguments, chats and agent
-sessions. Only the public key and signature should go to the account agent.
+typing the code. Input and output must both be the terminal. Keep the code out
+of command arguments, chats and agent sessions. Only the public key and
+signature should go to the account agent.
 
 The command writes a local `link.signed` event. The site must still verify the
 proof before the key is linked. See the [draft protocol](site-link.md).

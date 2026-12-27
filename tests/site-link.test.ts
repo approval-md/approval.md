@@ -110,8 +110,45 @@ test("origins are exact HTTPS authorities and IDNs serialize to ASCII", () => {
   for (const bad of [
     "http://zzz.bot", "https://zzz.bot/path", "https://zzz.bot/", "https://user@zzz.bot",
     "https://zzz.bot?q=1", "https://zzz.bot#part", "ftp://zzz.bot", "zzz.bot/path",
-    "zzz.bot:", "zzz\\.bot", "my_site.example", "zzz.bot\u0000", "zzz.bot\u007f", " zzz.bot",
+    "zzz.bot:", "zzz.bot.", "zzz..bot", ".zzz.bot", `${"a".repeat(64)}.example`, `${"abc.".repeat(63)}example`,
+    "zzz\\.bot", "my_site.example", "zzz.bot\u0000", "zzz.bot\u007f", " zzz.bot",
   ]) assert.equal(siteLinkOrigin(bad), null, bad);
+});
+
+test("a one-time code is not a site name", () => {
+  for (const typed of [vector.code_as_typed, vector.fields.code, `https://${vector.code_as_typed}`, `${vector.fields.code}:8443`]) {
+    assert.equal(siteLinkOrigin(typed), null);
+    const output = capture();
+    let reads = 0;
+    const prompter = secretPrompter(() => {
+      reads += 1;
+      return { ok: true, value: vector.code_as_typed };
+    });
+    assert.equal(runSiteLink([typed, "--as", "human:carter"], output.streams, scratch, { prompter }), 2);
+    assert.equal(reads, 0);
+    assert.match(output.err(), /link-invalid-origin/u);
+    assert.equal(`${output.out()}${output.err()}`.toUpperCase().includes(vector.code_as_typed.toUpperCase()), false);
+  }
+  assert.equal(siteLinkOrigin(`${vector.fields.code}.example`), `https://${vector.fields.code.toLowerCase()}.example`);
+});
+
+test("the prompt needs a terminal for both input and output", () => {
+  const real = [process.stdin, process.stdout].map((stream) => ({ stream, prior: Object.getOwnPropertyDescriptor(stream, "isTTY") }));
+  try {
+    for (const [input, screen] of [[true, false], [false, true], [false, false]]) {
+      Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: input });
+      Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: screen });
+      const output = capture();
+      assert.equal(runSiteLink(["zzz.bot", "--as", "human:carter"], output.streams, scratch), 2);
+      assert.match(output.err(), /link-terminal-required/u);
+      assert.equal(output.out(), "");
+    }
+  } finally {
+    for (const { stream, prior } of real) {
+      if (prior === undefined) delete (stream as { isTTY?: boolean }).isTTY;
+      else Object.defineProperty(stream, "isTTY", prior);
+    }
+  }
 });
 
 test("the refusal vocabulary is frozen and distinct", () => {

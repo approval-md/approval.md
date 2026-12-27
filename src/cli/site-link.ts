@@ -26,6 +26,8 @@ const FLAGS: Record<string, FlagKind> = {
 
 const DEFAULT_LOG_PATH = ".approval/log/events.jsonl";
 const LINK_CODE = /^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$/u;
+/** One DNS name: labels of 1 to 63 characters, no empty label, 253 characters in all. */
+const DNS_NAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/u;
 
 export const SITE_LINK_REFUSAL_CODES = [
   "link-invalid-arguments", "link-invalid-origin", "link-actor-invalid",
@@ -61,9 +63,11 @@ export function siteLinkOrigin(input: string): string | null {
   if (authority.length === 0 || /[@/?#]/u.test(authority) || authority.endsWith(":")) return null;
   try {
     const url = new URL(hasScheme ? typed : `https://${typed}`);
-    const dns = /^[A-Za-z0-9.-]+$/u.test(url.hostname);
+    const dns = DNS_NAME.test(url.hostname);
     const ipv6 = /^\[[0-9A-Fa-f:.]+\]$/u.test(url.hostname);
     if (url.protocol !== "https:" || url.username || url.password || (!dns && !ipv6)) return null;
+    // A host goes into the output and the log. A code belongs in neither.
+    if (normalizeSiteLinkCode(url.hostname) !== null) return null;
     if (url.pathname !== "/" || url.search || url.hash || url.origin === "null") return null;
     return url.origin;
   } catch {
@@ -75,6 +79,11 @@ export function siteLinkOrigin(input: string): string | null {
 export function normalizeSiteLinkCode(input: string): string | null {
   const code = input.replace(/[-\s]/gu, "").toUpperCase();
   return LINK_CODE.test(code) ? code : null;
+}
+
+/** The person types the code after reading the origin, so both ends must be a terminal. */
+function terminalPrompter(streams: Streams): Prompter | null {
+  return process.stdout.isTTY === true ? createPrompter(streams) : null;
 }
 
 function usage(streams: Streams, code: SiteLinkRefusalCode, message: string): number {
@@ -125,8 +134,8 @@ export function runSiteLink(
     );
   }
 
-  const prompter = deps.prompter === undefined ? createPrompter(streams) : deps.prompter;
-  if (prompter === null) return usage(streams, "link-terminal-required", "approval link requires a real terminal");
+  const prompter = deps.prompter === undefined ? terminalPrompter(streams) : deps.prompter;
+  if (prompter === null) return usage(streams, "link-terminal-required", "approval link requires a real terminal for input and output");
 
   streams.out(`origin ${origin}\n`);
   let secret: ReturnType<Prompter["readSecret"]>;

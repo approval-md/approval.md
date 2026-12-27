@@ -4,7 +4,7 @@ title: Link a site through a human terminal prompt
 status: Done
 assignee: []
 created_date: '2026-12-20 20:16'
-updated_date: '2026-12-20 21:00'
+updated_date: '2026-12-27 21:17'
 labels: []
 dependencies: []
 ordinal: 429000
@@ -32,6 +32,8 @@ Use the setup prompter and existing key resolver, sign the four-field canonical 
 
 <!-- SECTION:NOTES:BEGIN -->
 Shared vector matched. Four pseudo-terminal runs confirmed origin presentation, hidden input, one public event and the carrier output. Tests caught five mutations covering terminal, actor, code privacy, HTTP and path checks. All three local test groups passed after rebuilding and rerunning the third group for two stale build checks. The final 55 signing and checkpoint tests, typecheck, lint and 1074 conformance cases passed.
+
+Joined main at 0.4.12. The link prompt now needs the terminal for both input and output, and a site must be a well-formed DNS name or IP address that is not itself a link code. Documented how to undo a link. A local run against the ZZZ service covered link, a signed handle claim, revocation, rotation and relinking, and code expiry. The 71 covering test files and all 1074 conformance cases passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
