@@ -15,6 +15,54 @@ before a tag.
 
 ## Unreleased
 
+## 0.4.13 — 2026-12-27
+
+0.4.13 changes what the harness hooks judge: every path a call names, the
+place each of its files lands, and what a recursive read reaches. Most answers
+stay as they were. Searches that name their files are asked about less often
+in a Hermes home; writes into its `cron/` and `skills/`, and some reads, are
+asked about more often. The log format, the event schema, the policy schema
+and `SPEC.md` are unchanged, and no conformance vector moved.
+
+### Changed
+
+- **Every path a call names is judged.** For the file tools and the read tools
+  that is each path key, each entry of `paths`, and each file a patch text
+  names, both sides of a move included. The call takes every class any of them
+  does, and the strictest decides. A call that names more than 512 files, or
+  holds a list or an object where a path belongs, is refused `hook-io`.
+- **A write into a Hermes home's `cron/` or `skills/` takes the class of the
+  tool that makes it.** `cron.manage` or `skill.manage` stands beside the
+  classes the call had, and the strictest decides, so for a write the hook sees
+  a policy gives the same answer for the file as for the tool. A policy that
+  leaves both classes autonomous answers as before. A policy that names neither
+  takes `defaults.autonomy` for them: with a manual default, such a write now
+  asks.
+- **The short form of a payload is bound only when it is the whole change.** A
+  call that carries a patch text, names several files, or has a key the short
+  form does not show is bound to its whole input, and that is what the approver
+  reads. An ordinary edit or write keeps its diff and its hash.
+- **On Hermes, a patch text that names a relative file is refused** as a
+  relative `path` is (`hook-unsupported-execution-context`).
+- **A search is judged by the paths it names.** `grep`, `rg`, `find`, `du` and
+  `tree` were always judged by their working directory as well, so in a Hermes
+  home `grep x notes.md` and `ls | grep x` were `account.credential`. Where the
+  argv proves which paths are read, only those are judged. The proof is an
+  allowlist; every other form keeps the answer it had.
+- **A recursive read is judged by everything its directory reaches.** Where a
+  Hermes home is configured, a recursive reader of a directory at or above that
+  home, or holding a credential file at any depth, is `account.credential`, by
+  path and by working directory, and so is one of a directory the hook cannot
+  list.
+- **A write is bound to every place its files land.** The payload of a file
+  tool's call that names several files, or whose file lands through a link,
+  holds each place, so a call whose files land elsewhere is a question of its
+  own.
+- **More reads are credential reads, most of them on Linux.** Where the hook
+  cannot say what a name opens, the stricter class stands.
+- **An edit's own path is one of its call's names**, and a Codex change set
+  takes the class of the place a link leads each file to as well.
+
 ## 0.4.12 — 2026-12-22
 
 0.4.12 is the first published release since 0.4.10. The tag `v0.4.11` was

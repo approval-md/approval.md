@@ -181,6 +181,8 @@ interface Case {
   expect: { class: string; rule: string };
   /** What the effect must include, so the case proves what it claims. */
   sees?: RegExp;
+  /** What a git that refuses the command says: the case is then classified and not run. */
+  refuses?: RegExp;
   /** The class the pure classifier on #649's head gave, for the record. */
   was?: string;
 }
@@ -203,6 +205,8 @@ const CASES: readonly Case[] = [
     expect: { class: "vcs.history.rewrite", rule: "git-push-config-mirror" },
     sees: /removed refs\/heads\/stale/u,
     was: "release.publish",
+    // An older git refuses the pair, for a mirror the configuration names too.
+    refuses: /'--mirror' and '--tags' cannot be used together/u,
   },
   {
     name: "a mirror remote reached through --repo",
@@ -393,7 +397,7 @@ function classified(command: string, cwd: string): { class: string; rule: string
 }
 
 for (const one of CASES) {
-  test(`${GIT_VERSION ?? "no git"}: ${one.name}`, { skip: GIT_VERSION === null ? "no git binary" : false }, () => {
+  test(`${GIT_VERSION ?? "no git"}: ${one.name}`, { skip: GIT_VERSION === null ? "no git binary" : false }, (t) => {
     const fixture = makeFixture();
     for (const step of one.setup) ok(fixture.clone, step);
     if (one.name.startsWith("steer: a push refspec written into .git/config")) {
@@ -401,8 +405,13 @@ for (const one of CASES) {
     }
     const answer = classified(one.command, fixture.clone);
     const before = refsOf(fixture.remote);
-    git(fixture.clone, one.argv);
+    const ran = git(fixture.clone, one.argv);
     const { floor, effect } = floorOf(fixture, before, refsOf(fixture.remote));
+    if (one.refuses?.test(ran.stderr) === true) {
+      assert.deepEqual(effect, [], one.command);
+      assert.deepEqual(answer, one.expect, one.command);
+      return t.skip("this git refuses the pair and sends nothing");
+    }
     if (one.sees !== undefined) assert.match(effect.join("; "), one.sees, `${one.command}: effect ${effect.join("; ")}`);
     assert.ok(
       ORDER.indexOf(answer.class) <= ORDER.indexOf(floor),

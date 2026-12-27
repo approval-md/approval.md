@@ -96,6 +96,10 @@ const POLICY = [
   "    autonomy: autonomous",
   "  cron.manage:",
   "    autonomy: human-only",
+  // A write under `skills/` carries this class beside its own
+  // (`hook-agent-stores.test.ts`); autonomous, so these tests ask about organs.
+  "  skill.manage:",
+  "    autonomy: autonomous",
   "  policy.core:",
   "    autonomy: human-only",
   "  account.credential:",
@@ -1230,17 +1234,19 @@ test("cred-asymmetry round 3 N2: a recursive reader that names its path, or read
     const run = ask(dir, { tool: "terminal", input: { command, workdir }, env });
     assert.equal(verdictOf(run).permission, "allow", `${command} in ${workdir}: ${run.stdout} ${run.stderr}`);
   }
-  // Merge of APRV-522 (fix M-E): a search reads the working directory, so a
-  // search run from inside a home is account.credential on main and here,
-  // whatever path it names, or none. These rows were allow controls before the merge.
+  // A search that names its path, or reads its stdin, is judged by that; one
+  // that names none reads the working directory (`cli-hook-search-paths.test.ts`).
+  for (const command of ["grep -rn SYNTHETIC_TOKEN workspace", "grep SYNTHETIC_TOKEN", "rg SYNTHETIC_TOKEN workspace", "find workspace -type f"]) {
+    const run = ask(dir, { tool: "terminal", input: { command, workdir: home }, env });
+    assert.equal(verdictOf(run).permission, "allow", `${command}: ${run.stdout} ${run.stderr}`);
+  }
   expectDenied(
     dir,
-    [
-      ["grep -rn SYNTHETIC_TOKEN workspace", home],
-      ["grep SYNTHETIC_TOKEN", home],
-      ["rg SYNTHETIC_TOKEN workspace", home],
-      ["find workspace -type f", home],
-    ].map(([command, workdir]) => ({ tool: "terminal", input: { command, workdir }, env })),
+    ["grep -rn SYNTHETIC_TOKEN", "grep -d recurse SYNTHETIC_TOKEN", "rg SYNTHETIC_TOKEN", "find -type f"].map((command) => ({
+      tool: "terminal",
+      input: { command, workdir: home },
+      env,
+    })),
     "account.credential",
   );
 });

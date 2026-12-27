@@ -49,6 +49,7 @@
  */
 
 import { isDateDisplay, isZoneValue } from "./date-argv.js";
+import { bytesOf, globPattern } from "./glob-match.js";
 import { isUnreadablePushWord, parseGitPushArgv, splitGitPush } from "./git-push-argv.js";
 import {
   isBareInfo,
@@ -1871,7 +1872,52 @@ function isCredentialWord(word: string): boolean {
   return candidates.some((candidate) => credentialWordReadings(candidate));
 }
 
+/**
+ * Does `path` name a process's environment under `/proc` (`"file"`), or a
+ * directory a walk of which reads one (`"above"`: `/proc`, a process's own
+ * directory, a thread's)? That file holds every variable the process was
+ * started with, so it is a credential read as `printenv` with no name is.
+ *
+ * The process may be spelled any way (`self`, a number, `$$`, a pattern), the
+ * thread form `task/<tid>/` and a process's `root/` lead back to the same
+ * names, and `..` is read as written and as resolved.
+ */
+export function processEnvironment(path: string): "file" | "above" | null {
+  if (!path.startsWith("/") || !path.includes("proc")) return null;
+  const written = pathSegments(path);
+  const resolved: string[] = [];
+  for (const segment of written) {
+    if (segment === "..") resolved.pop();
+    else resolved.push(segment);
+  }
+  const answers = [written, resolved].map(processEnvironmentOf);
+  return answers.includes("file") ? "file" : answers.includes("above") ? "above" : null;
+}
+
+function processEnvironmentOf(segments: readonly string[]): "file" | "above" | null {
+  const open = (segment: string): boolean => /[$`*?[]/u.test(segment);
+  const isEnvironment = (segment: string): boolean =>
+    segment === "environ" || /[$`]/u.test(segment) || (open(segment) && globPattern(segment).test("environ"));
+  let at = 0;
+  for (;;) {
+    if (segments[at] !== "proc") return null;
+    const id = segments[at + 1];
+    if (id === undefined) return "above";
+    if (!/^(?:self|thread-self|\d+)$/u.test(id) && !open(id)) return null;
+    at += 2;
+    if (segments[at] === "task") {
+      if (segments.length <= at + 2) return "above";
+      at += 2;
+    }
+    const next = segments[at];
+    if (next === undefined) return "above";
+    if (next !== "root") return segments.length === at + 1 && isEnvironment(next) ? "file" : null;
+    at += 1;
+  }
+}
+
 function credentialWordReadings(candidate: string): boolean {
+  if (processEnvironment(candidate) === "file") return true;
   // APRV-522 (M3). Judged on two spellings of the same path, and true when
   // either one names credential material:
   //
@@ -5823,13 +5869,16 @@ export function globSegmentMatches(pattern: string, name: string): boolean {
 /** The position walk of {@link globSegmentMatches}. */
 function globElementsMatch(pattern: string, name: string): boolean {
   if (name.startsWith(".") && (pattern.startsWith("*") || pattern.startsWith("?"))) return false;
-  const matched = walkGlobElements(globElements(pattern, mainRulesOnly), name);
+  const asRead = walkGlobElements(globElements(pattern, mainRulesOnly), name);
+  // A shell with no locale set matches by bytes ({@link bytesOf}).
+  const bytes = asRead || mainRulesOnly ? name : bytesOf(name);
+  const matched = asRead || (bytes !== name && walkGlobElements(globElements(bytesOf(pattern), false), bytes));
   // `[!g]` and `[^g]` are any one character since #682, where main read a
   // class of every character but `g`: a name that matches only so is a
   // GLOB-WRITE reading, and main's pass reads the line again as main did
   // ({@link markGlobWriteFired}: `echo x > .[\!g]it/config` keeps main's
   // workspace write beside the `.git` write).
-  if (matched && !mainRulesOnly && negatesAClass(pattern) && !walkGlobElements(globElements(pattern, true), name)) {
+  if (matched && !mainRulesOnly && (!asRead || negatesAClass(pattern)) && !walkGlobElements(globElements(pattern, true), name)) {
     markGlobWriteFired();
   }
   return matched;
@@ -11481,6 +11530,10 @@ function proseNamingProtectedPath(
 export interface ArgExpansion {
   splits: boolean;
   expands: boolean;
+  /** Is the text exactly what the shell hands over ({@link LexWord.exact})? Absent: not known. */
+  exact?: boolean;
+  /** Does the word hold a `$(…)` or a backtick substitution? */
+  substituted?: boolean;
 }
 
 const LITERAL_ARG: ArgExpansion = { splits: false, expands: false };
@@ -19116,7 +19169,12 @@ function shapesOf(lexed: LexResult): CommandSegmentShape[] | null {
       text: segment.text,
       bin: words[cursor] ?? null,
       args: words.slice(cursor + 1),
-      argFlags: segment.words.slice(cursor + 1).map((word) => ({ splits: word.splits, expands: word.expands })),
+      argFlags: segment.words.slice(cursor + 1).map((word) => ({
+        splits: word.splits,
+        expands: word.expands,
+        exact: word.exact,
+        substituted: word.substitutions.length > 0,
+      })),
       writes: segment.redirects
         .filter((redirect) => redirect.op !== "<")
         .map((redirect) => redirect.target.text)

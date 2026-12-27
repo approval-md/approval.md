@@ -641,6 +641,16 @@ function namesProtectedFile(file: string, path: string): boolean {
 }
 
 /**
+ * Does every place a payload's `files` lists name this checkout's copy of
+ * `path`? The hook lists them where the file lands anywhere beside `file` (a
+ * checkout reached through a link). None is the ordinary payload; a list that
+ * names another file, or is no plain list, is evidence for neither.
+ */
+function landsOnProtectedFile(files: unknown, path: string): boolean {
+  return files === undefined || (Array.isArray(files) && files.every((place) => typeof place === "string" && namesProtectedFile(place, path)));
+}
+
+/**
  * Does this command line WRITE `path`, as the runtime's own classifier reads it?
  *
  * Substring matching was the first thing tried here and it is wrong: run
@@ -970,13 +980,13 @@ function policyFileEvidence(
   const map = material as Record<string, unknown>;
   const tool = map["tool"];
   const file = map["file"];
-  if (typeof file !== "string" || !namesProtectedFile(file, path)) return null;
+  if (typeof file !== "string" || !namesProtectedFile(file, path) || !landsOnProtectedFile(map["files"], path)) return null;
 
   const keys = Object.keys(map);
   const hasOnly = (allowed: readonly string[]): boolean => keys.every((key) => allowed.includes(key));
   if (tool === "Edit") {
     if (
-      !hasOnly(["tool", "rule", "file", "before", "after", "replace_all"]) ||
+      !hasOnly(["tool", "rule", "file", "files", "before", "after", "replace_all"]) ||
       (map["rule"] !== undefined && typeof map["rule"] !== "string") ||
       typeof map["before"] !== "string" ||
       typeof map["after"] !== "string" ||
@@ -984,7 +994,7 @@ function policyFileEvidence(
     ) return null;
   } else if (tool === "Write") {
     if (
-      !hasOnly(["tool", "rule", "file", "content"]) ||
+      !hasOnly(["tool", "rule", "file", "files", "content"]) ||
       (map["rule"] !== undefined && typeof map["rule"] !== "string") ||
       typeof map["content"] !== "string"
     ) return null;
@@ -1154,12 +1164,13 @@ function exactReplayEdit(material: unknown, path: string): { before: string; aft
   if (typeof material !== "object" || material === null || Array.isArray(material)) return null;
   const map = material as Record<string, unknown>;
   const keys = Object.keys(map);
-  const allowed = ["tool", "rule", "file", "before", "after", "replace_all"];
+  const allowed = ["tool", "rule", "file", "files", "before", "after", "replace_all"];
   if (keys.some((key) => !allowed.includes(key))) return null;
   if (
     map["tool"] !== "Edit" ||
     typeof map["file"] !== "string" ||
     !namesProtectedFile(map["file"], path) ||
+    !landsOnProtectedFile(map["files"], path) ||
     (map["rule"] !== undefined && typeof map["rule"] !== "string") ||
     typeof map["before"] !== "string" ||
     map["before"].length === 0 ||

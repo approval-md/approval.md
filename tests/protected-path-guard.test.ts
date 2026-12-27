@@ -1261,6 +1261,28 @@ test("the ABSOLUTE path the hook binds is policy-authorized file evidence", () =
   }
 });
 
+test("a write bound to the place it lands is evidence where that place is the named file too", () => {
+  const { root, cleanup } = scratchRoot("guard-policy-landed");
+  try {
+    const landed = ["/real/checkout/SPEC.md"];
+    for (const [key, material, ok] of [
+      ["edit", { ...fileMaterial(HOOK_ABSOLUTE), files: landed }, true],
+      ["write", { ...writeMaterial(HOOK_ABSOLUTE, "new\n"), files: landed }, true],
+      ["elsewhere", { ...fileMaterial(HOOK_ABSOLUTE), files: ["/real/checkout/OTHER.md"] }, false],
+      ["one-elsewhere", { ...fileMaterial(HOOK_ABSOLUTE), files: [...landed, "/real/checkout/OTHER.md"] }, false],
+      ["no-list", { ...fileMaterial(HOOK_ABSOLUTE), files: landed[0] }, false],
+      ["nested", { ...fileMaterial(HOOK_ABSOLUTE), files: [landed] }, false],
+    ] as const) {
+      const unit = world(join(root, key), UNATTENDED_POLICY);
+      authorizeEdit(unit, key, material, 1);
+      const report = evaluateProtectedPaths(inputFor(unit, ["SPEC.md"]));
+      assert.equal(report.ok, ok, `${key}: ${JSON.stringify(report.findings)}`);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 test("an absolute path whose bytes are in neither blob still covers nothing", () => {
   const { root, cleanup } = scratchRoot("guard-policy-absolute-dry");
   try {
@@ -1281,7 +1303,7 @@ test("exact replay composes absolute-path policy and manual edits", () => {
   try {
     const unit = world(root, UNATTENDED_POLICY);
     const first = { tool: "Edit", file: HOOK_ABSOLUTE, before: "old-one", after: "new-one" };
-    const second = { tool: "Edit", file: HOOK_ABSOLUTE, before: "old-two", after: "new-two" };
+    const second = { tool: "Edit", file: HOOK_ABSOLUTE, files: ["/real/checkout/SPEC.md"], before: "old-two", after: "new-two" };
     authorizeEdit(unit, "replay-policy", first, 1);
     attestPolicy(unit, POLICY, 3);
     grantEdit(unit, "replay-grant", second, 4);

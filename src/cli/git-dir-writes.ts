@@ -383,10 +383,24 @@ function distinctBy<T>(items: readonly T[], key: (item: T) => string): T[] {
   return out;
 }
 
-/** A directory's entries, or the error code reading it gave ("an error" when it has none). */
+/**
+ * Is this entry one no path the hook can spell reaches: a directory or a link
+ * whose name is not UTF-8 (Node reads each such byte as U+FFFD)? What is under
+ * it cannot be asked about. A plain file holds no names, so it is only itself.
+ */
+export function unspellable(entry: { name: string; isFile(): boolean }): boolean {
+  return entry.name.includes("\ufffd") && !entry.isFile();
+}
+
+/**
+ * A directory's entries, or the error code reading it gave ("an error" when it
+ * has none): `EILSEQ` when it holds an {@link unspellable} one, so a listing
+ * that would leave a directory out is no listing.
+ */
 export function listDirectory(path: string): Dirent[] | string {
   try {
-    return readdirSync(path, { withFileTypes: true });
+    const entries = readdirSync(path, { withFileTypes: true });
+    return entries.some(unspellable) ? "EILSEQ" : entries;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code ?? "an error";
   }

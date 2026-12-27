@@ -134,6 +134,7 @@ import {
   NO_RULE_CLASS,
   NODE_SKILL_SCRIPT_RULE,
   protectedPathClass,
+  processEnvironment,
   protectedPathClassReadings,
   protectedPathClasses,
   sedEditsInPlace,
@@ -198,6 +199,8 @@ import { ANY_NAME, type GlobPattern, globPattern as compiledGlobPattern, zshOpti
 import { eachNameReading, foldFileName, foldNameExact, foldNameLower, inEachEqualTurn, inEveryReading, withLocalReadingsSettled } from "../core/name-fold.js";
 import { payloadHash } from "../core/payload.js";
 import { classifyApplyPatch, parseApplyPatch } from "../core/apply-patch.js";
+import { PATCH_NAMES_MAX, patchTextPaths } from "../core/patch-paths.js";
+import { AGENT_STORES, agentStoreClasses, type AgentStoreClass, type KnownStores } from "../core/agent-stores.js";
 import {
   closedExecCodeGate,
   EXEC_CODE_CUSTODY_KEY,
@@ -260,8 +263,9 @@ import {
 import { boolFlag, parseFlags, stringFlag, type FlagKind } from "./args.js";
 import { EXIT_OK, EXIT_USAGE } from "./exit-codes.js";
 import { primaryRoot as resolvePrimaryRoot } from "./git-scope.js";
-import { expandOnDisk, listDirectory, readPathEntry, refineGitDirWrites, type GitDirLanding, type PathEntry } from "./git-dir-writes.js";
+import { expandOnDisk, listDirectory, readPathEntry, refineGitDirWrites, unspellable, type GitDirLanding, type PathEntry } from "./git-dir-writes.js";
 import { refinePushRepo } from "./push-repo.js";
+import { lineChanges, searchArgv, type SearchArgv } from "./search-argv.js";
 import { jsonStringLeaves, readJsonDocument } from "./settings-json.js";
 import { HOOK_GROK_HELP, HOOK_HELP, HOOK_HERMES_HELP, HOOK_MUSE_HELP } from "./help.js";
 import type { Streams } from "./main.js";
@@ -1746,22 +1750,18 @@ function hermesUnboundDirectory(input: HookInput, adapter: HarnessAdapter): stri
     }, and this harness reports the effective directory nowhere else: its \`cwd\` is the Hermes process directory, while the command runs in a per-session directory that an earlier \`cd\` moves and no field of this event carries. A verdict over the command alone would bind bytes in a directory the hook cannot see. Set \`${key}\` to an absolute path — ${HERMES_ABSOLUTE_RETRY}. No policy or open window authorizes bytes whose directory the hook cannot bind`;
   }
   if (!adapter.fileTools.includes(tool) && !adapter.readTools.includes(tool)) return null;
-  // The same keys `fileToolGate` and `readToolGate` read, in their order, plus
-  // the `paths` array neither Hermes tool sends today: a later release that
-  // added one would otherwise arrive as an unbound call that reads as bound.
-  const declared =
-    readString(input.toolInput, "path") ??
-    readString(input.toolInput, "file_path") ??
-    readString(input.toolInput, "notebook_path");
-  const list = input.toolInput["paths"];
-  const entries = Array.isArray(list)
-    ? list.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
-    : [];
-  const candidates = declared === null ? entries : [declared, ...entries];
+  // Every path key the call carries, plus the `paths` array neither Hermes tool
+  // sends today: a later release that added one would otherwise arrive as an
+  // unbound call that reads as bound.
+  const candidates = declaredPaths(input.toolInput);
   if (candidates.length === 0) {
     return `Hermes \`${tool}\` is refused because the call names no path at all. On this harness an unnamed target is not the workspace: it is the per-session recorded directory that an earlier \`cd\` moves and that no field of this event carries, and a live session's was \`$HERMES_HOME/cache/scratch\` while a gateway session's was the user's home. Name the directory or file with an absolute \`path\` — ${HERMES_ABSOLUTE_RETRY}`;
   }
-  const relative = candidates.find((candidate) => !isAbsolute(candidate));
+  // The files a patch text names are placed the same way, both sides of a move
+  // included. A unified diff's `a/x` and `b/x` are relative names too: whatever
+  // strips the prefix is left with `x`. They are asked after the keys, because
+  // a text does not stand in for an absolute `path`.
+  const relative = [...candidates, ...patchedPaths(input.toolInput)].find((candidate) => !isAbsolute(candidate));
   if (relative === undefined) return null;
   return `Hermes \`${tool}\` is refused because the path it names is relative (${JSON.stringify(relative)}), and Hermes resolves a relative path against the per-session recorded directory that an earlier \`cd\` moves, which this event does not carry: its \`cwd\` is the Hermes process directory. The verdict and the write would name different files. Send the same call with an absolute path — ${HERMES_ABSOLUTE_RETRY}. No policy or open window authorizes a path the hook cannot place`;
 }
@@ -3500,12 +3500,14 @@ function curlValuesNotRead(
  * matches run past 256, so the caller falls back to asking whether the
  * pattern could name a credential at all. Over-matches rather than under:
  * `*` matches a leading dot here, which the shell's glob does not.
+ * `"unspellable"` when a pattern matches a directory or link no path the hook
+ * can spell reaches ({@link unspellable}): what the word reads is unknown.
  */
-function expandGlobPath(path: string): readonly string[] | null {
+function expandGlobPath(path: string): readonly string[] | "unspellable" | null {
   return remembered(diskMemo?.globs, `${shellOptionsSet ? 1 : 0}\u0000${path}`, () => expandGlobPathOnDisk(path));
 }
 
-function expandGlobPathOnDisk(path: string): string[] | null {
+function expandGlobPathOnDisk(path: string): string[] | "unspellable" | null {
   // Fix round 2 (path-parser differential): the shell's glob splits on `/`
   // alone and reads a backslash as an escape, so a pattern holding one is not
   // listed here (the caller judges whether it could name a credential).
@@ -3533,12 +3535,196 @@ function expandGlobPathOnDisk(path: string): string[] | null {
         if (!existsSync(base)) continue;
         return null;
       }
+      if (names.some((name) => name.includes("\ufffd")) && matchesUnspellable(base, pattern)) return "unspellable";
       for (const name of names) if (pattern.test(name)) next.push(join(base, name));
     }
     if (next.length > 256) return null;
     current = next;
   }
-  return current.filter((candidate) => existsSync(candidate));
+  return current.filter((candidate) => candidate.includes("\ufffd") || existsSync(candidate) || throughProcessDirectory(candidate));
+}
+
+/** Does `pattern` match an {@link unspellable} entry of `base`, or can that not be read? */
+function matchesUnspellable(base: string, pattern: GlobPattern): boolean {
+  try {
+    return readdirSync(base, { withFileTypes: true, encoding: "buffer" }).some((entry) => {
+      const name = entry.name.toString();
+      return unspellable({ name, isFile: () => entry.isFile() }) && (pattern.test(name) || pattern.testBytes(entry.name.toString("latin1")));
+    });
+  } catch {
+    return true;
+  }
+}
+
+/** The most directories, and entries, {@link directoryReaches} lists before it answers yes. */
+const REACH_DIRECTORY_CAP = 4_000;
+const REACH_ENTRY_CAP = 100_000;
+/** Credential files by name, anywhere under a gate home (the env files and the token store). */
+const NESTED_CREDENTIAL_NAMES: ReadonlySet<string> = new Set([".env", ".op.env", "auth.json"]);
+
+/**
+ * The homes a recursive read is measured against: the configured Hermes home
+ * and the agent's home, as given and resolved. Empty where neither is
+ * configured, and then {@link directoryReaches} is not asked: a directory is
+ * judged by what it holds directly ({@link holdsCredentials}).
+ */
+function searchedHomes(env: NodeJS.ProcessEnv): string[] {
+  const configured = env["APPROVAL_HERMES_HOME"] || env["HERMES_HOME"];
+  if (!configured || !isAbsolute(configured)) return [];
+  const agent = env[AGENT_HOME_NAME];
+  const homes = [configured, ...(agent !== undefined && isAbsolute(agent) ? [agent] : [])];
+  return [...new Set(homes.flatMap((home) => [resolvePathSegments(home), canonicalPath(home)]))];
+}
+
+/** A path's folded segments, for an at-or-above comparison on any volume. */
+function foldedSegments(path: string): string[] {
+  return path.split(KERNEL_SEPARATORS).filter((segment) => segment.length > 0).map(foldNameLower);
+}
+
+/** Is `directory` one of `homes` or a directory above one, by name or by the directory it is on disk? */
+function isAtOrAboveHome(directory: string, homes: readonly string[]): boolean {
+  const own = foldedSegments(directory);
+  if (homes.some((home) => {
+    const segments = foldedSegments(home);
+    return own.length <= segments.length && own.every((segment, at) => segment === segments[at]);
+  })) return true;
+  const identity = directoryIdentity(directory);
+  if (identity === null) return false;
+  for (const home of homes) {
+    for (let at = home; ; at = dirname(at)) {
+      if (directoryIdentity(at) === identity) return true;
+      if (dirname(at) === at) break;
+    }
+  }
+  return false;
+}
+
+/** A directory's device and inode (another spelling of a mount has the same), or `null`. */
+function directoryIdentity(path: string): string | null {
+  return remembered(diskMemo?.identities, path, () => {
+    try {
+      const stat = statSync(path, { bigint: true });
+      return stat.isDirectory() ? `${String(stat.dev)}:${String(stat.ino)}` : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/**
+ * Does a recursive read of `path` reach credential material? True for a
+ * directory at or above one of `homes`, and for one that holds a credential
+ * file or a gate home at any depth. A link inside is followed, since some
+ * readers follow one. What cannot be listed, and a tree past the caps, is
+ * answered yes: ambiguity takes the stricter path. A file is not a directory
+ * to walk, and a path that does not exist holds nothing.
+ */
+function directoryReaches(path: string, homes: readonly string[]): boolean {
+  if (homes.length === 0) return false;
+  return remembered(diskMemo?.reaches, path, () =>
+    // Both name readings, so the kept answer is the same whichever asked first.
+    eachNameReading(() => directoryReachesOnDisk(path, homes)).some((reaches) => reaches !== false),
+  );
+}
+
+/**
+ * What the walks for one call have listed so far. The caps count over all of
+ * them, so a call that names many directories costs no more than one, and a
+ * directory an earlier walk read whole and found nothing in is not read again.
+ */
+interface ReachWalk {
+  directories: number;
+  entries: number;
+  clean: Set<string>;
+}
+
+const newReachWalk = (): ReachWalk => ({ directories: 0, entries: 0, clean: new Set() });
+
+/** Has a walk listed more than the caps allow? What is left to walk is then answered yes. */
+const pastReachCaps = (walk: ReachWalk): boolean => walk.directories > REACH_DIRECTORY_CAP || walk.entries > REACH_ENTRY_CAP;
+
+/** Which of `paths` {@link directoryReaches}, in either name reading, walked under one pair of caps: those a walk says so of, and those answered yes past the caps. */
+function reachingPaths(paths: readonly string[], homes: readonly string[]): { reaching: ReadonlySet<string>; capped: ReadonlySet<string> } {
+  const [reaching, capped] = [new Set<string>(), new Set<string>()];
+  if (homes.length === 0) return { reaching, capped };
+  const answers = eachNameReading(() => {
+    const walk = newReachWalk();
+    return paths.map((path) => ({ path, reaches: directoryReachesOnDisk(path, homes, walk) }));
+  });
+  for (const { path, reaches } of answers.flat()) if (reaches !== false) (reaches === "capped" ? capped : reaching).add(path);
+  return { reaching, capped };
+}
+
+/** {@link directoryReaches} in the current name reading: `"capped"` is a yes because the walk ran past its caps. */
+function directoryReachesOnDisk(path: string, homes: readonly string[], walk: ReachWalk = newReachWalk()): boolean | "capped" {
+  const seen = new Set<string>();
+  const queue = [path];
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    if (isAtOrAboveHome(next, homes)) return true;
+    let stat: Stats;
+    try {
+      stat = statSync(next);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") continue;
+      return true;
+    }
+    if (!stat.isDirectory()) continue;
+    const landing = landingPaths(next);
+    if (landing.unknown) return true;
+    const directory = canonicalPath(next);
+    if (seen.has(directory) || walk.clean.has(directory)) continue;
+    seen.add(directory);
+    walk.directories += 1;
+    if (pastReachCaps(walk)) return "capped";
+    const kind = gateRootKind(directory);
+    if (isAtOrAboveHome(directory, homes) || (kind !== null && kind !== "scripts")) return true;
+    const listed = listDirectory(directory);
+    if (typeof listed === "string") return true;
+    walk.entries += listed.length;
+    if (pastReachCaps(walk)) return "capped";
+    const underHome = foldedSegments(directory).some((segment) => segment === ".hermes" || segment === ".approval");
+    for (const entry of listed) {
+      const child = join(directory, entry.name);
+      if (isCredentialPath(child) || (underHome && NESTED_CREDENTIAL_NAMES.has(foldNameLower(entry.name)))) return true;
+      if (entry.isDirectory()) queue.push(child);
+      else if (entry.isSymbolicLink()) {
+        const target = canonicalPath(child);
+        if (isCredentialPath(target) || landingPaths(child).unknown) return true;
+        queue.push(child);
+      }
+    }
+  }
+  for (const directory of seen) walk.clean.add(directory);
+  return false;
+}
+
+/**
+ * Does the command take the paths it reads from a file (`tar -T`, `rsync
+ * --files-from`, `du --files0-from`)? The words then do not say what is read.
+ * A long option counts by any prefix of three characters or more.
+ */
+function takesPathsFromFile(bin: string, args: readonly string[]): boolean {
+  const long = (arg: string, name: string): boolean => {
+    const spelled = arg.split("=", 1)[0] as string;
+    return arg.startsWith("--") && spelled.length >= 5 && name.startsWith(spelled);
+  };
+  switch (bin) {
+    case "tar":
+      return args.some((arg, at) => long(arg, "--files-from") || /^-[A-Za-z]*[TI]/u.test(arg) || (at === 0 && /^[A-Za-z]*[TI]/u.test(arg)));
+    case "rsync":
+      return args.some((arg) => long(arg, "--files-from"));
+    case "zip":
+      return args.some((arg) => /^-[A-Za-z]*@/u.test(arg) || arg === "--names-stdin");
+    case "find":
+      return args.some((arg) => arg.startsWith("-files0-from"));
+    case "du":
+    case "wc":
+    case "sort":
+      return args.some((arg) => long(arg, "--files0-from"));
+    default:
+      return false;
+  }
 }
 
 /** Binaries that copy a directory they are handed, contents and all. */
@@ -3655,6 +3841,7 @@ export function credentialReadLandings(
   const configuredHermesHome = env["APPROVAL_HERMES_HOME"] ?? env["HERMES_HOME"] ?? null;
   const configuredHome =
     configuredHermesHome !== null && configuredHermesHome.length > 0 ? canonicalPath(configuredHermesHome) : null;
+  const homes = searchedHomes(env);
   const walk = (
     text: string,
     startCwds: readonly string[],
@@ -3680,6 +3867,7 @@ export function credentialReadLandings(
     // Fix round 2 (the narrowed M-B rule): the directories a `CDPATH` lookup
     // may have chosen, each as the segments known below an unknown prefix.
     let steered: (readonly string[])[] = [...startSteered];
+    const searches = depth === 0 ? searchesOf(shapes) : null;
     for (const [index, shape] of shapes.entries()) {
       const feedsPipe = shapes[index + 1]?.stdinFed === true;
       for (const inner of shape.substitutions) walk(inner, cwds, cwdUnknown, steered, depth + 1, true);
@@ -3763,7 +3951,9 @@ export function credentialReadLandings(
           return (
             isCredentialPath(path) ||
             isCredentialPath(canonical) ||
-            (recursive && (holdsCredentials(canonical) || holdsCredentials(path)))
+            throughProcessDirectory(path) ||
+            (recursive &&
+              (holdsCredentials(canonical) || holdsCredentials(path) || directoryReaches(path, homes)))
           );
         });
       // A word this segment already judged, with the same flags, from the same
@@ -3886,6 +4076,8 @@ export function credentialReadLandings(
             const candidates = expandGlobPath(lexical);
             if (candidates === null) {
               if (globCouldNameCredential(lexical)) hit(lexical);
+            } else if (candidates === "unspellable") {
+              hit(lexical);
             } else {
               for (const candidate of candidates) {
                 if (lands(candidate, recursive)) hit(candidate);
@@ -3932,18 +4124,30 @@ export function credentialReadLandings(
         }
         for (const spelling of spellings) judgeOne(spelling, recursive, steeredToo, homeSpelled);
       };
-      for (const target of shape.reads) judge(target, false);
+      // A directory opened with `<` is handed to the command whole, to read
+      // through the descriptor, so it is judged as a recursive reader's too.
+      // Only where the line can be placed: a file under a directory a `CDPATH`
+      // lookup may have chosen is judged by the first reading alone.
+      for (const target of shape.reads) {
+        judge(target, false);
+        judge(target, true, false);
+      }
       if (bin === null) continue;
       // A builtin that never opens its words, unless what it prints becomes
       // another command's input or words (a pipe into a reader, or the output
       // of a substitution); see {@link NON_OPENING_BINS}.
       if (NON_OPENING_BINS.has(bin) && !(PRINTING_BINS.has(bin) && (feedsPipe || substituted))) continue;
+      // A search whose argv proves the paths it reads is judged by them: its
+      // patterns are not paths, and it walks only when it says so.
+      const search = searches === null || cwdUnknown ? null : provenSearch(searches, index, shape, cwds, env);
       const recursive =
-        RECURSIVE_READERS.has(bin) || DIRECTORY_COPIERS.has(bin) || DIRECTORY_READING_BINS.has(bin);
+        search === null
+          ? RECURSIVE_READERS.has(bin) || DIRECTORY_COPIERS.has(bin) || DIRECTORY_READING_BINS.has(bin)
+          : search.walks;
       // EDGEOS-BLOCK (APRV-533): the curl and wget option values the tool sends
       // and never opens are not read words ({@link curlValuesNotRead}).
       const sent = curlValuesNotRead(bin, shape.args);
-      const words = credentialReadWords(bin, sent.args);
+      const words = credentialReadWords(bin, search === null ? sent.args : withoutPatterns(shape.args, search));
       // A copy's destination is WRITTEN, and the write half (the protected
       // scan, the Hermes organ pass) prices it; judged as a read it would make
       // `cp /tmp/x .` in a home a credential read of the home.
@@ -3965,6 +4169,7 @@ export function credentialReadLandings(
       // every known directory, as before).
       const verbAt = bin === "git" ? gitVerbIndex(shape.args) : null;
       const verb = verbAt === null ? undefined : shape.args[verbAt];
+      if (search !== null) for (const word of patternsNamingEntries(shape.args, search, cwds)) judge(word, true);
       for (const [at, word] of words.entries()) judge(word, recursive, !(at === 0 && verb !== undefined && word === verb));
       // A `--url` value opening with an unexpanded span may expand to `@FILE`
       // (curl 8.13+ reads a URL list from FILE) or to a `file:` URL, and either
@@ -3974,8 +4179,10 @@ export function credentialReadLandings(
       // segment, and two unknowns in a row then read as an approval home's
       // `vault*`, which the literal landing already rules in or out.
       for (const word of sent.spannedUrls) judge(word, false, true, false);
-      // M-E: a recursive search reads the working directory.
-      if (readsWorkingDirectory(bin, shape.args, words)) judge(".", true);
+      if (homes.length > 0 && takesPathsFromFile(bin, shape.args)) hit(shape.text);
+      // M-E: a recursive search reads the working directory, unless its argv
+      // proves the paths it reads.
+      if (search === null && readsWorkingDirectory(bin, shape.args, words)) judge(".", true);
     }
   };
   const starts = typeof cwd === "string" ? [cwd] : [...cwd];
@@ -4014,6 +4221,100 @@ function recursiveGlobBase(path: string): string | null {
  */
 const DIRECTORY_READING_BINS: ReadonlySet<string> = new Set(["git", "diff"]);
 
+/**
+ * What each segment's argv proves a search reads ({@link searchArgv}), by
+ * segment, `null` where it proves nothing. Nothing is proven on a line that
+ * may change the shell's reading of the words, and no named path on one that
+ * may change the disk after this pass has looked ({@link lineChanges}).
+ */
+function searchesOf(shapes: readonly CommandSegmentShape[]): (SearchArgv | null)[] {
+  const changes = lineChanges(shapes);
+  if (changes.shell) return shapes.map(() => null);
+  return shapes.map((shape) => {
+    if (shape.script !== null || shape.opaqueShell) return null;
+    const search = searchArgv(shape);
+    return search !== null && changes.disk && search.paths.length > 0 ? null : search;
+  });
+}
+
+/**
+ * Segment `index`'s proven search, or `null`: a named path the disk cannot
+ * place, or one through a name of the process that opens it
+ * ({@link throughOwnNames}), proves nothing.
+ */
+function provenSearch(
+  searches: readonly (SearchArgv | null)[],
+  index: number,
+  shape: CommandSegmentShape,
+  cwds: readonly string[],
+  env: NodeJS.ProcessEnv,
+): SearchArgv | null {
+  const search = searches[index] ?? null;
+  if (search === null) return null;
+  for (const at of search.paths) {
+    const target = expandHookWord(shape.args[at] as string, env);
+    if (target.unresolved || target.landingUnknown) return null;
+    for (const from of cwds) {
+      const spelled = spelledAbsolute(from, target.text);
+      if (landingPaths(spelled).unknown || [spelled, resolvePathSegments(spelled)].some(throughOwnNames)) return null;
+    }
+  }
+  return search;
+}
+
+/**
+ * Does `spelled`, or a link met on the way, pass under `/proc` or `/dev`?
+ * `/dev/fd/3` and `/proc/self/cwd` are one place to the process that opens
+ * them and another to this hook, wherever the hook's own lead.
+ */
+function throughOwnNames(spelled: string): boolean {
+  return passes(spelled, /^\/(?:proc|dev)(?:\/|$)/u);
+}
+
+/**
+ * Does `path`, or a link met on the way, pass through a process's `cwd` or
+ * `root` under `/proc`? That directory is the reading process's, which a `cd`
+ * may have moved, so what is read below it is unknown.
+ */
+function throughProcessDirectory(path: string): boolean {
+  return process.platform === "linux" && passes(path, /^\/proc\/[^/]+\/(?:task\/[^/]+\/)?(?:cwd|root)(?:\/|$)/u);
+}
+
+/** Does `spelled`, or a name on the kernel's way to it, match `at`? */
+function passes(spelled: string, at: RegExp): boolean {
+  let passed = at.test(spelled);
+  if (!passed) kernelLandingWalk(spelled, null, memoReadsFor(spelled, DIRECT_DISK), (name) => (passed ||= at.test(name)));
+  return passed;
+}
+
+/** `args` without the words a proven search only matches with. */
+function withoutPatterns(args: readonly string[], search: SearchArgv): string[] {
+  return args.filter((_, at) => !search.patterns.includes(at));
+}
+
+/**
+ * The patterns of a proven search that are also an entry's name, which are
+ * judged as paths a recursive reader is handed: zsh's extended glob makes `^x`
+ * the entries it matches, and which of them comes first, and so is the
+ * pattern, is not this pass's to say. `.` and `..` are no entry's name.
+ */
+function patternsNamingEntries(args: readonly string[], search: SearchArgv, cwds: readonly string[]): string[] {
+  return search.patterns
+    .map((at) => args[at] as string)
+    .filter((word) => !/^\.\.?$/u.test(word) && cwds.some((from) => mayExist(spelledAbsolute(from, word))));
+}
+
+/** Is there an entry at `path`, or one the hook may not look up? */
+function mayExist(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR" && code !== "ENAMETOOLONG" && code !== "ERR_INVALID_ARG_VALUE";
+  }
+}
+
 /** Searches that read the working directory when they name no path (M-E). */
 const WORKING_DIRECTORY_SEARCHERS: ReadonlySet<string> = new Set([
   "grep", "egrep", "fgrep", "rg", "ag", "ack", "find", "tree", "du",
@@ -4046,6 +4347,12 @@ export function refineCredentialReads(
 ): RefinedClassification {
   if (!result.ok) return { result, notes: [] };
   const landings = credentialReadLandings(command, cwd, env);
+  // The daemon's HOME may be its own store while the shell that runs the
+  // command has the agent's: `~` is judged as each.
+  const agentHome = env[AGENT_HOME_NAME];
+  if (agentHome !== undefined && isAbsolute(agentHome) && agentHome !== env[HOME_NAME] && searchedHomes(env).length > 0) {
+    landings.push(...credentialReadLandings(command, cwd, { ...env, [HOME_NAME]: agentHome }));
+  }
   if (landings.length === 0) return { result, notes: [] };
   const segments = [...result.segments];
   const notes: string[] = [];
@@ -4412,6 +4719,8 @@ export const WRITE_RESOLVED_RULE = "write-resolved-landing";
 export const WRITE_GATE_ANCESTOR_RULE = "write-gate-ancestor";
 /** A relative path from a shell outside the gate, judged as its absolute spelling too. */
 export const WRITE_OUTSIDE_TWIN_RULE = "write-outside-twin";
+/** The rule an entry for a write into a Hermes home's `cron/` or `skills/` reports (`core/agent-stores.ts`). */
+export const AGENT_STORE_RULE = "agent-store-write";
 
 /** Every rule this pass writes, so a caller can tell its entries from the classifier's. */
 export const WRITE_LANDING_RULES: readonly string[] = [
@@ -4419,6 +4728,7 @@ export const WRITE_LANDING_RULES: readonly string[] = [
   WRITE_UNREADABLE_RULE,
   WRITE_OUT_OF_SCOPE_RULE,
   WRITE_RESOLVED_RULE,
+  AGENT_STORE_RULE,
 ];
 
 /**
@@ -4463,6 +4773,131 @@ function agentHomes(env: NodeJS.ProcessEnv): string[] {
   return givenAndResolved(env[AGENT_HOME_NAME]).filter(
     (spelling) => guardedEntryOf(spelling, []) === ANOTHER_USERS_HOME && guardedEntryOf(dirname(spelling), []) !== ANOTHER_USERS_HOME,
   );
+}
+
+/**
+ * Where this hook knows a Hermes home's stores to be, beside any `.hermes`
+ * folder a path is read for by its text: the home the operator names
+ * (`APPROVAL_HERMES_HOME`, `HERMES_HOME`, whatever the folder is called), the
+ * `.hermes` of this hook's `HOME` and of the agent's (`APPROVAL_AGENT_HOME`),
+ * each as given and resolved, and where each store itself resolves to (a
+ * `skills/` that is a link to a folder elsewhere).
+ */
+function knownAgentStores(env: NodeJS.ProcessEnv = process.env): KnownStores {
+  const homes = new Set<string>();
+  for (const name of ["APPROVAL_HERMES_HOME", "HERMES_HOME"]) for (const home of givenAndResolved(env[name])) homes.add(home);
+  for (const name of [HOME_NAME, AGENT_HOME_NAME]) {
+    const home = env[name];
+    if (home !== undefined && isAbsolute(home)) for (const each of givenAndResolved(join(home, ".hermes"))) homes.add(each);
+  }
+  const folders: { path: string; cls: AgentStoreClass }[] = [];
+  for (const home of homes) {
+    for (const [folder, cls] of Object.entries(AGENT_STORES)) {
+      const real = resolvedPath(join(home, folder));
+      if (real !== null && !folders.some((each) => each.path === real && each.cls === cls)) folders.push({ path: real, cls });
+    }
+  }
+  return { homes: [...homes], folders };
+}
+
+/** A store a write reaches, and the path that reached it. */
+type StoreLanding = { cls: AgentStoreClass; path: string };
+
+/** The stores a file tool's declared paths reach: as spelled, where each lands, and with a leading `~` read as this hook's `HOME`. */
+function declaredStoreLandings(declared: readonly string[], cwd: string, env: NodeJS.ProcessEnv = process.env): StoreLanding[] {
+  const known = knownAgentStores(env);
+  const out: StoreLanding[] = [];
+  for (const each of declared) {
+    const home = env[HOME_NAME];
+    const spelled = [spelledAbsolute(cwd, each)];
+    if (/^~(?=\/|$)/u.test(each) && home !== undefined && isAbsolute(home)) spelled.push(`${home}${each.slice(1)}`);
+    for (const path of spelled.flatMap((word) => [word, ...landingPaths(word).paths])) {
+      for (const cls of agentStoreClasses(path, false, known)) if (!out.some((found) => found.cls === cls)) out.push({ cls, path });
+    }
+  }
+  return out;
+}
+
+/** The keys a file or read tool names a path under, over every harness's tools. */
+const PATH_KEYS = ["file_path", "notebook_path", "path"] as const;
+
+/** The call's own input, and each member of its `edits` that is an object: whatever may carry a path key. */
+function namingInputs(toolInput: Record<string, unknown>): Record<string, unknown>[] {
+  const edits = [toolInput["edits"]].flat().filter((edit): edit is Record<string, unknown> => typeof edit === "object" && edit !== null && !Array.isArray(edit));
+  return [toolInput, ...edits];
+}
+
+/** Every path a call's own keys name: each of {@link PATH_KEYS}, the entries of `paths`, then the same of each edit in `edits`, each once. */
+function declaredPaths(toolInput: Record<string, unknown>): string[] {
+  return [...new Set(namingInputs(toolInput).flatMap((input) => {
+    const keyed = PATH_KEYS.map((key) => readString(input, key)).filter((path) => path !== null);
+    const listed = [input["paths"]].flat().filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "");
+    return [...keyed, ...listed];
+  }))];
+}
+
+/** The files a call's patch text names ({@link patchTextPaths}): none without one, or when it is not read ({@link pathsPastCap}). */
+function patchedPaths(toolInput: Record<string, unknown>): string[] {
+  const names = patchTextPaths(readString(toolInput, "patch") ?? "");
+  return names.ok ? names.paths : [];
+}
+
+/** Why a file or read tool's call names more than this hook reads, or a name it cannot read, or `null`: such a call is refused, and nothing in it is judged. */
+function pathsPastCap(toolInput: Record<string, unknown>): string | null {
+  const names = patchTextPaths(readString(toolInput, "patch") ?? "");
+  if (!names.ok) return `its patch text is not read: ${names.why}`;
+  return declaredPaths(toolInput).length > PATCH_NAMES_MAX ? `it names more than ${String(PATCH_NAMES_MAX)} files` : null;
+}
+
+/**
+ * Why a file or read tool's call names what this hook cannot read as a path, or
+ * `null`: such a call is refused as one past a cap is. A list or an object in
+ * the place of a name may name something; a number, `null` or an empty text
+ * names nothing. A patch that is no text counts on a read tool; on a file tool
+ * it is a guarded write ({@link unreadPatch}).
+ */
+function unreadName(toolInput: Record<string, unknown>, reads: boolean): string | null {
+  const inputs = namingInputs(toolInput);
+  const key = [...PATH_KEYS, ...(reads ? ["patch"] : [])].find((each) => inputs.some((input) => typeof (input[each] ?? "") === "object"));
+  if (key !== undefined) return `its \`${key}\` is no text (name each path as plain text)`;
+  return inputs.some((input) => [input["paths"]].flat().some((entry) => typeof (entry ?? "") === "object")) ? "an entry of its `paths` is no text (name each path as plain text)" : null;
+}
+
+/** Every path a file or read tool's call names, by a key or in its patch text, each once. */
+function namedPaths(toolInput: Record<string, unknown>): string[] {
+  return [...new Set([...declaredPaths(toolInput), ...patchedPaths(toolInput)])];
+}
+
+/** One name of a call: the place its payload states for it already, and every place it lands ({@link landingPaths}). */
+interface BoundName {
+  stated: string;
+  places: readonly string[];
+}
+
+/**
+ * What a payload adds so that a grant holds for where the call's files land and
+ * for no other place: `files`, in the order named, or nothing when each name
+ * lands at the place the payload states and nowhere else. A name that lands in
+ * two places gives both, as a list of its own when the call has other names, so
+ * two calls whose names land apart never read alike.
+ *
+ * The places are read once, when the call is judged.
+ */
+function boundFiles(names: readonly BoundName[]): { files?: (string | readonly string[])[] } {
+  if (names.every(({ stated, places }) => places.length === 1 && places[0] === stated)) return {};
+  const [only] = names;
+  if (only !== undefined && names.length === 1) return { files: [...only.places] };
+  return { files: names.map(({ places }) => (places.length === 1 ? (places[0] as string) : places)) };
+}
+
+/**
+ * Every path a file tool's call names that may be the one written, for the
+ * store classes: {@link namedPaths}, and a relative name in a patch text read
+ * from a home as well (the event does not say where the tool reads it from).
+ */
+function storeTargets(toolInput: Record<string, unknown>): string[] {
+  const relative = patchedPaths(toolInput).filter((path) => !isAbsolute(path));
+  return [...namedPaths(toolInput), ...relative.map((path) => `/.hermes/${path}`)].filter((path) => !path.includes("\0"));
 }
 
 /**
@@ -5424,6 +5859,16 @@ function listWords(shape: CommandSegmentShape): string[] {
     }
   }
   return [...new Set(words)];
+}
+
+/** Does a chmod, chown or chgrp reach below its operands? */
+function recursiveMode(args: readonly string[]): boolean {
+  return args.some((arg) => /^-[A-Za-z]*R/u.test(arg) || (arg.length > 3 && "--recursive".startsWith(arg)));
+}
+
+/** Does a cp make links (`-l`, `-s`, `--link`, `--symbolic-link`) to its sources? */
+function copyMakesLinks(args: readonly string[]): boolean {
+  return args.some((arg) => /^-[A-Za-z]*[ls]/u.test(arg) || (arg.length > 3 && ("--link".startsWith(arg) || "--symbolic-link".startsWith(arg))));
 }
 
 /**
@@ -6459,6 +6904,107 @@ export function refineWriteLandings(
   };
 
   // -------------------------------------------------------------------------
+  // agent-store-write: a write that lands in a Hermes home's `cron/` or
+  // `skills/` takes the class of the tool that writes it, beside every class
+  // the segment has (`core/agent-stores.ts`). Nothing here is ever taken away,
+  // and a word it cannot place at all is guarded by the write landings above.
+  // -------------------------------------------------------------------------
+  let storesKnown: KnownStores | null = null;
+  const storesAt = new Map<string, AgentStoreClass[]>();
+  /** The stores one word reaches; `above` as {@link agentStoreClasses} has it. */
+  const storeLandings = (word: string, at: number, above: boolean): StoreLanding[] => {
+    if (word.length === 0 || equalsExpansionOf(shapes[at], word) !== null) return [];
+    const known = (storesKnown ??= knownAgentStores(env));
+    const resolved = resolvedOrAssigned(word, at);
+    let spelled: string[];
+    if ("unreadable" in resolved) {
+      // The part before the first unread character is still a place, and what
+      // follows may be any name there (`~/.hermes/$D/x` may be either store).
+      const text = expandHookWord(word, env).text;
+      // The word's own text is read too: a default holds the path whole (`${D:-~/.hermes/cron/x}`).
+      const unread = text.search(/[$`]/u);
+      const readable = unread === -1 ? text : `${text.slice(0, unread)}*`;
+      spelled = [text, readable, ...here.map((from) => spelledAbsolute(from, readable))];
+    } else {
+      // After a cd this hook cannot follow, a relative word is its own text,
+      // and may still be in any directory the line was seen to stand in.
+      spelled = spellingsOf(resolved) ?? resolved.spellings.flatMap((each) => [each, ...here.map((from) => spelledAbsolute(from, each))]);
+    }
+    const out: StoreLanding[] = [];
+    const take = (path: string): void => {
+      const key = `${above ? "a" : "u"}\0${path}`;
+      let classes = storesAt.get(key);
+      if (classes === undefined) {
+        classes = agentStoreClasses(path, above, known);
+        storesAt.set(key, classes);
+      }
+      for (const cls of classes) if (!out.some((each) => each.cls === cls)) out.push({ cls, path });
+    };
+    for (const each of spelled) {
+      take(each);
+      if (!isAbsolute(each) || each.length > MAX_LANDING_BYTES) continue;
+      for (const path of landingPathsOnce(each).paths) take(path);
+      if (!/[*?[]/u.test(each) || volatilePattern(each) !== null) continue;
+      // A pattern may match a link into a store.
+      const expanded = expandOnDisk("/", each, { keepFiles: true, deadline: Date.now() + GLOB_TIME_LIMIT_MS, list: memo.disk.list });
+      if (!("giveUp" in expanded)) for (const placed of expanded.paths) for (const path of landingPathsOnce(placed.path).paths) take(path);
+    }
+    return out;
+  };
+
+  /** Every store this segment's writes, moves, links and deletes reach. */
+  const storeClassesOf = (shape: CommandSegmentShape, index: number, segment: ClassifiedSegment | null, targets: ReturnType<typeof targetsOf>): StoreLanding[] => {
+    const { writes, metadata, intoDirs, trees, changes } = targets;
+    const bin = shape.bin === null ? "" : basename(shape.bin);
+    const out = new Map<AgentStoreClass, StoreLanding>();
+    const every = Object.keys(AGENT_STORES).length;
+    const judge = (word: string, above = false): void => {
+      if (out.size === every) return;
+      for (const each of storeLandings(word, index, above)) if (!out.has(each.cls)) out.set(each.cls, each);
+    };
+    const recursive = ["chmod", "chown", "chgrp"].includes(bin) && recursiveMode(shape.args);
+    for (const word of [...writes, ...metadata]) judge(word, recursive);
+    for (const word of trees) if (bin !== "node") judge(word, true);
+    // The other kinds are the writes above, a move's or link's source (below),
+    // or a word that is only read (`cat F > G` lists F too).
+    for (const change of changes) if (change.kind === "remove") judge(change.word, true);
+    // `find DIR -delete` removes below each start point, whatever class it has.
+    if (bin === "find" && shape.args.includes("-delete")) for (const word of shape.args) if (!word.startsWith("-")) judge(word, true);
+    let landings = 0;
+    for (const { dir, sources, contents } of intoDirs) {
+      // Past the write landings' own bound the segment is guarded there.
+      if (landings > INTO_EXTRA_LANDINGS_CAP) break;
+      if (dir !== intoDirs[0]?.dir) landings += sources.length;
+      // What the destination becomes, or takes the contents of.
+      if (!existingDirectory(dir, index) || (contents && bin !== "ln")) judge(dir, true);
+      for (const source of sources) {
+        if (out.size === every) break;
+        for (const name of intoNames(source, index)) {
+          if (name !== null && name.length > 0 && name !== "." && name !== "..") judge(`${dir.replace(/\/+$/u, "")}/${name}`, true);
+        }
+        // A move takes its source away. A link is a second name for its
+        // source, which a later write reaches without naming the store.
+        if (bin === "mv") judge(source, true);
+        else if (bin === "ln" || (bin === "cp" && copyMakesLinks(shape.args))) {
+          judge(source, bin === "cp");
+        }
+      }
+    }
+    // A read writes only what is judged above, and a write or delete the pass
+    // models names its targets there. Any other program (`rsync`, `npm`, `gh`,
+    // git, a script) may write any word it is handed: each is judged, as a tree.
+    const cls = segment?.class ?? "";
+    if (cls.startsWith("read.") || (cls.startsWith("files.") && bin !== "node")) return [...out.values()];
+    // The one word left out is the script a program runs, which it reads: the
+    // skill script the classifier bound, or node's first word.
+    const ran = cls.startsWith("exec.") ? shape.args.indexOf(segment?.path ?? "") : bin === "node" && !(shape.args[0] ?? "-").startsWith("-") ? 0 : -1;
+    for (const word of listWords({ ...shape, args: shape.args.filter((_, at) => at !== ran) })) judge(word, true);
+    // A package manager writes where it stands, and git may write anything below.
+    if (bin === "git" || cls.startsWith("deps.")) judge(".", bin === "git");
+    return [...out.values()];
+  };
+
+  // -------------------------------------------------------------------------
   // cd-guarded-write: a relative word judged where a followed cd lands it, as
   // its direct spelling is.
   //
@@ -7199,7 +7745,8 @@ export function refineWriteLandings(
       continue;
     }
     const segment = ownAnswer(shape);
-    const { writes, metadata, intoDirs, trees, unreadable, changes } = targetsOf(shape, segment);
+    const targets = targetsOf(shape, segment);
+    const { writes, metadata, intoDirs, trees, unreadable, changes } = targets;
     // Both verdicts are kept (self-review of dbb980b7): a guarded landing does
     // not hide an out-of-scope one on the same segment, so a policy that sets
     // `files.write.out_of_scope` stricter than manual still decides. Judging
@@ -7407,6 +7954,11 @@ export function refineWriteLandings(
         path: found.path,
         note: `${found.rule}: ${found.why ?? found.path}, so \`${host}\` is also ${found.cls}`,
       });
+    }
+
+    for (const { cls, path } of storeClassesOf(shape, index, segment, targets)) {
+      if (result.classes.includes(cls)) continue;
+      findings.push({ unit: index, text: host, cls, rule: AGENT_STORE_RULE, path, note: `${AGENT_STORE_RULE}: \`${host}\` reaches ${path}, which the agent's own ${cls} tool writes, so it is also ${cls}` });
     }
 
     // What this segment changes is in place before the next one runs.
@@ -8163,8 +8715,12 @@ interface DiskMemo {
   canonical: Map<string, string>;
   physical: Map<string, string>;
   directory: Map<string, boolean>;
+  /** {@link directoryIdentity}'s answers. */
+  identities: Map<string, string | null>;
+  /** {@link directoryReaches}'s answers. */
+  reaches: Map<string, boolean>;
   /** {@link expandGlobPath}'s answers, keyed by whether a shell option is set as well. */
-  globs: Map<string, readonly string[] | null>;
+  globs: Map<string, readonly string[] | "unspellable" | null>;
   /** Each path's realpath and lstat, asked once ({@link memoDiskReads}): {@link realpathOrNull} and {@link canonicalPath}. */
   reads: DiskReads;
 }
@@ -8172,7 +8728,7 @@ interface DiskMemo {
 let diskMemo: DiskMemo | null = null;
 
 function newDiskMemo(): DiskMemo {
-  return { canonical: new Map(), physical: new Map(), directory: new Map(), globs: new Map(), reads: memoDiskReads() };
+  return { canonical: new Map(), physical: new Map(), directory: new Map(), identities: new Map(), reaches: new Map(), globs: new Map(), reads: memoDiskReads() };
 }
 
 /** `compute(key)`, kept in `map` while a {@link DiskMemo} is live. */
@@ -8938,7 +9494,8 @@ interface FileTier {
 }
 
 /**
- * The tier `target` sits in, resolved once, from the hook's own directory.
+ * The tier `target` sits in, against the primary `root` the caller resolved
+ * once, from the hook's own directory.
  *
  * FAIL CLOSED, on every axis: anything not *provably* inside
  * `<primary>/.claude/worktrees/<name>/…` and not *provably* outside the primary
@@ -8956,14 +9513,13 @@ interface FileTier {
  * field is never consulted: it is authored by the party under oversight, and a
  * tier that could be chosen by the subject of the gate is not a tier.
  */
-function tierOf(target: string, cwd: string): FileTier {
+function tierOf(target: string, root: string | null): FileTier {
   const live = (root: string | null): FileTier => ({
     rule: PROTECTED_PATH_RULE,
     worktree: null,
     root,
   });
 
-  const root = primaryRoot(cwd);
   if (root === null) return live(null);
   const file = resolveExisting(target);
   if (file === null) return live(root);
@@ -9054,7 +9610,8 @@ function codexChangePaths(changes: Record<string, unknown> | readonly unknown[])
  * payload is the change rather than the touch, for the reason
  * {@link fileToolGate} states at length, plus `content_sha256` over the set as
  * it ARRIVED, so a human's grant binds the bytes the server sent and a later
- * reader can check that it did. The set goes into the payload in the shape it
+ * reader can check that it did, and where its files land when that is not where
+ * they are named ({@link boundFiles}). The set goes into the payload in the shape it
  * arrived in, map or array; nothing here reads `diff`, `kind` or any other
  * member, because one observed `add` is not a licence to parse Codex patch
  * semantics in this repository.
@@ -9079,6 +9636,7 @@ function describeCodexFileChanges(
   const classes: string[] = [];
   const notes: string[] = [];
   const paths: string[] = [];
+  const names: BoundName[] = [];
   const declaredPaths = codexChangePaths(changes);
   if (declaredPaths === null) {
     return {
@@ -9105,6 +9663,8 @@ function describeCodexFileChanges(
       };
     }
     paths.push(declared);
+    const landing = landingPaths(spelledAbsolute(cwd, declared));
+    names.push({ stated: resolved, places: landing.paths });
     // The class EACH name reading gives it (`name-fold.ts`), each judged. A
     // reading that protects nothing answers the workspace class, and that
     // answer is kept beside the other reading's: `Design/x` under a protected
@@ -9115,6 +9675,10 @@ function describeCodexFileChanges(
       const cls = reading ?? WORKSPACE_WRITE_CLASS;
       if (!each.includes(cls)) each.push(cls);
     }
+    // And the class of the place a link leads it to, beside the ones above.
+    const led = landing.paths.flatMap((path) => (path === resolved ? [] : protectedPathClassReadings(path, protectedPaths)));
+    for (const cls of landing.unknown ? [...led, "policy.core"] : led) if (cls !== null && !each.includes(cls)) each.push(cls);
+    for (const { cls } of declaredStoreLandings([resolved], cwd)) if (!each.includes(cls)) each.push(cls);
     for (const cls of each) if (!classes.includes(cls)) classes.push(cls);
     notes.push(`change ${declared} (${each.join(", ")})`);
   }
@@ -9126,6 +9690,7 @@ function describeCodexFileChanges(
       rule: "codex app-server file change",
       cwd,
       paths,
+      ...boundFiles(names),
       content_sha256: payloadHash(changes),
       changes,
     },
@@ -9134,28 +9699,33 @@ function describeCodexFileChanges(
   };
 }
 
-/** What a gated file tool call asks for: one class, its bytes, its headline. */
-interface FileGate {
-  /** The folded reading's class: `classes[0]`. */
-  cls: string;
+/** One file a file tool's call names, and what naming it asks for. */
+interface FileTarget extends FileTier {
+  /** The target, absolute and resolved from the hook's own directory. */
+  file: string;
+  /** Every place the target lands, one list for each way its name is read ({@link judgeFileTarget}). */
+  landings: (readonly string[])[];
   /**
-   * Every class the target takes in either name reading (`name-fold.ts`),
-   * `cls` first, and then the write-scope classes (design v4): the guarded
-   * write class, or the out-of-scope one for a policy that opts in. The gate
-   * judges each, as it judges a shell line's classes.
+   * Every class the target takes in either name reading (`name-fold.ts`), the
+   * folded reading's first, and then the write-scope classes (design v4): the
+   * guarded write class, or the out-of-scope one for a policy that opts in.
    */
   classes: string[];
   /** What the write-scope test found, for the verdict's notes. */
   landingNotes: string[];
   /** Is this file one the policy protects? (APRV-303.) */
   protectedPath: boolean;
-  rule: string;
-  /** The target, absolute and resolved from the hook's own directory. */
-  file: string;
-  /** The worktree this proposal lands in, or `null` for the other two tiers. */
-  worktree: string | null;
-  /** The gated checkout the tier was decided against, `null` when git could not say. */
-  root: string | null;
+}
+
+/** What a gated file tool call asks for: its classes, its bytes, its headline. */
+interface FileGate {
+  /**
+   * The classes of every file the call names, each once. The gate judges each,
+   * as it judges a shell line's classes, so the strictest file decides.
+   */
+  classes: string[];
+  /** The tier of each protected file, then what the write-scope and store tests found. */
+  notes: string[];
   /** The binding bytes: the change, not the touch. */
   payload: Record<string, unknown>;
   summary: string;
@@ -9168,6 +9738,14 @@ interface FileGate {
  * protected class; every other target is `files.write.workspace`. The policy
  * decides the autonomy of either class, so changing the ordinary-file rule to
  * manual, supervised or human-only changes the hook verdict too (APRV-304).
+ *
+ * ## Every file the call names is judged
+ *
+ * A call can name several: more than one path key, a `paths` list, and the
+ * files of a patch text ({@link namedPaths}). Which of them the tool acts on is
+ * the tool's own business, so {@link judgeFileTarget} answers for each and the
+ * call takes every class any of them does. The headline and the payload's
+ * `file` are the one in the sternest tier ({@link leadTarget}).
  *
  * ## The ordinary edit gets a class and follows it (APRV-303, APRV-304)
  *
@@ -9196,8 +9774,14 @@ interface FileGate {
  *   call sets it, because "replace every occurrence" is part of what is being
  *   approved and two calls differing only in it are two different questions);
  * - `Write` → `{tool, rule, file, content}`;
- * - every other file tool → the same head plus its `tool_input` verbatim under
- *   `input`, which renders as JSON rather than as a diff but hides nothing.
+ * - every other call → the same head plus its `tool_input` verbatim under
+ *   `input`, which renders as JSON rather than as a diff but hides nothing. A
+ *   call of the two above that names more than one file, or has any key its
+ *   form does not show (a patch text, a mode), is one of these as well
+ *   ({@link compactChange}).
+ *
+ * A call that names several files, or one that can land anywhere beside `file`,
+ * carries `files` as well: every place, in the order named ({@link boundFiles}).
  *
  * Those bytes are what `payload_hash` binds, so the grant binds to the edit.
  * They are also what APRV-117's carryover keys on: an identical retry of the
@@ -9215,11 +9799,111 @@ function fileToolGate(
   cwd: string,
   writeScope: WriteScopeContext = WRITE_SCOPE_OFF,
 ): FileGate | null {
-  const declared =
-    readString(toolInput, "file_path") ??
-    readString(toolInput, "notebook_path") ??
-    readString(toolInput, "path");
-  if (declared === null) return null;
+  const named = namedPaths(toolInput);
+  const unread = unreadPatch(toolInput);
+  if (named.length === 0 && !unread) return null;
+  const root = primaryRoot(cwd);
+  // A patch text whose files cannot be read is a write to a file unknown: the
+  // directory it runs from stands for it when no key names another.
+  const targets = (named.length === 0 ? [cwd] : named).map((declared) => judgeFileTarget(toolName, declared, protectedPaths, cwd, root, writeScope));
+  const classes = [...new Set(targets.flatMap((target) => target.classes))];
+  const notes = [...targets.filter((target) => target.protectedPath).map(fileTierNote), ...targets.flatMap((target) => target.landingNotes)];
+  if (unread) {
+    if (!classes.includes(DECISION_B_UNREADABLE_CLASS)) classes.push(DECISION_B_UNREADABLE_CLASS);
+    notes.push(`${WRITE_UNREADABLE_RULE}: the patch text of this ${toolName} call names no file this hook can read, so it is also ${DECISION_B_UNREADABLE_CLASS}`);
+  }
+  for (const { cls, path } of declaredStoreLandings(storeTargets(toolInput), cwd)) {
+    if (!classes.includes(cls)) classes.push(cls);
+    notes.push(`${AGENT_STORE_RULE}: ${toolName} reaches ${path}, which the agent's own ${cls} tool writes, so it is also ${cls}`);
+  }
+  const lead = leadTarget(targets);
+  const { file, rule } = lead;
+  const files = new Set(targets.map((target) => target.file)).size;
+  const compact = files === 1 ? compactChange(toolName, toolInput) : null;
+  const { description: _, ...input } = toolInput;
+  const stated = resolvePathSegments(file);
+  const places = boundFiles(targets.flatMap((target) => target.landings.map((paths) => ({ stated, places: paths }))));
+  const payload = { tool: toolName, rule, file, ...places, ...(compact ?? { input }) };
+
+  return {
+    classes,
+    notes,
+    payload,
+    // The tier leads the headline rather than trailing it: a summary is
+    // truncated from the right, and the qualifier is the last thing that may
+    // be ellipsized away (a long path is not — the payload carries it whole).
+    summary: summaryFor(lead, files === 1 ? toolName : `${toolName} (${String(files)} files named)`, file),
+  };
+}
+
+/** What each file tool with a short payload form does: replaces text in a file, or writes the file whole. */
+const SHORT_FORMS: ReadonlyMap<string, "edit" | "write"> = new Map([
+  ["Edit", "edit"],
+  ["patch", "edit"],
+  ["Write", "write"],
+  ["write_file", "write"],
+]);
+
+/** The keys that say where a call writes, or why, and nothing of what: the payload's `file` answers for the paths. */
+const NON_CHANGE_KEYS: readonly string[] = [...PATH_KEYS, "paths", "description"];
+
+/** The keys a short form shows or could show, each absent when it is `null`. */
+const CHANGE_KEYS: readonly string[] = ["old_string", "new_string", "replace_all", "content", "contents", "patch"];
+
+/**
+ * The change as a before and after (a tool that edits) or as a whole content (a
+ * tool that writes), or `null` when that is not all the call says. What is
+ * bound is what an approver is shown, so the short form stands only when every
+ * key of the input is one it shows or one of {@link NON_CHANGE_KEYS}. A tool
+ * this table does not name and a key it does not know (a notebook's cell, a
+ * mode) are bound whole, and so is a change key that is there and empty: only
+ * the tool knows what an empty text does.
+ */
+function compactChange(toolName: string, toolInput: Record<string, unknown>): Record<string, unknown> | null {
+  const isAll = (...shown: readonly string[]): boolean =>
+    Object.entries(toolInput).every(([key, value]) => shown.includes(key) || NON_CHANGE_KEYS.includes(key) || (value === null && CHANGE_KEYS.includes(key)));
+  const form = SHORT_FORMS.get(toolName);
+  if (form === "edit") {
+    const { old_string: before, new_string: after, replace_all: replaceAll } = toolInput;
+    if (typeof before !== "string" || typeof after !== "string") return null;
+    if (typeof replaceAll === "boolean") return isAll("old_string", "new_string", "replace_all") ? { replace_all: replaceAll, before, after } : null;
+    return isAll("old_string", "new_string") ? { before, after } : null;
+  }
+  if (form === "write") {
+    const key = (toolInput["content"] ?? null) === null ? "contents" : "content";
+    const content = toolInput[key];
+    return typeof content === "string" && isAll(key) ? { content } : null;
+  }
+  return null;
+}
+
+/** Does the call carry a patch whose files this hook cannot read: no text, or a text that names none? */
+function unreadPatch(toolInput: Record<string, unknown>): boolean {
+  const patch = toolInput["patch"] ?? "";
+  return (typeof patch !== "string" || patch.trim() !== "") && patchedPaths(toolInput).length === 0;
+}
+
+/**
+ * The file a call's headline and payload lead with: the sternest tier first
+ * (the live checkout, then a file outside it, then a worktree proposal), a
+ * protected file before an ordinary one, and otherwise the first named. A call
+ * that reaches the live checkout is never introduced as a proposal.
+ */
+function leadTarget(targets: readonly FileTarget[]): FileTarget {
+  const rank = (target: FileTarget): number =>
+    (target.worktree !== null ? 4 : target.rule === PROTECTED_NAME_ELSEWHERE_RULE ? 2 : 0) + (target.protectedPath ? 0 : 1);
+  return targets.reduce((lead, target) => (rank(target) < rank(lead) ? target : lead));
+}
+
+/** One named file's classes, tier and notes: the protected-path, landing and write-scope tests. */
+function judgeFileTarget(
+  toolName: string,
+  declared: string,
+  protectedPaths: readonly ProtectedPathEntry[],
+  cwd: string,
+  root: string | null,
+  writeScope: WriteScopeContext,
+): FileTarget {
   // The SAME split the shell classifier applies (APRV-198): a file tool aimed
   // at APPROVAL.md or the approval home is `policy.core`, one aimed at
   // `.approval/log/` is `log.mutate`, and only the prose-and-configuration
@@ -9280,44 +9964,7 @@ function fileToolGate(
     if (!classes.includes(WRITE_OUT_OF_SCOPE_CLASS)) classes.push(WRITE_OUT_OF_SCOPE_CLASS);
     landingNotes.push(`${WRITE_OUT_OF_SCOPE_RULE}: ${toolName} ${declared} lands at ${judged.path}, outside every write root (${writeScope.roots.join(", ")}), so it is also ${WRITE_OUT_OF_SCOPE_CLASS}`);
   }
-  const tier = tierOf(file, cwd);
-  const rule = tier.rule;
-
-  const head = { tool: toolName, rule, file };
-  const before = toolInput["old_string"];
-  const after = toolInput["new_string"];
-  const content = toolInput["content"] ?? toolInput["contents"];
-  const replaceAll = toolInput["replace_all"];
-
-  let payload: Record<string, unknown>;
-  if (typeof before === "string" && typeof after === "string") {
-    payload =
-      typeof replaceAll === "boolean"
-        ? { ...head, replace_all: replaceAll, before, after }
-        : { ...head, before, after };
-  } else if (typeof content === "string") {
-    payload = { ...head, content };
-  } else {
-    const input: Record<string, unknown> = { ...toolInput };
-    delete input["description"];
-    payload = { ...head, input };
-  }
-
-  return {
-    cls: classes[0] as string,
-    classes,
-    landingNotes,
-    protectedPath,
-    rule,
-    file,
-    worktree: tier.worktree,
-    root: tier.root,
-    payload,
-    // The tier leads the headline rather than trailing it: a summary is
-    // truncated from the right, and the qualifier is the last thing that may
-    // be ellipsized away (a long path is not — the payload carries it whole).
-    summary: summaryFor(tier, toolName, file),
-  };
+  return { ...tierOf(file, root), file, landings: [landing.paths, ...(tildeLanding === null ? [] : [tildeLanding.paths])], classes, landingNotes, protectedPath };
 }
 
 /**
@@ -9332,6 +9979,24 @@ function stricterOrganSurface(spelled: string | null, landed: string | null): st
   return rank(landed) <= 1 && rank(landed) < rank(spelled) ? landed : spelled;
 }
 
+/** One path a read tool's call names, and where it leads. */
+interface ReadTarget {
+  /** The target, absolute and resolved from the hook's own directory. */
+  file: string;
+  /** The target exactly as the harness spelled it, for the reason text. */
+  declared: string;
+}
+
+/** What a gated read tool call asks for: its classes, its bytes, its headline. */
+interface ReadGate {
+  /** The class of every path the call names that takes one, each once: the strictest decides. */
+  classes: string[];
+  /** What the read-scope test found for each path outside the scope. */
+  notes: string[];
+  payload: Record<string, unknown>;
+  summary: string;
+}
+
 /**
  * What a read tool asks for, or `null` when it is not a question at all
  * (APRV-347).
@@ -9342,133 +10007,114 @@ function stricterOrganSurface(spelled: string | null, landed: string | null): st
  *   is inside the gate root by construction, so the call keeps the
  *   not-a-gated-tool `allow` it has always been answered with. A path the
  *   harness did not send is not a path this runtime may invent;
- * - the tool names a path INSIDE the scope. An ordinary read of the workspace
- *   is the most common tool call a session makes, and routing it anywhere near
- *   the log would make the transparency log a database (SPEC.md §2).
+ * - EVERY path the tool names is an ordinary one INSIDE the scope. An ordinary
+ *   read of the workspace is the most common tool call a session makes, and
+ *   routing it anywhere near the log would make the transparency log a database
+ *   (SPEC.md §2).
  *
  * Everything else is one gated question with the RESOLVED path bound, because
  * the resolved path is the fact: a harness-supplied `~/dev/muse/../other/x`, or
  * a symlink inside the root pointing out of it, must not be able to describe
  * itself as in scope (SPEC.md §11.1, self-reported fields never reduce
  * scrutiny).
- */
-interface ReadGate {
-  /** The target, absolute and resolved from the hook's own directory. */
-  file: string;
-  /** The target exactly as the harness spelled it, for the reason text. */
-  declared: string;
-  payload: Record<string, unknown>;
-  summary: string;
-}
-
-/**
- * The first entry of a `paths` array that falls outside the read scope, or
- * `null` when every entry is inside it (APRV-350).
  *
- * Separate from the single-path arm because the ANSWER is different: one path
- * either is or is not in scope, while a list is out of scope if ANY member is.
- * Returning the offending member rather than a boolean keeps the gated question
- * specific — an approver is asked about the directory that actually left the
- * scope, not about the whole list.
+ * ## Every path the call names is judged
+ *
+ * A call can name several ({@link namedPaths}), and which of them the tool
+ * reads is the tool's own business. Each is judged as it is alone: a credential
+ * read ({@link credentialReads}) is `account.credential`, inside the scope
+ * included, and any other path outside the scope is
+ * `read.file.out_of_scope`. The call takes every class any of them does. The
+ * headline and the payload's `file` are the first credential's, else the first
+ * path's outside the scope, so an approver is asked about the path that raised
+ * the question. A directory answered yes because the walks ran past their caps
+ * leads only when no path is a credential for certain.
+ *
+ * A call binds where each path it names lands ({@link boundFiles}), so a grant
+ * holds for those places and no others. A call whose every path lands at `file`
+ * alone needs no list.
  */
-function firstOutOfScope(
-  toolInput: Record<string, unknown>,
-  roots: readonly string[],
-  cwd: string,
-): string | null {
-  const paths = toolInput["paths"];
-  if (!Array.isArray(paths)) return null;
-  for (const entry of paths) {
-    if (typeof entry !== "string" || entry.trim() === "") continue;
-    const resolved = resolvedReadTarget(entry, cwd);
-    if (resolved === null || !isInReadScope(resolved, roots)) return entry;
-  }
-  return null;
-}
-
 function readToolGate(
   toolName: string,
   toolInput: Record<string, unknown>,
   roots: readonly string[],
   cwd: string,
 ): ReadGate | null {
-  if (roots.length === 0) return null;
-  const declared =
-    readString(toolInput, "file_path") ??
-    readString(toolInput, "notebook_path") ??
-    readString(toolInput, "path") ??
-    // APRV-350: Muse's `search` names an ARRAY under `paths`, and the live
-    // capture caught one pointing clean out of the workspace. The FIRST entry
-    // that resolves outside the scope is the one gated: a search over five
-    // directories where one is out of scope is an out-of-scope read, and
-    // gating the first in-scope entry instead would have let it through. An
-    // unreadable entry counts as out of scope for the same fail-closed reason
-    // the single-path arm below resolves that way.
-    firstOutOfScope(toolInput, roots, cwd);
-  if (declared === null) return null;
+  const named = namedPaths(toolInput);
+  const landed = named.map((declared) => ({ declared, landing: landingPaths(spelledAbsolute(cwd, declared)) }));
+  const credentials = credentialReads(landed, cwd);
+  // A credential read is that class alone. A directory answered so because the
+  // call's walks ran past their caps answers for the scope as well.
+  const secret = new Set(credentials.filter(({ capped }) => !capped).map(({ declared }) => declared));
+  const outside = roots.length === 0 ? [] : named.filter((declared) => !secret.has(declared)).flatMap((declared) => outOfScopeRead(declared, roots, cwd) ?? []);
+  const lead = credentials.find(({ capped }) => !capped) ?? credentials[0] ?? outside[0];
+  if (lead === undefined) return null;
+  const credential = credentials.length > 0;
+  const { file } = lead;
+  const files = new Set(named.map((declared) => absolute(declared, cwd))).size;
+  const { description: _, ...input } = toolInput;
+  return {
+    classes: [...(credential ? ["account.credential"] : []), ...(outside.length > 0 ? [READ_OUT_OF_SCOPE_CLASS] : [])],
+    notes: outside.map((target) => readScopeNote(target, roots)),
+    // The binding bytes name the RESOLVED path as well as the tool's own input,
+    // so an approver reads where the data actually comes from and a grant over
+    // one spelling cannot be spent on another.
+    payload: {
+      tool: toolName,
+      rule: credential ? "credential" : "read-scope",
+      file,
+      ...boundFiles(landed.map(({ landing }) => ({ stated: file, places: landing.paths }))),
+      input,
+    },
+    summary: `${files === 1 ? toolName : `${toolName} (${String(files)} files named)`} ${file} (${credential ? "credential" : "outside the read scope"})`,
+  };
+}
 
+/** The target, when it is outside the read scope; `null` when it is inside. */
+function outOfScopeRead(declared: string, roots: readonly string[], cwd: string): ReadTarget | null {
   // FAIL CLOSED on an unresolvable path (the task's AC1, and SPEC.md §11.1):
   // a target nothing on this disk can place is a target nothing can say is
   // inside the scope, so it is out of it.
   const resolved = resolvedReadTarget(declared, cwd);
   if (resolved !== null && isInReadScope(resolved, roots)) return null;
-  const file = resolved ?? absolute(declared, cwd);
+  return { file: resolved ?? absolute(declared, cwd), declared };
+}
 
-  const input: Record<string, unknown> = { ...toolInput };
-  delete input["description"];
-  return {
-    file,
-    declared,
-    // The binding bytes name the RESOLVED path as well as the tool's own input,
-    // so an approver reads where the data actually comes from and a grant over
-    // one spelling cannot be spent on another.
-    payload: { tool: toolName, rule: "read-scope", file, input },
-    summary: `${toolName} ${file} (outside the read scope)`,
-  };
+/** A path a call names, and where it lands ({@link landingPaths}). */
+interface LandedName {
+  declared: string;
+  landing: { paths: string[]; unknown: boolean };
 }
 
 /**
- * A read tool call naming a credential file (APRV-445 refutation, B2): the
- * Hermes home's `.env` and `auth.json`, and the approval home's vault, keys and
- * environment map. `null` for anything else.
+ * The paths among `landed` that a read tool reads a credential through
+ * (APRV-445 refutation, B2), in the order named: the Hermes home's `.env` and
+ * `auth.json`, and the approval home's vault, keys and environment map.
  */
-function credentialReadGate(
-  toolName: string,
-  toolInput: Record<string, unknown>,
-  cwd: string,
-): { payload: unknown; summary: string } | null {
-  const declared =
-    readString(toolInput, "file_path") ??
-    readString(toolInput, "notebook_path") ??
-    readString(toolInput, "path");
-  if (declared === null) return null;
+function credentialReads(landed: readonly LandedName[], cwd: string): (ReadTarget & { capped: boolean })[] {
   // APRV-445 recheck SF2(e, f): judged through realpath, so a symlinked
   // parent cannot launder the path, and a directory of credentials handed to a
   // read tool (a search, a glob, a grep) is gated as the credentials are.
   // APRV-511 fix round 3 (M(L5c-1)): in both readings, lexical and kernel, so
   // `<ws>/p/../.op.env` with `p` a symlink into the home is judged where the
   // read lands; an unknowable landing (`/proc/self/cwd/…`) is a credential read.
-  const landing = landingPaths(spelledAbsolute(cwd, declared));
   // Recheck 3 (SF1a): only a directory that holds credentials (a home root, an
   // approval home, a home's `approval/`, or a directory under a home holding a
   // credential file); `skills/`, `workspace/` and the like are ordinary.
   // A guard: either name reading (`name-fold.ts`) makes it a credential read.
-  const file =
-    landing.paths.find((path) =>
-      eachNameReading(() => isCredentialPath(path) || holdsCredentials(path)).some((credential) => credential),
-    ) ??
-    (landing.unknown ? absolute(declared, cwd) : null);
-  if (file === null) return null;
-  const input: Record<string, unknown> = { ...toolInput };
-  delete input["description"];
-  return {
-    payload: { tool: toolName, rule: "credential", file, input },
-    summary: `${toolName} ${file} (credential)`,
-  };
+  const paths = [...new Set(landed.flatMap(({ landing }) => landing.paths))];
+  const plain = new Set(paths.filter((path) => eachNameReading(() => isCredentialPath(path) || holdsCredentials(path)).some((credential) => credential)));
+  const { reaching, capped } = reachingPaths(paths.filter((path) => !plain.has(path)), searchedHomes(process.env));
+  return landed.flatMap(({ declared, landing }) => {
+    const file = landing.paths.find((path) => plain.has(path) || reaching.has(path)) ?? (landing.unknown ? absolute(declared, cwd) : null);
+    if (file !== null) return [{ file, declared, capped: false }];
+    const past = landing.paths.find((path) => capped.has(path));
+    return past === undefined ? [] : [{ file: past, declared, capped: landed.length > 1 }];
+  });
 }
 
 /** The verdict note for a gated read: what was asked for, and against what. */
-function readScopeNote(gated: ReadGate, roots: readonly string[]): string {
+function readScopeNote(gated: ReadTarget, roots: readonly string[]): string {
   return `read-scope: ${gated.declared} resolves to ${gated.file}, which is outside the read scope (${renderReadRoots(roots)})`;
 }
 
@@ -9489,7 +10135,7 @@ function summaryFor(tier: FileTier, toolName: string, file: string): string {
  * The elsewhere arm names the root it was decided against, because "outside the
  * gated checkout" is only readable next to which checkout that is.
  */
-function fileTierNote(gated: FileGate): string {
+function fileTierNote(gated: FileTarget): string {
   if (gated.worktree !== null) {
     return `${gated.rule}: ${gated.file} is inside agent worktree ${gated.worktree}, so this is a branch proposal and the merge to the live checkout is gated separately`;
   }
@@ -11872,14 +12518,16 @@ function describeToolCallNow(
     if (!parsed.ok) return { kind: "deny", code: "hook-io", detail: parsed.detail };
     const classified = classifyApplyPatch(parsed, cwd, protectedPaths);
     if (!classified.ok) return { kind: "deny", code: "hook-io", detail: classified.detail };
+    const stores = declaredStoreLandings(classified.targets.flatMap((target) => [target.absolute, target.resolved]), cwd);
     return {
       kind: "gated",
-      classes: classified.classes,
-      payload: codexBinding(input, cwd).payload,
+      classes: [...new Set([...classified.classes, ...stores.map((each) => each.cls)])],
+      payload: { ...codexBinding(input, cwd).payload, ...boundFiles(classified.targets.map((target) => ({ stated: target.absolute, places: [target.resolved] }))) },
       headline: `apply_patch ${classified.operations.length} operation(s)`,
-      notes: classified.targets.map(
-        (target) => `${target.role} ${target.path} (${target.classes.join(", ")})`,
-      ),
+      notes: [
+        ...classified.targets.map((target) => `${target.role} ${target.path} (${target.classes.join(", ")})`),
+        ...stores.map(({ cls, path }) => `${AGENT_STORE_RULE}: the patch reaches ${path}, so it is also ${cls}`),
+      ],
       callKind: "patch",
     };
   }
@@ -12146,6 +12794,10 @@ function describeToolCallNow(
         }
       }
     }
+    // A store's class goes last: a refusal names the first class it may not
+    // run under, and an organ's is the one to name.
+    const beside = classes.filter((cls) => classified.segments.some((each) => each.class === cls) && classified.segments.every((each) => each.class !== cls || each.rule === AGENT_STORE_RULE));
+    for (const cls of beside) classes.push(...classes.splice(classes.indexOf(cls), 1));
     // The rule again, over the classes as they now stand (a resolved path
     // only ever adds one), and never beside a program (`exec.code`).
     if (abstain !== undefined && (execBound !== null || classes.some((cls) => isSideEffectingClass(cls)))) {
@@ -12233,23 +12885,24 @@ function describeToolCallNow(
     };
   }
 
+  // Before any name is resolved: a call past a cap, or whose names are not all
+  // readable, is refused whole.
+  const pastCap = pathsPastCap(input.toolInput) ?? unreadName(input.toolInput, adapter.readTools.includes(input.toolName));
+  if (pastCap !== null) {
+    return {
+      kind: "deny",
+      code: "hook-io",
+      detail: `this ${input.toolName} call names files this hook cannot judge: ${pastCap}. Nothing was classified. Do the same work in smaller calls`,
+    };
+  }
+
   // APRV-347, above the file-tool branch because the two lists are disjoint and
-  // a read is the cheaper question to answer: a read inside the scope, or one
-  // naming no path at all, returns `null` here and takes the allow below.
+  // a read is the cheaper question to answer: a read of ordinary paths inside
+  // the scope, or one naming no path at all, returns `null` here and takes the
+  // allow below. APRV-445 refutation (B2): a read tool naming a credential file
+  // is `account.credential` wherever the file sits, inside the read scope
+  // included, as the same read through the shell already was.
   if (adapter.readTools.includes(input.toolName)) {
-    // APRV-445 refutation (B2): a read tool naming a credential file is
-    // `account.credential` wherever the file sits, inside the read scope
-    // included, as the same read through the shell already was.
-    const credential = credentialReadGate(input.toolName, input.toolInput, cwd);
-    if (credential !== null) {
-      return {
-        kind: "gated",
-        classes: ["account.credential"],
-        payload: credential.payload,
-        headline: credential.summary,
-        notes: [],
-      };
-    }
     const read = readToolGate(input.toolName, input.toolInput, readRoots, cwd);
     if (read === null) {
       return {
@@ -12259,10 +12912,10 @@ function describeToolCallNow(
     }
     return {
       kind: "gated",
-      classes: [READ_OUT_OF_SCOPE_CLASS],
+      classes: read.classes,
       payload: read.payload,
       headline: read.summary,
-      notes: [readScopeNote(read, readRoots)],
+      notes: read.notes,
     };
   }
 
@@ -12277,7 +12930,7 @@ function describeToolCallNow(
     headline: gated.summary,
     // The tier rides in the verdict's note as well as in the payload, so an
     // `allow` says which checkout it authorized (APRV-124).
-    notes: [...(gated.protectedPath ? [fileTierNote(gated)] : []), ...gated.landingNotes],
+    notes: gated.notes,
   };
 }
 
@@ -12472,6 +13125,7 @@ function resolvedPathClassesAsRead(
   // too, so a later `cd ..` climbs it the way the shell's logical `cd` does.
   // Every path is judged from every entry, so the merge keeps both sides' set.
   let cwds = [...new Set([...(isAbsolute(cwd) ? [cwd] : []), ...landed])];
+  const searches = shapes.length === segments.length ? searchesOf(shapes) : null;
   for (const [index, segment] of segments.entries()) {
     // What the previous segment changed is in place before this one runs.
     changed.push(...segmentChanged.splice(0));
@@ -12895,23 +13549,28 @@ function resolvedPathClassesAsRead(
     // Fix round 1 (S): git and diff walk a directory they are handed, unless
     // git only writes the paths it names. (M-E): a search reads the working
     // directory.
+    const search = searches === null || cwdUnknown ? null : provenSearch(searches, index, shape, cwds, env);
     const readWords = credentialReadWords(bin, shape.args);
     const recursive =
-      RECURSIVE_READERS.has(bin) || (DIRECTORY_READING_BINS.has(bin) && readWords.length > 0);
+      search === null
+        ? RECURSIVE_READERS.has(bin) || (DIRECTORY_READING_BINS.has(bin) && readWords.length > 0)
+        : search.walks;
     if (segment.class.startsWith("read.") || recursive) {
       // EDGEOS-BLOCK (APRV-533): the curl and wget option values the tool
       // sends and never opens are not read here either, and a span-led curl
       // `--url` value is judged as the path an `@` or `file:` expansion would
       // read, as the credential pass judges it ({@link curlValuesNotRead}).
       const sent = curlValuesNotRead(bin, shape.args);
-      const readOperands = sent.args === shape.args ? operands : sent.args.filter((arg) => !arg.startsWith("-"));
+      const readArgs = search === null ? sent.args : withoutPatterns(shape.args, search);
+      const readOperands = readArgs === shape.args ? operands : readArgs.filter((arg) => !arg.startsWith("-"));
       for (const operand of readOperands) judgeRead(operand, recursive);
+      if (search !== null) for (const word of patternsNamingEntries(shape.args, search, cwds)) judgeRead(word, true);
       for (const url of sent.spannedUrls) judgeRead(url, recursive, false);
       // APRV-511 (cred-asymmetry round 3, N2): a recursive reader that no
       // argument proves names a path walks the working directory.
-      if (walksWorkingDirectory(bin, shape.args)) judgeRead(".", true);
+      if (search === null && walksWorkingDirectory(bin, shape.args)) judgeRead(".", true);
     }
-    if (readsWorkingDirectory(bin, shape.args, readWords)) judgeRead(".", true);
+    if (search === null && readsWorkingDirectory(bin, shape.args, readWords)) judgeRead(".", true);
   }
   return found;
 }
@@ -13907,11 +14566,13 @@ function writesIntoGateRoot(directory: string): boolean {
 
 /**
  * A directory a recursive read of which reads credentials (SF1a): the home
- * root, the approval home, a home's `approval/`, and any directory under a home
- * that directly holds a credential file.
+ * root, the approval home, a home's `approval/`, any directory under a home
+ * that directly holds a credential file, and a process's directory under
+ * `/proc` ({@link processEnvironment}).
  */
 function holdsCredentials(directory: string): boolean {
   if (!isDirectoryPath(directory)) return false;
+  if (processEnvironment(directory) === "above") return true;
   const kind = gateRootKind(directory);
   if (kind === "home" || kind === "approval-home" || kind === "home-approval") return true;
   if (
@@ -14223,7 +14884,7 @@ function kernelLanding(spelled: string, volatile: ((path: string) => boolean) | 
   return walked;
 }
 
-function kernelLandingWalk(spelled: string, volatile: ((path: string) => boolean) | null, disk: DiskReads): string | null {
+function kernelLandingWalk(spelled: string, volatile: ((path: string) => boolean) | null, disk: DiskReads, visit?: (name: string) => unknown): string | null {
   const queue = spelled.split("/").filter((part) => part.length > 0 && part !== ".");
   if (
     queue[0] === "proc" &&
@@ -14247,6 +14908,7 @@ function kernelLandingWalk(spelled: string, volatile: ((path: string) => boolean
       continue;
     }
     const next = resolved === "/" ? `/${part}` : `${resolved}/${part}`;
+    visit?.(next);
     if (missing) {
       resolved = next;
       continue;
@@ -15102,7 +15764,8 @@ function* runHarnessHook(
       // (otherwise `hookScope` runs `git rev-parse` to find the primary).
       const early = hookScope(parsed.flags, cwd);
       if (
-        credentialReadGate(input.toolName, input.toolInput, cwd) === null &&
+        pathsPastCap(input.toolInput) === null &&
+        unreadName(input.toolInput, true) === null &&
         readToolGate(input.toolName, input.toolInput, resolveReadRoots(cwd, early.root), cwd) === null
       ) {
         return allow(streams, `${input.toolName} is not a gated tool`, adapter.kind, codexCommand);
