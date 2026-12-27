@@ -5583,7 +5583,8 @@ const SUITES = [
     // major merges first, the collision rule above applies and this takes the
     // next major on regeneration.
     // 35.0.0 adds the three handle claim refusals (APRV-559).
-    vectors_version: "35.0.0",
+    // 36.0.0 distinguishes the missing terminal from a missing signing key (APRV-561).
+    vectors_version: "36.0.0",
     algorithm: "SPEC.md §11.1 invariant 6: refusals are machine-readable and distinct",
     description:
       "The closed unions of refusal codes. A caller branches on these strings, so adding, removing, or renaming one is a breaking change and shows up here as a diff.",
@@ -5859,7 +5860,8 @@ const SUITES = [
     // existing expectation moves: the policy key is OPTIONAL and absent means
     // false, and the ledger's event schema is untouched.
     // 3.7.0 adds the grant.signed event fixtures (APRV-558).
-    vectors_version: "3.7.0",
+    // 3.8.0 adds the link.signed event fixtures (APRV-560).
+    vectors_version: "3.8.0",
     algorithm: "SPEC.md §8 write-boundary validation, JSON Schema 2020-12",
     description:
       "Every committed schema fixture, with the constraint each refusal violates named. Before APRV-122 the invalid fixtures asserted only that validation failed somehow; a refusal for the wrong reason passed.",

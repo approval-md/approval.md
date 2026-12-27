@@ -683,6 +683,7 @@ export const GATE_REFUSAL_CODES = [
   "handle-claim-invalid",
   "handle-claim-expired",
   "handle-claim-key-unavailable",
+  "handle-claim-terminal-required",
 ] as const;
 
 export type GateRefusalCode = (typeof GATE_REFUSAL_CODES)[number];
@@ -2724,7 +2725,7 @@ export interface DecisionStudy {
 
 export interface DecideOptions extends GateOptions {
   /** Supplied by the deciding surface. The hook and policy paths never resolve keys. */
-  resolveHandleClaimKey?: () => { ok: true; privateKey: string } | { ok: false; message: string };
+  resolveHandleClaimKey?: () => { ok: true; privateKey: string } | { ok: false; message: string; terminalRequired?: true };
   /** Free-text note recorded in the event payload (SPEC.md §8's example). */
   note?: string;
   /**
@@ -3360,6 +3361,9 @@ function attemptDecide(
     const unavailable = () => refuse("handle-claim-key-unavailable", "Cannot sign this handle claim. Check the checkpoint key file or vault. Nothing was appended.");
     try {
       const key = options.resolveHandleClaimKey?.();
+      if (key && !key.ok && key.terminalRequired) {
+        return refuse("handle-claim-terminal-required", "Use a real terminal or an authenticated Telegram tap to sign a handle change. Nothing was appended.");
+      }
       if (!key?.ok) return unavailable();
       const signed = signHandleClaimGrant(fields, key.privateKey);
       if (!signed) return unavailable();

@@ -96,7 +96,7 @@ import { DEFAULT_LOG_PATH, resolvePath } from "./paths.js";
 import { refusal as renderRefusal, style, tokenPanel } from "./style.js";
 import { usageErrorText } from "./usage.js";
 import { reservedKindNote } from "../core/identity.js";
-import { handleClaimKeyResolver } from "./checkpoint-tap.js";
+import { terminalHandleClaimKeyResolver } from "./checkpoint-tap.js";
 
 /** Identity accepted by the proposing verbs: a person or an agent. */
 const PRINCIPAL_ACTOR = /^(human|agent):.+/u;
@@ -828,7 +828,7 @@ export function commandDecide(
     ...(reactionFlag === null ? {} : { reaction: reactionFlag }),
     ...(decision === "grant"
       ? {
-          resolveHandleClaimKey: handleClaimKeyResolver(
+          resolveHandleClaimKey: terminalHandleClaimKeyResolver(
             {
               logPath,
               policy: resolvedGateOptions.policy ?? { dir: cwd },
@@ -836,6 +836,7 @@ export function commandDecide(
               vault: stringFlag(flags, "--vault"),
             },
             cwd,
+            process.stdin.isTTY === true,
           ),
         }
       : {}),

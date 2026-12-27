@@ -1,0 +1,16 @@
+{
+  "seq": 43,
+  "ts": "2026-12-20T20:00:00Z",
+  "event": "link.signed",
+  "actor": "human:carter",
+  "channel": "cli",
+  "payload": {
+    "origin": "https://zzz.bot",
+    "alg": "ed25519",
+    "key_sha256": "06e3fd8fda29bb60ab59557de61edb0aecdb231134be30e75b455f8e1b792fa9",
+    "signature": "qGrnJ7q6Q23WbS57KFtIBvEcDc4G65rZhe12gDBb6LQE7ckwJoa8SV6vXJPG2sTaRaTqmS1jeyqyK2gK4HdcDw=="
+  },
+  "alg": "sha256/jcs",
+  "prev": "7d41f3014e6f3e04dbceeb83bd27a9001487d8551ab81f29f83e258f361dc99a",
+  "hash": "3c89acc6ee5f3b41d2e6cab3987040e79b46df49163bffce16bf8c903e9be743"
+}

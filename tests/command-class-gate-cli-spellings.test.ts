@@ -111,6 +111,7 @@ test("a human-only verb through any spelling of the gate's CLI carries policy.co
 
 test("the triage's own cases carry policy.core", () => {
   for (const command of [
+    "approval link zzz.bot --as human:operator",
     "npx approval-md grant t1:a --as human:operator",
     "node node_modules/approval-md/cli.js grant t1:a --as human:operator",
     "node --title x cli.js grant t1:a --as human:operator",

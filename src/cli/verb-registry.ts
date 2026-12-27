@@ -470,6 +470,22 @@ const VERBS: VerbSpec[] = [
   },
 
   {
+    name: "link",
+    purpose:
+      "Sign a site's one-time code at a human terminal. The owner checks the HTTPS origin and enters the code privately. Only the public key and signature go to the site via an account agent.",
+    human_only: true,
+    human_only_note:
+      "Linking establishes which key can approve actions on the account. An agent may carry the public proof but must never obtain the code or initiate signing.",
+    input: input({
+      positionals: positionals([{ name: "host", description: "bare host or HTTPS origin" }], 1),
+      flags: { ...AS_FLAG, "--key-file": "path", "--vault": "path", ...LOG_FLAG, ...POLICY_FLAGS, ...HELP_FLAGS },
+    }),
+    output: null,
+    error: ERROR_SCHEMA,
+    exit_codes: [OK, USAGE, TORN, IO],
+  },
+
+  {
     name: "quickstart",
     purpose:
       "Interactive solo setup: asks for a human id, terminal or Telegram, and five manual class families; writes a new policy and identity configuration, shows the exact bytes, requires typed understood, then attests. It classifies policy.core, refuses non-terminal input and --json, and never overwrites an existing policy.",

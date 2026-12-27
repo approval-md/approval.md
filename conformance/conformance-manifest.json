@@ -12,8 +12,8 @@
     "conformance/vectors/hook-tool-map.v1.json": "1b24277f47cc1e996b336ba2ff3c8633c5502188667e8896d88fc03f28fea9c0",
     "conformance/vectors/jcs-canonicalization.v1.json": "c077cfc2c7712e747dbff261a7e1f5f12d63323b943a9a898134215d4ffac37f",
     "conformance/vectors/policy-resolution.v1.json": "3c91cfd6bd8e4a2283bb2e942015c5bef74f9315bf123a6729a89e728bfe93f8",
-    "conformance/vectors/refusal-unions.v1.json": "a8020f3eed2e044600251ef4da922339848e80d09349ef32b3a60d9449affff7",
-    "conformance/vectors/schema-validation.v1.json": "7434bcd3e1eaca7400a079d3f4379398fb4976c3c1ea3384c402371744bec783",
+    "conformance/vectors/refusal-unions.v1.json": "27b2971e16028a57d95e79395f9ed9a6404ecf7d589bf3abc7302ce53f08e655",
+    "conformance/vectors/schema-validation.v1.json": "294bdcaea9384704820305ab76f96ad3555b7bbaec0dc8bbb8a76bfe88dd78cc",
     "tests/conformance-harness.ts": "74a84f745455e215aab3bf3ef4b3d05808c8fd04d58d26b8bcac5c53c25a92f1"
   }
 }

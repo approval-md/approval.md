@@ -329,6 +329,78 @@ export function handleClaimGrantMessage(value: unknown): Buffer {
   return Buffer.from(`zzz.bot/handle-claim-grant/v1\n${canonicalize(fields)}`, "utf8");
 }
 
+/** Domain separation for the one-time site-link ceremony. */
+export const SITE_LINK_DOMAIN = "approval.md/link/v1";
+
+export interface SiteLinkFields {
+  alg: typeof CHECKPOINT_ALG;
+  code: string;
+  key_sha256: string;
+  origin: string;
+}
+
+export interface SiteLinkSignature {
+  alg: typeof CHECKPOINT_ALG;
+  key_sha256: string;
+  publicKey: string;
+  signature: string;
+}
+
+const SITE_LINK_FIELDS = ["alg", "code", "key_sha256", "origin"] as const;
+
+/** The closed wire object, checked again at the signing boundary. */
+export function siteLinkFields(value: unknown): SiteLinkFields | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const fields = value as Record<string, unknown>;
+  if (Object.keys(fields).length !== SITE_LINK_FIELDS.length) return null;
+  for (const name of SITE_LINK_FIELDS) {
+    if (!Object.hasOwn(fields, name) || typeof fields[name] !== "string") return null;
+  }
+  if (fields["alg"] !== CHECKPOINT_ALG) return null;
+  if (!/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{12}$/u.test(String(fields["code"]))) return null;
+  if (!/^[0-9a-f]{64}$/u.test(String(fields["key_sha256"]))) return null;
+  const origin = String(fields["origin"]);
+  if (!/^https:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/u.test(origin)) return null;
+  try {
+    if (new URL(origin).origin !== origin) return null;
+  } catch {
+    return null;
+  }
+  return fields as unknown as SiteLinkFields;
+}
+
+/** Exact bytes shared with a linked site. */
+export function siteLinkMessage(value: unknown): Buffer {
+  const fields = siteLinkFields(value);
+  if (fields === null) throw new TypeError("Invalid site link fields");
+  return Buffer.from(`${SITE_LINK_DOMAIN}\n${canonicalize(fields)}`, "utf8");
+}
+
+/** Sign one origin-bound, one-time code and return the public carrier fields. */
+export function signSiteLink(origin: string, code: string, privateKey: string): SiteLinkSignature | null {
+  try {
+    const key = createPrivateKey({ key: Buffer.from(privateKey, "base64"), format: "der", type: "pkcs8" });
+    if (key.asymmetricKeyType !== "ed25519") return null;
+    const spki = createPublicKey(key).export({ type: "spki", format: "der" });
+    const keySha256 = createHash("sha256").update(spki).digest("hex");
+    const fields: SiteLinkFields = {
+      alg: CHECKPOINT_ALG,
+      code,
+      key_sha256: keySha256,
+      origin,
+    };
+    if (siteLinkFields(fields) === null) return null;
+    return {
+      alg: CHECKPOINT_ALG,
+      key_sha256: keySha256,
+      publicKey: spki.toString("base64"),
+      signature: sign(null, siteLinkMessage(fields), key).toString("base64"),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Called only after the gate has checked the pending request and its stored bytes. */
 export function signHandleClaimGrant(value: unknown, privateKey: string): Record<string, string> | null {
   try {

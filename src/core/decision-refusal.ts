@@ -238,7 +238,7 @@ export function recordRefusedDecision(
 ): RecordRefusedDecisionResult {
   // APRV-559. No decision was committed when the signing key was unavailable.
   // Leave the log untouched on every surface so the operator can retry.
-  if (refusal.code === "handle-claim-key-unavailable") {
+  if (refusal.code === "handle-claim-key-unavailable" || refusal.code === "handle-claim-terminal-required") {
     return { ok: true, audit: null, withdrawn: null };
   }
   // No person, no record. See {@link HUMAN_ACTOR}: `actor-not-human` is the

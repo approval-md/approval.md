@@ -179,23 +179,47 @@ function expectedSignature(payload: Record<string, string>): string {
   return sign(null, message, key).toString("base64");
 }
 
-test("CLI grant resolves an explicit checkpoint key lazily and appends the matching ZZZ signature", async () => {
+async function withStdinTty<T>(terminal: boolean, run: () => Promise<T>): Promise<T> {
+  const prior = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: terminal });
+  try {
+    return await run();
+  } finally {
+    if (prior === undefined) delete (process.stdin as { isTTY?: boolean }).isTTY;
+    else Object.defineProperty(process.stdin, "isTTY", prior);
+  }
+}
+
+test("a piped CLI grant cannot sign a handle claim despite --as human", async () => {
   const home = claimHome("cli");
+  const keyPath = join(home.dir, "checkpoint.key");
+  writeFileSync(keyPath, `${vector.private_key_pkcs8_base64_test_only}\n`, { mode: 0o600 });
+  const before = readFileSync(home.logPath);
+  const errors: string[] = [];
+  const code = await withStdinTty(false, () =>
+    main(
+      ["grant", home.actionKey, "--as", HUMAN, "--key-file", keyPath, "--json"],
+      { cwd: home.dir, streams: { out: () => undefined, err: (text) => errors.push(text) } },
+    ));
+  assert.equal(code, 1, errors.join(""));
+  assert.match(errors.join(""), /handle-claim-terminal-required/u);
+  assert.deepEqual(readFileSync(home.logPath), before);
+});
+
+test("a real terminal grant appends the matching ZZZ signature", async () => {
+  const home = claimHome("terminal");
   const keyPath = join(home.dir, "checkpoint.key");
   writeFileSync(keyPath, `${vector.private_key_pkcs8_base64_test_only}\n`, { mode: 0o600 });
   const output: string[] = [];
   const errors: string[] = [];
-  const code = await main(
-    ["grant", home.actionKey, "--as", HUMAN, "--key-file", keyPath, "--json"],
-    { cwd: home.dir, streams: { out: (text) => output.push(text), err: (text) => errors.push(text) } },
-  );
+  const code = await withStdinTty(true, () =>
+    main(
+      ["grant", home.actionKey, "--as", HUMAN, "--key-file", keyPath, "--json"],
+      { cwd: home.dir, streams: { out: (text) => output.push(text), err: (text) => errors.push(text) } },
+    ));
   assert.equal(code, 0, errors.join(""));
   assert.equal(JSON.parse(output.join(""))["ok"], true);
-
-  const signed = signedRecord(home);
-  assert.equal(signed.actor, HUMAN);
-  assert.equal(signed.action_key, home.actionKey);
-  assert.deepEqual(signed.payload, {
+  assert.deepEqual(signedRecord(home).payload, {
     action_key: home.actionKey,
     alg: "ed25519",
     key_sha256: vector.key_sha256,
@@ -207,16 +231,17 @@ test("an unreadable CLI grant key refuses without changing one log byte", async 
   const home = claimHome("cli-key-unreadable");
   const before = readFileSync(home.logPath);
   const errors: string[] = [];
-  const code = await main(
-    ["grant", home.actionKey, "--as", HUMAN, "--key-file", join(home.dir, "missing.key")],
-    { cwd: home.dir, streams: { out: () => undefined, err: (text) => errors.push(text) } },
-  );
+  const code = await withStdinTty(true, () =>
+    main(
+      ["grant", home.actionKey, "--as", HUMAN, "--key-file", join(home.dir, "missing.key")],
+      { cwd: home.dir, streams: { out: () => undefined, err: (text) => errors.push(text) } },
+    ));
   assert.equal(code, 1, errors.join(""));
   assert.match(errors.join(""), /handle-claim-key-unavailable/u);
   assert.deepEqual(readFileSync(home.logPath), before);
 });
 
-test("CLI interactive grant shows the bound handle fields and signs through the same custody edge", async () => {
+test("--interactive on a pipe shows the request but cannot sign it", async () => {
   const home = claimHome("cli-interactive");
   const keyPath = join(home.dir, "checkpoint.key");
   writeFileSync(keyPath, `${vector.private_key_pkcs8_base64_test_only}\n`, { mode: 0o600 });
@@ -246,11 +271,12 @@ test("CLI interactive grant shows the bound handle fields and signs through the 
     child.once("error", reject);
     child.once("close", resolve);
   });
-  assert.equal(code, 0, stderr);
+  assert.equal(code, 1, stderr);
   for (const field of ["agent_id", "from_handle", "handle", "expires_at"] as const) {
     assert.match(stdout, new RegExp(home.payload[field] as string, "u"));
   }
-  assert.equal(signedRecord(home).payload?.["signature"], expectedSignature(home.payload));
+  assert.match(stdout, /handle-claim-terminal-required/u);
+  assert.equal(records(home).some((record) => record.event === "grant.signed"), false);
 });
 
 test("Telegram renders the verified handle fields and its real callback path signs from the vault", async () => {

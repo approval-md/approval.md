@@ -91,8 +91,8 @@ import {
   checkpointOfferFor,
   checkpointPromptLines,
   checkpointSignedLines,
-  handleClaimKeyResolver,
   signCheckpointOffer,
+  terminalHandleClaimKeyResolver,
   type CheckpointTap,
 } from "./checkpoint-tap.js";
 import { HUMAN_ACTOR_ENV, resolveHumanActor } from "../core/attest.js";
@@ -475,7 +475,14 @@ async function interactiveLoop(
       logPath,
       decision,
       { actor, channel: channel.name },
-      { policy, resolveHandleClaimKey: handleClaimKeyResolver(custody, cwd) },
+      {
+        policy,
+        resolveHandleClaimKey: terminalHandleClaimKeyResolver(
+          custody,
+          cwd,
+          process.stdin.isTTY === true,
+        ),
+      },
     );
     token = result.token;
     return result.outcome;

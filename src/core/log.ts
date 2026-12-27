@@ -276,6 +276,7 @@ export type EventType =
   | "gate.organ.attested"
   | "gate.path.signed_off"
   | "grant.signed"
+  | "link.signed"
   | "log.checkpoint";
 
 /**
